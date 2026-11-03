@@ -221,6 +221,17 @@ describe("C02-A schema v7 durable Cell lease-plan migration", () => {
     seeded.close();
 
     const oldDb = new DatabaseSync(file);
+    oldDb.exec(`INSERT INTO leases (
+      lease_id, tenant, epoch, provider, account, resource_class, resource_id, region, zone,
+      isolation, enforcement, billing, state, expires_at, idle_until, interruptible,
+      idempotency_key, ttl_seconds, node_image_json, offer_json, created_at, updated_at,
+      last_error, deployment, purpose
+    ) VALUES (
+      'legacy-v6-lease', 'default', 1, 'aliyun', 'acc-test', 'elastic', NULL, 'cn-home', 'cn-home-a',
+      'vm', 'both', 'spot', 'Released', '2026-11-05T00:00:00Z', NULL, 1,
+      'legacy-v6-key', 3600, NULL, NULL, '2026-11-04T00:00:00Z', '2026-11-04T00:00:00Z',
+      NULL, 'runx-migration-test', 'job'
+    )`);
     const columns = [
       "cell_id",
       "cell_config_revision",
@@ -247,6 +258,9 @@ describe("C02-A schema v7 durable Cell lease-plan migration", () => {
       }
       const version = check.prepare("PRAGMA user_version").get() as { user_version: number };
       expect(version.user_version).toBe(7);
+      const legacy = migrated.getLease("legacy-v6-lease");
+      expect(legacy?.cell_id).toBeNull();
+      expect(legacy?.worker_launch_plan).toBeNull();
     } finally {
       check.close();
       migrated.close();

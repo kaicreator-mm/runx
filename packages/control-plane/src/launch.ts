@@ -72,8 +72,8 @@ export function buildLaunchSpec(deps: LaunchBuildDeps, input: LaunchBuildInput):
         legacyNetwork: config.network,
       });
   // Never accept a caller-provided proxy/listener contract when a strict
-  // Cell owns this configuration. Only the validated C01 profile may supply
-  // it; keep old (non-Cell/non-proxy) bootstrap bytes unchanged.
+  // Cell owns this configuration. Only a validated persisted WorkerLaunchPlan
+  // (or the legacy direct-profile path) may supply it; keep old non-Cell bytes unchanged.
   if (cellNetwork?.proxyPlan &&
       (Object.hasOwn(input.userDataExtra ?? {}, "cell_proxy") ||
        Object.hasOwn(input.userDataExtra ?? {}, "worker_env"))) {

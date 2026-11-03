@@ -456,6 +456,16 @@ describe("C02-A trusted Cell plan persistence and pre-acquire capability gate", 
     expect(capability.reconcileCellSecurityGroupIngress).toHaveBeenCalledTimes(1);
   });
 
+  it("rejects a trusted Cell backend that conflicts with the selected lease provider before insert", () => {
+    const cellLeases = new LeaseManager({
+      store, engine, jobs, clock: clock.fn, config,
+      workerLaunchPlanFactory: (leaseId) => buildWorkerLaunchPlan({ profile: profile(), leaseId }),
+    });
+    expect(() => cellLeases.createWriteAhead({ provider: "fake", offer: makeOffer() }))
+      .toThrow(/backend conflicts with the selected lease provider/);
+    expect(store.listLeases({}).some((lease) => lease.cell_id === "cell-lease-plan")).toBe(false);
+  });
+
   it("fails closed before provider acquire when a proxy-enabled Cell lacks CellNetworkProvider", async () => {
     const cellLeases = new LeaseManager({
       store, engine, jobs, clock: clock.fn, config,
