@@ -4,11 +4,19 @@
  * SQL, CAS, transaction or migration authority exists in this module.
  * This module NEVER imports sqlite.ts (acyclic import graph).
  */
-import { EcfError, NodeImageRevisionSchema, BuildRequestSchema, RuntimeRevisionRecordSchema } from "@ecf/contracts";
+import {
+  EcfError,
+  NodeImageRevisionSchema,
+  BuildRequestSchema,
+  RuntimeRevisionRecordSchema,
+  WorkerLaunchPlanSchema,
+  specHash,
+} from "@ecf/contracts";
 import type {
   AcquireResult, AgentState, CostBreakdown, JobState, LeaseState, LogEntry,
   NetworkUsage, NodeImageRevision, PlacementDecision, PlacementEvidence,
   RuntimeRevisionRecord,
+  WorkerLaunchPlan,
 } from "@ecf/contracts";
 import type {
   AgentRecord, AllocationRecord, AllocationResourceKind, AllocationState, ArtifactRecord,
@@ -85,16 +93,58 @@ export function rowToJob(row: Row): JobRecord {
 }
 
 export function rowToLease(row: Row): LeaseRecord {
+  const leaseId = str(row, "lease_id");
+  const provider = str(row, "provider");
+  const region = strOrNull(row, "region");
+  const zone = strOrNull(row, "zone");
+  const cellId = strOrNull(row, "cell_id");
+  const cellConfigRevision = strOrNull(row, "cell_config_revision");
+  const planRevision = strOrNull(row, "worker_launch_plan_revision");
+  const planDigest = strOrNull(row, "worker_launch_plan_digest");
+  let rawPlan: unknown;
+  try {
+    rawPlan = jsonOrNull<unknown>(row, "worker_launch_plan_json");
+  } catch {
+    throw new EcfError("internal", "lease WorkerLaunchPlan snapshot JSON is corrupt");
+  }
+  const metadata = [cellConfigRevision, planRevision, planDigest];
+  let workerLaunchPlan: WorkerLaunchPlan | null = null;
+  if (cellId == null) {
+    if (metadata.some((value) => value != null) || rawPlan != null) {
+      throw new EcfError("internal", "legacy no-Cell lease contains partial Cell launch-plan metadata");
+    }
+  } else {
+    if (metadata.some((value) => value == null || value === "") || rawPlan == null) {
+      throw new EcfError("internal", "Cell lease is missing its durable WorkerLaunchPlan snapshot metadata");
+    }
+    try {
+      workerLaunchPlan = WorkerLaunchPlanSchema.parse(rawPlan);
+    } catch {
+      throw new EcfError("internal", "Cell lease WorkerLaunchPlan snapshot violates its schema");
+    }
+    const { planRevision: embeddedRevision, ...content } = workerLaunchPlan;
+    if (workerLaunchPlan.leaseId !== leaseId ||
+        workerLaunchPlan.cellId !== cellId ||
+        workerLaunchPlan.backend !== provider ||
+        workerLaunchPlan.topology.region !== region ||
+        (workerLaunchPlan.topology.zone ?? null) !== zone ||
+        workerLaunchPlan.configRevision !== cellConfigRevision ||
+        embeddedRevision !== planRevision ||
+        planDigest !== planRevision ||
+        specHash(content) !== planDigest) {
+      throw new EcfError("internal", "Cell lease WorkerLaunchPlan identity, revision or integrity digest mismatch");
+    }
+  }
   return {
-    lease_id: str(row, "lease_id"),
+    lease_id: leaseId,
     tenant: str(row, "tenant"),
     epoch: num(row, "epoch"),
-    provider: str(row, "provider"),
+    provider,
     account: str(row, "account"),
     resource_class: str(row, "resource_class") as LeaseRecord["resource_class"],
     resource_id: strOrNull(row, "resource_id"),
-    region: strOrNull(row, "region"),
-    zone: strOrNull(row, "zone"),
+    region,
+    zone,
     failure_domain: null,
     isolation: str(row, "isolation") as LeaseRecord["isolation"],
     enforcement: str(row, "enforcement") as LeaseRecord["enforcement"],
@@ -112,6 +162,11 @@ export function rowToLease(row: Row): LeaseRecord {
     ttl_seconds: num(row, "ttl_seconds"),
     deployment: str(row, "deployment"),
     purpose: str(row, "purpose"),
+    cell_id: cellId,
+    cell_config_revision: cellConfigRevision,
+    worker_launch_plan_revision: planRevision,
+    worker_launch_plan_digest: planDigest,
+    worker_launch_plan: workerLaunchPlan,
   };
 }
 

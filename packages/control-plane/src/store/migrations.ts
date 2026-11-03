@@ -47,6 +47,17 @@ export interface StoreMigration {
   readonly up: (db: DatabaseSync) => void;
 }
 
+function ensureAdditiveTextColumn(
+  db: DatabaseSync,
+  table: "leases" | "lease_terminal_archive",
+  column: "cell_id" | "cell_config_revision" | "worker_launch_plan_revision" | "worker_launch_plan_digest" | "worker_launch_plan_json",
+): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name?: string }>;
+  if (!columns.some((entry) => entry.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+  }
+}
+
 /**
  * The registry (WIR001-K2: registered exactly once, owner order, static).
  * Entry 1 is the v0.3→v0.4 head: the idempotent additive monolith — the exact
@@ -125,6 +136,24 @@ CREATE INDEX IF NOT EXISTS idx_placement_rejections_env
       "on the single StoreUnitOfWork; the journal never controls Cloud acquisition and RT003 " +
       "runtime_build_operations stays unchanged",
     up: (db: DatabaseSync): void => { db.exec(V063_RESOURCE_OPERATIONS_SQL); },
+  },
+  {
+    version: 7,
+    owner: "runx v0.6.3 C02-A (#779), durable Cell launch-plan snapshots",
+    description:
+      "Additive nullable Cell marker/config revision/plan revision/integrity digest/snapshot columns on hot and terminal-archive lease rows; legacy rows remain explicit no-Cell records",
+    up: (db: DatabaseSync): void => {
+      const columns = [
+        "cell_id",
+        "cell_config_revision",
+        "worker_launch_plan_revision",
+        "worker_launch_plan_digest",
+        "worker_launch_plan_json",
+      ] as const;
+      for (const table of ["leases", "lease_terminal_archive"] as const) {
+        for (const column of columns) ensureAdditiveTextColumn(db, table, column);
+      }
+    },
   },
 ];
 
