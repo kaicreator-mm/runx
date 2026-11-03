@@ -242,6 +242,7 @@ describe("C02-A durable WorkerLaunchPlan restart replay", () => {
     const originalFactory = (leaseId: string) => buildWorkerLaunchPlan({ profile, leaseId });
     const reconcilerCapability = {
       name: "aliyun",
+      account: "acc-test",
       reconcileCellSecurityGroupIngress: vi.fn(async () => ({
         marker: "ecf-cell-proxy:cell-restart", authorize: [], revoke: [],
       })),

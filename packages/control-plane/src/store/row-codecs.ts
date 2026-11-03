@@ -30,7 +30,7 @@ type Row = Record<string, unknown>;
 
 function freezeLeasePlan<T>(value: T): T {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const nested of Object.values(value as Record<string, unknown>)) {
+    for (const nested of Object.values(value as unknown as Record<string, unknown>)) {
       freezeLeasePlan(nested);
     }
     Object.freeze(value);

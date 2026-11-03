@@ -522,7 +522,10 @@ describe("C02-A immutable lease-plan launch material", () => {
       purpose: "job",
       workerLaunchPlan: plan,
     });
-    const userData = JSON.parse(spec.user_data ?? "{}") as Record<string, any>;
+    const userData = JSON.parse(spec.user_data ?? "{}") as {
+      cell_proxy: { listeners: Array<{ id: string; host: string; port: number }> };
+      worker_env: Record<string, string>;
+    };
     expect(spec.network).toMatchObject({
       public_ip: false,
       vpc_id: "vpc-plan",

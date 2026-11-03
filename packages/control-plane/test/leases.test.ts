@@ -425,6 +425,7 @@ describe("C02-A trusted Cell plan persistence and pre-acquire capability gate", 
     const planFactory = (leaseId: string) => buildWorkerLaunchPlan({ profile: profile(), leaseId });
     const capability = {
       name: "aliyun",
+      account: "acc-test",
       reconcileCellSecurityGroupIngress: vi.fn(async () => {
         events.push("cell-sg");
         return { marker: "ecf-cell-proxy:cell-lease-plan", authorize: [], revoke: [] };

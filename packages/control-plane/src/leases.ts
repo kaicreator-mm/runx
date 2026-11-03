@@ -63,7 +63,7 @@ export interface CreateLeaseInput {
 
 function freezeWorkerLaunchPlan<T>(value: T): T {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const nested of Object.values(value as Record<string, unknown>)) {
+    for (const nested of Object.values(value as unknown as Record<string, unknown>)) {
       freezeWorkerLaunchPlan(nested);
     }
     Object.freeze(value);
@@ -221,7 +221,8 @@ export class LeaseManager {
     if (plan.backend !== lease.provider) {
       throw new EcfError("validation", "Cell proxy plan provider does not match the write-ahead lease");
     }
-    const matches = this.providers.filter((provider) => provider.name === lease.provider);
+    const matches = this.providers.filter((provider) =>
+      provider.name === lease.provider && (lease.account === "" || provider.account === lease.account));
     const cellNetworkProvider = matches[0];
     if (matches.length !== 1 || cellNetworkProvider == null || !isCellNetworkProvider(cellNetworkProvider)) {
       throw new EcfError("validation", "proxy-enabled Cell requires exactly one provider with CellNetworkProvider capability");
