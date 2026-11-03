@@ -99,6 +99,36 @@ CREATE INDEX IF NOT EXISTS idx_leases_terminal_gc
   ON leases(purpose, state, updated_at);
 `;
 
+/** v0.6.3 M03 (#657): one CP resource-operation journal for image build
+ * create/status/list (and the later journal-driven agent-task kind). Claim is
+ * tenant+request_key unique with an immutable canonical input fingerprint;
+ * `agent_task` is a reserved kind — the journal records operations only and
+ * NEVER controls Cloud acquisition (no lease/allocation authority lives
+ * here). The RT003 runtime_build_operations table is intentionally untouched. */
+export const V063_RESOURCE_OPERATIONS_SQL = `
+CREATE TABLE IF NOT EXISTS resource_operations (
+  op_id             TEXT PRIMARY KEY,
+  tenant            TEXT NOT NULL,
+  request_key       TEXT NOT NULL,
+  kind              TEXT NOT NULL,
+  input_fingerprint TEXT NOT NULL,
+  operation_token   TEXT NOT NULL,
+  status            TEXT NOT NULL,
+  input_json        TEXT NOT NULL,
+  output_json       TEXT,
+  error             TEXT,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL,
+  UNIQUE (tenant, request_key),
+  CHECK (kind IN ('image_build','agent_task')),
+  CHECK (status IN ('PENDING','RUNNING','OUTCOME_UNKNOWN','SUCCEEDED','FAILED'))
+);
+CREATE INDEX IF NOT EXISTS idx_resource_operations_tenant_created
+  ON resource_operations(tenant, created_at, op_id);
+CREATE INDEX IF NOT EXISTS idx_resource_operations_kind_status
+  ON resource_operations(kind, status);
+`;
+
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS jobs (
   id              TEXT PRIMARY KEY,
@@ -661,6 +691,7 @@ CREATE INDEX IF NOT EXISTS idx_reuse_catalog_scope ON reuse_catalog(sharing_scop
 ${V06_PRODUCT_RECORDS_SQL}
 ${V06_SSH_ACCESS_GRANTS_SQL}
 ${V063_LEASE_TERMINAL_ARCHIVE_SQL}
+${V063_RESOURCE_OPERATIONS_SQL}
 `;
 
 export const TABLES = [
@@ -695,4 +726,5 @@ export const TABLES = [
   "v06_product_records",
   "v06_ssh_access_grants",
   "lease_terminal_archive",
+  "resource_operations",
 ] as const;

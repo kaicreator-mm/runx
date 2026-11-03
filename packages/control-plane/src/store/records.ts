@@ -212,6 +212,47 @@ export interface RuntimeBuildOperationRecord {
 
 export type EnvironmentPurgeStatus = "NONE" | "PENDING" | "DEFERRED";
 
+// -- M03 resource-operation journal (#657) -----------------------------------
+// One CP Store journal for image build create/status/list (and the reserved
+// agent_task kind a later bounded task reuses). The journal records typed
+// operations only — it never controls Cloud acquisition; lease/allocation
+// authority stays in the existing tables and RT003's runtime_build_operations
+// is untouched.
+
+export type ResourceOperationKind = "image_build" | "agent_task";
+
+/**
+ * Typed journal statuses. PENDING/RUNNING/OUTCOME_UNKNOWN are the recoverable
+ * (non-terminal) set — restart readback returns them for replay/resume;
+ * OUTCOME_UNKNOWN marks a terminal-uncertain completion window (the driver
+ * could not prove success or failure) and can resolve to SUCCEEDED or FAILED
+ * by a guarded re-check, never silently.
+ */
+export type ResourceOperationStatus =
+  | "PENDING"
+  | "RUNNING"
+  | "OUTCOME_UNKNOWN"
+  | "SUCCEEDED"
+  | "FAILED";
+
+export interface ResourceOperationRecord {
+  op_id: string;
+  tenant: string;
+  request_key: string;
+  kind: ResourceOperationKind;
+  /** sha256 over the canonical (key-sorted) input JSON — immutable per key. */
+  input_fingerprint: string;
+  operation_token: string;
+  status: ResourceOperationStatus;
+  /** Kind-specific canonical journal input (stored as JSON, decode is opaque). */
+  input: unknown;
+  /** Kind-specific terminal output (e.g. the published NodeImageRevision). */
+  output: unknown | null;
+  error: string | null;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
 export interface EnvironmentPlacementRejectionRecord {
   record_id: string;
   env_id: string;

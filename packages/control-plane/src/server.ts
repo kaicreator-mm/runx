@@ -60,6 +60,7 @@ import {
 } from "./v06-service-lifecycle.ts";
 import { Sweeper } from "./sweeper.ts";
 import { WoodpeckerService } from "./woodpecker.ts";
+import { NodeImageOperations } from "./node-image-operations.ts";
 
 export interface ControlPlaneDeps {
   /** Offer collection/ranking/stock (implemented by @ecf/spotpick). */
@@ -178,6 +179,8 @@ export interface ControlPlane {
   woodpecker: WoodpeckerService;
   catalog: CatalogService | undefined;
   nodeImages: NodeImageRegistry;
+  /** M03: durable image build operation journal over the same CP Store/UoW. */
+  nodeImageOperations: NodeImageOperations;
   config: ControlPlaneConfig;
   /** Ring buffer of recent background-loop failures (supervisor observability). */
   loopErrors: { loop: string; error: unknown; at: string }[];
@@ -257,6 +260,8 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     throw err;
   }
 
+  // M03: one journal service bound to the exact Store owned by this CP.
+  const nodeImageOperations = new NodeImageOperations({ store, clock });
   const jobs = new JobService({ store, clock, requeueBackoffSeconds: config.requeueBackoffSeconds });
   const pool = new PoolManager({
     store,
@@ -826,6 +831,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     woodpecker,
     catalog,
     nodeImages,
+    nodeImageOperations,
     config,
     loopErrors: errors,
     start(): void {

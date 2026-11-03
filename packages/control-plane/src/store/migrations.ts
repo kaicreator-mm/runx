@@ -33,7 +33,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { EcfError } from "@ecf/contracts";
-import { SCHEMA_SQL, V063_LEASE_TERMINAL_ARCHIVE_SQL, V06_PRODUCT_RECORDS_SQL, V06_SSH_ACCESS_GRANTS_SQL } from "./schema.ts";
+import { SCHEMA_SQL, V063_LEASE_TERMINAL_ARCHIVE_SQL, V063_RESOURCE_OPERATIONS_SQL, V06_PRODUCT_RECORDS_SQL, V06_SSH_ACCESS_GRANTS_SQL } from "./schema.ts";
 
 /** One owner-supplied additive migration. */
 export interface StoreMigration {
@@ -114,6 +114,17 @@ CREATE INDEX IF NOT EXISTS idx_placement_rejections_env
       "plus hot-table GC cursor indexes; runtime GC moves only contracts-terminal rows and never touches " +
       "live/idempotency/acquiring rows or the agent mapping of live leases",
     up: (db: DatabaseSync): void => { db.exec(V063_LEASE_TERMINAL_ARCHIVE_SQL); },
+  },
+  {
+    version: 6,
+    owner: "runx v0.6.3 M03 (#657), resource-operation journal",
+    description:
+      "Additive resource_operations journal table (tenant+request_key claim with immutable canonical " +
+      "input fingerprint, bounded kinds image_build/agent_task, typed PENDING/RUNNING/OUTCOME_UNKNOWN/" +
+      "SUCCEEDED/FAILED statuses); image READY publication is atomic with the journal terminal transition " +
+      "on the single StoreUnitOfWork; the journal never controls Cloud acquisition and RT003 " +
+      "runtime_build_operations stays unchanged",
+    up: (db: DatabaseSync): void => { db.exec(V063_RESOURCE_OPERATIONS_SQL); },
   },
 ];
 

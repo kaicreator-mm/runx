@@ -14,6 +14,7 @@ import type {
   AgentRecord, AllocationRecord, AllocationResourceKind, AllocationState, ArtifactRecord,
   AssignmentRecord, BreakGlassRecord, BreakGlassState, EnforcementBindingRecord,
   EnforcementBindingStatus, JobRecord, LeaseRecord, NetworkUsageRecord,
+  ResourceOperationKind, ResourceOperationRecord, ResourceOperationStatus,
   RuntimeBuildOperationRecord, RuntimeBuildOperationState, WoodpeckerLeaseRow,
 } from "./records.ts";
 import { RuntimeRevisionStoreError } from "./errors.ts";
@@ -304,5 +305,23 @@ export function rowToOperation(row: Row): RuntimeBuildOperationRecord {
 
 export function rowToRevision(row: Row): RuntimeRevisionRecord {
   return RuntimeRevisionRecordSchema.parse(parseJson(row["record_json"], "record_json"));
+}
+
+/** M03 (#657): journal row decode — input/output stay opaque JSON payloads. */
+export function rowToResourceOperation(row: Row): ResourceOperationRecord {
+  return {
+    op_id: str(row, "op_id"),
+    tenant: str(row, "tenant"),
+    request_key: str(row, "request_key"),
+    kind: str(row, "kind") as ResourceOperationKind,
+    input_fingerprint: str(row, "input_fingerprint"),
+    operation_token: str(row, "operation_token"),
+    status: str(row, "status") as ResourceOperationStatus,
+    input: json<unknown>(row, "input_json"),
+    output: jsonOrNull<unknown>(row, "output_json"),
+    error: strOrNull(row, "error"),
+    created_at: str(row, "created_at"),
+    updated_at: str(row, "updated_at"),
+  };
 }
 
