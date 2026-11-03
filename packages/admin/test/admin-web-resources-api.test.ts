@@ -11,8 +11,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
 import { AdminStore } from "../src/users.ts";
 import { createAdminAuthPolicy, canOperate } from "../src/auth-policy.ts";
-import type { AdminCpPorts, AdminRouteRegistrar, AdminServerContext, AdminRuntime } from "../src/server-context.ts";
-import type { AdminServerConfig } from "../src/server-types.ts";
+import type { AdminCpPorts, AdminRouteRegistrar, AdminServerContext } from "../src/server-context.ts";
+import type { AdminRuntime, AdminServerConfig } from "../src/server-types.ts";
 import { CpError } from "../src/cp-client.ts";
 import {
   buildResourceTopology,
@@ -50,16 +50,19 @@ function lease(seed: Partial<LeaseSeed> = {}): LeaseSeed {
   };
 }
 
+type MockFn = ReturnType<typeof vi.fn>;
+type MockCp = { [K in keyof AdminCpPorts]: MockFn };
+
 interface Harness {
   app: FastifyInstance;
   store: AdminStore;
-  cp: AdminCpPorts & { releaseLease: ReturnType<typeof vi.fn> };
+  cp: MockCp;
   dir: string;
   cookies: Record<string, string>;
   csrf: Record<string, string>;
 }
 
-function cpStub(): Harness["cp"] {
+function cpStub(): MockCp {
   return {
     listJobs: vi.fn(async () => ({ jobs: [] })),
     listLeases: vi.fn(async () => ({ leases: [] })),
@@ -79,7 +82,7 @@ function cpStub(): Harness["cp"] {
 async function buildHarness(opts: {
   effectiveTenant?: string;
   runtime?: AdminRuntime;
-  cp?: Harness["cp"];
+  cp?: MockCp;
 } = {}): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "runx-resources-api-"));
   const store = new AdminStore(join(dir, "a.sqlite"));
@@ -97,7 +100,7 @@ async function buildHarness(opts: {
     config: { effectiveTenant: opts.effectiveTenant } as unknown as AdminServerConfig,
     store,
     runtime: opts.runtime ?? {},
-    cp,
+    cp: cp as unknown as AdminCpPorts,
     requireRole: policy.requireRole,
     requireJsonRole: policy.requireJsonRole,
     tenantFilter: policy.tenantFilter,
@@ -174,8 +177,9 @@ describe("resource-domain projections", () => {
     }
     for (const bad of [null, {}, { leases: null }, { leases: [null] },
       { leases: [lease({ tenant: "" })] }, { leases: [lease({ tenant: null as unknown as string })] },
-      { leases: [lease({ region: 123 })] }, { leases: [lease({ offer: { price_per_hour: "cheap" } })] },
-      { leases: [lease({ resource_id: 42 })] }]) {
+      { leases: [lease({ region: 123 as unknown as string })] },
+      { leases: [lease({ offer: { price_per_hour: "cheap" } })] },
+      { leases: [lease({ resource_id: 42 as unknown as string })] }] as unknown[]) {
       expect(projectResourceLeases(bad, TENANT).ok).toBe(false);
     }
     expect(projectResourceLeases({ leases: [lease()] }, "").ok).toBe(false);
