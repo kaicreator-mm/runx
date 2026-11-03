@@ -35,14 +35,35 @@ function parseWith<S extends z.ZodType>(
   return { ok: true, value: result.data };
 }
 
-/** POST acceptance must reference a nonterminal durable operation; never 200-as-success. */
-export function projectAcceptedOperation(raw: unknown): Projected<{
+/**
+ * POST acceptance must reference a nonterminal durable operation; never 200-as-success.
+ *
+ * Identity invariants (LOCAL_REPAIR B-ACCEPTED-OPERATION-IDENTITY, #729):
+ * - the outcome must reference the same durable operation as the admitted
+ *   operation (`outcome.operation_id === operation.op_id`), and
+ * - for execute/lifecycle mutations the operation must be bound to the
+ *   environment the caller named in the route (`expectedEnvId`); creation has
+ *   no caller-supplied env id — the authority generates it — so only the
+ *   presence of that generated identity is validated.
+ */
+export function projectAcceptedOperation(
+  raw: unknown,
+  expectedEnvId?: string,
+): Projected<{
   operation: { op_id: string; env_id: string; kind: string; phase: string };
   outcome: { operation_id: string; state: string; terminal: boolean };
 }> {
   const parsed = parseWith(ApplicationAcceptedOperationSchema, raw);
   if (!parsed.ok) return parsed;
   if (parsed.value.outcome.terminal) return { ok: false, code: INVALID_AUTHORITY };
+  if (parsed.value.outcome.operation_id !== parsed.value.operation.op_id) {
+    return { ok: false, code: INVALID_AUTHORITY };
+  }
+  if (expectedEnvId !== undefined) {
+    if (parsed.value.operation.env_id !== expectedEnvId) return { ok: false, code: OBJECT_MISMATCH };
+  } else if (parsed.value.operation.env_id.length === 0) {
+    return { ok: false, code: INVALID_AUTHORITY };
+  }
   return { ok: true, value: parsed.value };
 }
 

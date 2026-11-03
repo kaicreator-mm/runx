@@ -491,7 +491,7 @@ export function registerEnvironmentsV2Routes(
       body: JSON.stringify(parsed.data),
     });
     if (!forwarded.ok) return forwarded.reply;
-    const projected = projectAcceptedOperation(forwarded.result);
+    const projected = projectAcceptedOperation(forwarded.result, envId);
     if (!projected.ok) return sendTypedError(reply, 503, projected.code);
     audit(auth, "environment.execute", envId, "新 Admin-Web 经 API002 提交命令执行（异步受理）");
     return reply.status(202).send({
@@ -567,7 +567,7 @@ export function registerEnvironmentsV2Routes(
         body: JSON.stringify(parsed.data),
       });
       if (!forwarded.ok) return forwarded.reply;
-      const projected = projectAcceptedOperation(forwarded.result);
+      const projected = projectAcceptedOperation(forwarded.result, envId);
       if (!projected.ok) return sendTypedError(reply, 503, projected.code);
       audit(auth, `environment.${routeAction}`, envId,
         destructive ? "新 Admin-Web 经 API002 提交破坏性生命周期操作（已显式确认，异步受理）"

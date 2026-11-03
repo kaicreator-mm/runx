@@ -219,6 +219,65 @@ describe("SEP04-B environments v2: create/execute mutations, idempotency and CSR
   });
 });
 
+describe("SEP04-B environments v2: accepted-operation identity fails closed (#729 LOCAL_REPAIR)", () => {
+  it("wrong-env acceptance and outcome/op identity mismatch are refused: 503, never 202, no success audit", async () => {
+    let executePayload: unknown = makeAccepted("env-other", "EXECUTE", "op-exec-1");
+    let savePayload: unknown = makeAccepted("env-other", "SAVE", "op-save-1");
+    const h = await startHarness(async ({ path }) => {
+      if (path === "/api/v1/environments/env-1/execute") {
+        return { status: 200, body: { ok: true, result: executePayload } };
+      }
+      if (path.endsWith("/save")) return { status: 200, body: { ok: true, result: savePayload } };
+      return unavailable;
+    });
+    const { app, cookie, csrf, store } = h;
+    try {
+      const execPayload = {
+        _csrf: csrf, revision: "environment-execute-json-v1",
+        expected_generation: 1, expected_state_version: 2,
+        command: "echo hi", timeout_seconds: 60, side_effects: "none",
+      };
+
+      // Structurally valid acceptance bound to a different environment is not projected.
+      const wrongEnv = await app.inject({
+        method: "POST", url: "/api/v2/admin/environments/env-1/execute",
+        headers: { cookie }, payload: execPayload,
+      });
+      expect(wrongEnv.statusCode).toBe(503);
+      expect(wrongEnv.statusCode).not.toBe(202);
+      expect(wrongEnv.json().error.code).toBe("object_mismatch");
+
+      // An outcome referencing a different durable operation than the admitted one fails closed.
+      executePayload = {
+        ...makeAccepted("env-1", "EXECUTE", "op-exec-2"),
+        outcome: { operation_id: "op-other", state: "accepted", terminal: false, error: null },
+      };
+      const mismatchedOp = await app.inject({
+        method: "POST", url: "/api/v2/admin/environments/env-1/execute",
+        headers: { cookie }, payload: execPayload,
+      });
+      expect(mismatchedOp.statusCode).toBe(503);
+      expect(mismatchedOp.statusCode).not.toBe(202);
+      expect(mismatchedOp.json().error.code).toBe("invalid_authority_response");
+
+      // Lifecycle mutations bind the accepted operation to the requested :envId as well.
+      const save = await app.inject({
+        method: "POST", url: "/api/v2/admin/environments/env-1/save", headers: { cookie },
+        payload: {
+          _csrf: csrf, revision: "environment-lifecycle-json-v1", action: "save",
+          expected_generation: 1, expected_state_version: 2,
+        },
+      });
+      expect(save.statusCode).toBe(503);
+      expect(save.statusCode).not.toBe(202);
+      expect(save.json().error.code).toBe("object_mismatch");
+
+      // No negative case may emit an acceptance body or leave a success audit trail.
+      expect(store.listAudit().filter((entry) => entry.action.startsWith("environment."))).toHaveLength(0);
+    } finally { await stopHarness(h); }
+  });
+});
+
 describe("SEP04-B environments v2: lifecycle mutations with destructive confirmation", () => {
   it("save/resume proceed with fences; release/delete require explicit confirm and map authority conflicts", async () => {
     const h = await startHarness(async ({ path }) => {
