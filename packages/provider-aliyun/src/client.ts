@@ -382,6 +382,18 @@ export interface DescribeSecurityGroupAttributeParams {
   regionId: string;
   securityGroupId: string;
   direction?: string;
+  /** Opaque Aliyun NextToken returned by the previous page. */
+  nextToken?: string;
+  /** Bounded page size; ECS documents 10..1000. */
+  maxResults?: number;
+}
+
+export interface DescribeSecurityGroupAttributeResult {
+  regionId?: string | null;
+  securityGroupId?: string | null;
+  permissions: SecurityGroupPermissionItem[];
+  /** Empty string is the explicit terminal-page marker when paging is enabled. */
+  nextToken?: string;
 }
 
 export interface SecurityGroupRuleParams {
@@ -464,7 +476,7 @@ export interface EcsClientLike {
   describeVSwitches(params: DescribeVSwitchesParams): Promise<{ vSwitches: VSwitchItem[] }>;
   describeSecurityGroups(params: DescribeSecurityGroupsParams): Promise<{ securityGroups: SecurityGroupItem[] }>;
   createSecurityGroup(params: CreateSecurityGroupParams): Promise<{ securityGroupId: string }>;
-  describeSecurityGroupAttribute(params: DescribeSecurityGroupAttributeParams): Promise<{ permissions: SecurityGroupPermissionItem[] }>;
+  describeSecurityGroupAttribute(params: DescribeSecurityGroupAttributeParams): Promise<DescribeSecurityGroupAttributeResult>;
   authorizeSecurityGroup(params: SecurityGroupRuleParams): Promise<void>;
   revokeSecurityGroup(params: SecurityGroupRuleParams): Promise<void>;
   describeKeyPairs(params: DescribeKeyPairsParams): Promise<{ keyPairs: KeyPairItem[] }>;
@@ -956,12 +968,30 @@ export function wrapEcsClient(sdk: SdkClient, models: SdkModels): EcsClientLike 
             regionId: p.regionId,
             securityGroupId: p.securityGroupId,
             direction: p.direction,
+            nextToken: p.nextToken,
+            maxResults: p.maxResults,
           }),
         ),
       );
-      const items: any[] = body?.permissions?.permission ?? [];
+      const rawPermissions = body?.permissions?.permission;
+      if (!Array.isArray(rawPermissions)) {
+        throw new EcfError("validation", "Aliyun security-group readback permissions were missing or malformed");
+      }
+      const rawNextToken: unknown = body?.nextToken;
+      if (p.maxResults !== undefined && typeof rawNextToken !== "string") {
+        throw new EcfError("validation", "Aliyun paged security-group readback omitted its NextToken marker");
+      }
+      const regionId = typeof body?.regionId === "string" ? body.regionId : null;
+      const securityGroupId = typeof body?.securityGroupId === "string" ? body.securityGroupId : null;
+      if (p.maxResults !== undefined &&
+          (regionId !== p.regionId || securityGroupId !== p.securityGroupId)) {
+        throw new EcfError("validation", "Aliyun paged security-group readback identity did not match the request");
+      }
       return {
-        permissions: items.map((r) => ({
+        regionId,
+        securityGroupId,
+        ...(typeof rawNextToken === "string" ? { nextToken: rawNextToken } : {}),
+        permissions: rawPermissions.map((r: any) => ({
           ipProtocol: r?.ipProtocol ?? null,
           portRange: r?.portRange ?? null,
           sourceCidrIp: r?.sourceCidrIp ?? null,

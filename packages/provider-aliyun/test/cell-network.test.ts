@@ -4,6 +4,7 @@ import { CellProfileSchema, CellSecurityGroupPlanSchema } from "@ecf/contracts";
 import { NetworkTopologySchema } from "../../control-plane/src/config.ts";
 import { compileCellProxyLaunchPlan, selectCellLaunchNetwork } from "../../control-plane/src/cell-network.ts";
 import { planCellScopedIngressReconcile, reconcileCellSecurityGroupIngress } from "../src/ops.ts";
+import { wrapEcsClient } from "../src/client.ts";
 import type { AliyunClients } from "../src/client.ts";
 
 const base = {
@@ -24,11 +25,88 @@ const proxy = { protocol: "tcp" as const, portRange: "8123", source: "172.30.1.0
 const own = {
   ipProtocol: "tcp", portRange: "8123/8123",
   sourceCidrIp: "172.30.1.0/24", description: "ecf-cell-proxy:cell-one",
+  direction: "ingress",
 };
 const foreign = {
   ipProtocol: "tcp", portRange: "9090/9090",
   sourceCidrIp: "172.30.1.0/24", description: "another-app",
+  direction: "ingress",
 };
+
+describe("C02 DescribeSecurityGroupAttribute SDK adapter", () => {
+  class DescribeSecurityGroupAttributeRequest {
+    constructor(values: Record<string, unknown>) { Object.assign(this, values); }
+  }
+
+  it("forwards the opaque page cursor and MaxResults and preserves identity/terminal metadata", async () => {
+    const invoke = vi.fn(async (_request: unknown) => ({
+      body: {
+        regionId: "ap-southeast-1",
+        securityGroupId: "sg-cell",
+        nextToken: "cursor-next",
+        permissions: { permission: [{
+          ipProtocol: "tcp",
+          portRange: "8123/8123",
+          sourceCidrIp: "172.30.1.0/24",
+          description: "ecf-cell-proxy:cell-one",
+          direction: "ingress",
+        }] },
+      },
+    }));
+    const ecs = wrapEcsClient(
+      { describeSecurityGroupAttribute: invoke } as never,
+      { DescribeSecurityGroupAttributeRequest } as never,
+    );
+    const result = await ecs.describeSecurityGroupAttribute({
+      regionId: "ap-southeast-1",
+      securityGroupId: "sg-cell",
+      direction: "ingress",
+      nextToken: "cursor-current",
+      maxResults: 500,
+    });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke.mock.calls[0]?.[0]).toMatchObject({
+      regionId: "ap-southeast-1",
+      securityGroupId: "sg-cell",
+      direction: "ingress",
+      nextToken: "cursor-current",
+      maxResults: 500,
+    });
+    expect(result).toEqual({
+      regionId: "ap-southeast-1",
+      securityGroupId: "sg-cell",
+      nextToken: "cursor-next",
+      permissions: [{
+        ipProtocol: "tcp",
+        portRange: "8123/8123",
+        sourceCidrIp: "172.30.1.0/24",
+        description: "ecf-cell-proxy:cell-one",
+        direction: "ingress",
+      }],
+    });
+  });
+
+  it("rejects paged adapter responses that omit the explicit terminal marker", async () => {
+    const invoke = vi.fn(async (_request: unknown) => ({
+      body: {
+        regionId: "ap-southeast-1",
+        securityGroupId: "sg-cell",
+        permissions: { permission: [] },
+      },
+    }));
+    const ecs = wrapEcsClient(
+      { describeSecurityGroupAttribute: invoke } as never,
+      { DescribeSecurityGroupAttributeRequest } as never,
+    );
+    await expect(ecs.describeSecurityGroupAttribute({
+      regionId: "ap-southeast-1",
+      securityGroupId: "sg-cell",
+      direction: "ingress",
+      maxResults: 500,
+    })).rejects.toThrow(/NextToken marker/);
+  });
+});
+
 describe("C02 Cell SG private ingress reconciliation (no provider mutations)", () => {
   it("adds an exact private Cell port, is idempotent, and retains unrelated rules", () => {
     const expected = plan([proxy]);
@@ -122,6 +200,7 @@ describe("C02 Cell SG scoped provider execution, fake API only", () => {
   function fakeProvider(options?: {
     groups?: Array<{ securityGroupId: string }>;
     permissions?: Array<typeof own>;
+    pages?: Array<Record<string, unknown>>;
     denyRead?: boolean;
     denyAuthorize?: boolean;
   }) {
@@ -132,9 +211,16 @@ describe("C02 Cell SG scoped provider execution, fake API only", () => {
     const describeGroups = vi.fn(async () => ({
       securityGroups: options?.groups ?? [{ securityGroupId: "sg-cell" }],
     }));
+    let pageIndex = 0;
     const describeIngress = vi.fn(async () => {
       if (options?.denyRead) throw new Error("fake read failed");
-      return { permissions: options?.permissions ?? [own] };
+      if (options?.pages) return options.pages[pageIndex++];
+      return {
+        regionId: base.regionId,
+        securityGroupId: base.securityGroupId,
+        nextToken: "",
+        permissions: options?.permissions ?? [own],
+      };
     });
     const clients = { ecs: {
       describeSecurityGroups: describeGroups,
@@ -182,7 +268,103 @@ describe("C02 Cell SG scoped provider execution, fake API only", () => {
     expect(result.revoke[0]?.portRange).toBe("8123/8123");
     expect(f.describeIngress).toHaveBeenCalledWith({
       regionId: input.regionId, securityGroupId: "sg-cell", direction: "ingress",
+      maxResults: 500,
     });
+  });
+
+  it("reads every ingress page before computing the mutation diff", async () => {
+    const staleOwned = { ...own, portRange: "8000/8000" };
+    const f = fakeProvider({ pages: [
+      {
+        regionId: input.regionId, securityGroupId: input.securityGroupId,
+        permissions: [own], nextToken: "cursor-page-2",
+      },
+      {
+        regionId: input.regionId, securityGroupId: input.securityGroupId,
+        permissions: [staleOwned, foreign], nextToken: "",
+      },
+    ] });
+    const result = await reconcileCellSecurityGroupIngress(f.clients, {
+      ...input, plan: plan([proxy]),
+    });
+    expect(f.describeIngress).toHaveBeenNthCalledWith(1, {
+      regionId: input.regionId, securityGroupId: input.securityGroupId,
+      direction: "ingress", maxResults: 500,
+    });
+    expect(f.describeIngress).toHaveBeenNthCalledWith(2, {
+      regionId: input.regionId, securityGroupId: input.securityGroupId,
+      direction: "ingress", maxResults: 500, nextToken: "cursor-page-2",
+    });
+    expect(result.authorize).toEqual([]);
+    expect(result.revoke).toHaveLength(1);
+    expect(result.revoke[0]?.portRange).toBe("8000/8000");
+    expect(f.authorize).not.toHaveBeenCalled();
+    expect(f.revoke).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails closed on missing/malformed page metadata, identity drift and non-ingress rules", async () => {
+    const invalidPages: Array<Array<Record<string, unknown>>> = [
+      [{ regionId: input.regionId, securityGroupId: input.securityGroupId, permissions: [] }],
+      [{ regionId: input.regionId, securityGroupId: input.securityGroupId, permissions: [], nextToken: 42 }],
+      [{ regionId: "cn-wrong", securityGroupId: input.securityGroupId, permissions: [], nextToken: "" }],
+      [{ regionId: input.regionId, securityGroupId: "sg-other", permissions: [], nextToken: "" }],
+      [{ regionId: input.regionId, securityGroupId: input.securityGroupId, permissions: [{ ...own, direction: "egress" }], nextToken: "" }],
+      [{ regionId: input.regionId, securityGroupId: input.securityGroupId, permissions: [{ direction: "ingress" }], nextToken: "" }],
+      [{ regionId: input.regionId, securityGroupId: input.securityGroupId, nextToken: "" }],
+      [
+        { regionId: input.regionId, securityGroupId: input.securityGroupId, permissions: [], nextToken: "cursor-repeat" },
+        { regionId: input.regionId, securityGroupId: input.securityGroupId, permissions: [], nextToken: "cursor-repeat" },
+      ],
+      [{ regionId: input.regionId, securityGroupId: input.securityGroupId, permissions: [], nextToken: "   " }],
+      [{ regionId: input.regionId, securityGroupId: input.securityGroupId, permissions: [], nextToken: "x".repeat(4097) }],
+    ];
+    for (const pages of invalidPages) {
+      const f = fakeProvider({ pages });
+      await expect(reconcileCellSecurityGroupIngress(f.clients, {
+        ...input, plan: plan([proxy]),
+      })).rejects.toThrow();
+      expect(f.authorize).not.toHaveBeenCalled();
+      expect(f.revoke).not.toHaveBeenCalled();
+    }
+  });
+
+
+  it("rejects a multi-token pagination cycle before any mutation", async () => {
+    const f = fakeProvider({ pages: [
+      { regionId: input.regionId, securityGroupId: input.securityGroupId, permissions: [], nextToken: "cursor-a" },
+      { regionId: input.regionId, securityGroupId: input.securityGroupId, permissions: [], nextToken: "cursor-b" },
+      { regionId: input.regionId, securityGroupId: input.securityGroupId, permissions: [], nextToken: "cursor-a" },
+    ] });
+    await expect(reconcileCellSecurityGroupIngress(f.clients, {
+      ...input, plan: plan([proxy]),
+    })).rejects.toThrow(/repeated pagination token/);
+    expect(f.describeIngress).toHaveBeenCalledTimes(3);
+    expect(f.authorize).not.toHaveBeenCalled();
+    expect(f.revoke).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when the page or rule budget is exhausted", async () => {
+    const overBudget = fakeProvider({ pages: [{
+      regionId: input.regionId, securityGroupId: input.securityGroupId,
+      permissions: Array.from({ length: 10_001 }, () => own), nextToken: "",
+    }] });
+    await expect(reconcileCellSecurityGroupIngress(overBudget.clients, {
+      ...input, plan: plan([proxy]),
+    })).rejects.toThrow(/rule budget/);
+    expect(overBudget.authorize).not.toHaveBeenCalled();
+    expect(overBudget.revoke).not.toHaveBeenCalled();
+
+    const pages = Array.from({ length: 20 }, (_, i) => ({
+      regionId: input.regionId, securityGroupId: input.securityGroupId,
+      permissions: [], nextToken: `cursor-${i + 1}`,
+    }));
+    const pageBudget = fakeProvider({ pages });
+    await expect(reconcileCellSecurityGroupIngress(pageBudget.clients, {
+      ...input, plan: plan([proxy]),
+    })).rejects.toThrow(/page budget/);
+    expect(pageBudget.describeIngress).toHaveBeenCalledTimes(20);
+    expect(pageBudget.authorize).not.toHaveBeenCalled();
+    expect(pageBudget.revoke).not.toHaveBeenCalled();
   });
 
   it("makes zero cloud changes on missing ingress readback or public source", async () => {

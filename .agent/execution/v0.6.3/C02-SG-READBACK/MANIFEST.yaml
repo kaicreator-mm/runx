@@ -1,0 +1,39 @@
+schema: ads/github/v3
+kind: execution_manifest
+data:
+  schema: ai-dev/execution-pack-v2
+  task: "#767"
+  parent_task: "#652"
+  source_successor_of: "#752"
+  owner_approval: "#758 comment 6585619438"
+  claim_status: UNIQUE_PRE_SOURCE
+  dispatch_state: CLAIMED
+  operator_kind: chatgpt-web
+  operator_id: "chatgpt-web:runx-v063-c02-sg-readback-r1"
+  session_ref: "chatgpt-web:runx-v063-c02-sg-readback-r1"
+  version: "v0.6.3"
+  expected_base_sha: "5b451d0b162b58548b37f034f6fcede7a7a5e20a"
+  jit_branch: "task/v0.6.3-c02-sg-readback-pagination-r1"
+  frozen_task_pack_blob: "add2117e1b5279bac9449b4e472bdf292a9ee120"
+  frozen_task_dag_blob: "fa82c06c1617b6ab79c567d347732597aec8eaca"
+  allowed_write_set:
+    - "packages/provider-aliyun/src/client.ts"
+    - "packages/provider-aliyun/src/ops.ts"
+    - "packages/provider-aliyun/test/cell-network.test.ts"
+    - ".agent/execution/v0.6.3/C02-SG-READBACK/MANIFEST.yaml"
+  forbidden:
+    - "live Aliyun calls or security-group mutations"
+    - "unrelated provider SDK paths"
+    - "Task Pack or Task DAG edits"
+    - "main, production, paid APIs, GitHub Actions, Inbox"
+  acceptance:
+    - "bounded ingress-only NextToken pagination with finite page and rule budgets"
+    - "only verified terminal readback can set completeIngressReadback=true"
+    - "malformed/missing/repeated/cyclic cursor and all readback failures stop before mutations"
+    - "fake tests prove zero authorize/revoke effects for incomplete readback"
+  pre_ci:
+    - "Node>=24 syntax/AST"
+    - "pnpm -r typecheck"
+    - "provider and CP focused tests"
+    - "full applicable Windows profile"
+  review: independent exact-SHA review required before version-only merge
