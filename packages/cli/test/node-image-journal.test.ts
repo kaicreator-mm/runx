@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { NodeImageRevisionSchema } from "@ecf/contracts";
-import type { NodeImageRevision, Provider } from "@ecf/contracts";
+import type { ImageBakingProvider, NodeImageRevision, Provider } from "@ecf/contracts";
 import { createImageOperationTools } from "@ecf/mcp";
 import { buildSystem } from "../src/compose.ts";
 import { loadConfig } from "../src/config.ts";
@@ -68,7 +68,7 @@ function rig(options: {
     acquire: vi.fn(async () => ({ status: "acquired" as const, resource_id: "instance-test" })),
     createImageFromInstance: vi.fn(async () => ({ imageId: "img-built" })),
     imageStatus: vi.fn(async () => "available" as const),
-  } as unknown as Provider;
+  } as unknown as Provider & ImageBakingProvider;
   const calls = {
     createImageBuild: vi.fn((requestKey: string, input: unknown) => {
       const replay = operation.request_key !== "";

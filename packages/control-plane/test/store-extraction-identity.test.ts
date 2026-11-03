@@ -155,6 +155,7 @@ describe("T10 facade/repository/UoW identity oracles", () => {
       "claimResourceOperation", "getResourceOperation", "getResourceOperationByRequestKey",
       "transitionResourceOperation", "listResourceOperations",
       "listRecoverableResourceOperations", "publishImageReadyOperation",
+      "updateResourceOperationOutput",
     ];
     const actual = Object.getOwnPropertyNames(SqliteStore.prototype)
       .filter((name) => name !== "constructor")

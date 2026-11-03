@@ -38,7 +38,14 @@ export function localRegistryClient(registry: {
   activeRevisionId(): string | null;
   register(revision: NodeImageRevision, activate: boolean): void;
 }): NodeImageRegistryClient {
-  return { ...registry, list: () => [...registry.list()] };
+  // Delegate per method: `{ ...registry }` only copies own enumerable data
+  // fields, so prototype methods of the CP NodeImageRegistry class instance
+  // (register/activeRevisionId) would be silently dropped.
+  return {
+    list: () => [...registry.list()],
+    activeRevisionId: () => registry.activeRevisionId(),
+    register: (revision, activate) => registry.register(revision, activate),
+  };
 }
 
 /** HTTP registry client (standalone admin → CP /v1/node-images, cached). */
