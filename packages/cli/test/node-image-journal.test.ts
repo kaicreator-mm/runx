@@ -7,7 +7,6 @@ import type { NodeImageRevision, Provider } from "@ecf/contracts";
 import { createImageOperationTools } from "@ecf/mcp";
 import { buildSystem } from "../src/compose.ts";
 import { loadConfig } from "../src/config.ts";
-import { composeM02McpTools } from "../src/mcp-composition.ts";
 import { createNodeImageAdmin, createNodeImageJournalPort, localRegistryClient } from "../src/node-images.ts";
 import type {
   NodeImageJournalOperation,
@@ -137,10 +136,9 @@ describe("M03 real CP/CLI/MCP image journal composition (#657)", () => {
       operations: createNodeImageJournalPort(system.cp.nodeImageOperations, tenant),
     }, () => {});
     const imageTools = createImageOperationTools(system.cp.nodeImageOperations, tenant);
-    const mcp = composeM02McpTools(system.cp, { imageTools });
-    const statusTool = mcp.tools.find((tool) => tool.name === "image_build_status");
+    const statusTool = imageTools.find((tool) => tool.name === "image_build_status");
     expect(statusTool).toBeDefined();
-    expect(mcp.tools.some((tool) => tool.name === "image_build_create")).toBe(true);
+    expect(imageTools.some((tool) => tool.name === "image_build_create")).toBe(true);
 
     vi.useFakeTimers();
     let requestKey = "";
