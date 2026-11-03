@@ -1,0 +1,10 @@
+[
+  {
+    "finding_id": "SEP04-C-P2-USERNAME-BOUNDS",
+    "severity": "P2",
+    "status": "UNRESOLVED",
+    "ref": "kaicreator-mm/runx#730@6569107296",
+    "description": "Identity route username validation disagrees with canonical AdminStore 2–48 character contract.",
+    "required_disposition": "Fix inside frozen #730 write set and add 2-character valid plus 1/49-character invalid boundary regressions before Task closure."
+  }
+]

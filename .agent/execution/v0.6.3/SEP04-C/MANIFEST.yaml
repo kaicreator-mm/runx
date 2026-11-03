@@ -1,0 +1,53 @@
+{
+  "pack_id": "runx-v063-sep04-c-a3106804-r1",
+  "task_id": "SEP04-C",
+  "repository": "kaicreator-mm/runx",
+  "version": "v0.6.3",
+  "base_sha": "a31068044bf46261315314d35e54a6000a9fb964",
+  "task_pack_ref": "kaicreator-mm/runx#725@6569708413#SEP04-C",
+  "branch": "task/v0.6.3-sep04-c-r1",
+  "parent_issue": "#725",
+  "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+  "pinned_standard_revision": "2c395c55569fe2edf3f4135f12d3d069e526d0b7",
+  "generated_by": "chatgpt-web:runx-v063-admin-web-controller",
+  "generated_at": "2026-11-03",
+  "dependency_completion": [
+    "SEP02-03-BASE@31ed68179cbc77947c14f3b131a7838130a14ebc"
+  ],
+  "dependency_toolchain_profile_ref": "kaicreator-mm/ai-development-standard@2c395c55569fe2edf3f4135f12d3d069e526d0b7:profiles/languages/typescript.md",
+  "material_paths": [
+    "packages/admin/src/api-v2/identity/**",
+    "packages/admin/src/routes/admin-web-identity.ts",
+    "packages/admin/src/server.ts (identity route registration only)",
+    "packages/admin-web/src/screens/identity/**",
+    "packages/admin-web/src/api.ts (identity methods only)",
+    "packages/admin-web/src/main.ts (identity navigation only)",
+    "packages/admin-web/scripts/serve.mjs (/account deep-link allowlist only)",
+    "packages/admin/test/admin-web-identity.test.ts",
+    "packages/admin/test/admin-web-route-freeze-delta.test.ts",
+    "packages/admin-web/test/identity.test.ts",
+    "packages/admin-web/test/search.test.ts (/search + /account assertion only)",
+    ".woodpecker/v063-admin-parity-verify.yaml (identity test-list addition only)"
+  ],
+  "core_artifacts": [
+    "MANIFEST.yaml",
+    "EXECUTION_CONTRACT.md",
+    "TEST_MATRIX.yaml",
+    "FAILURE_MATRIX.yaml",
+    "IMPLEMENTATION_MAP.md",
+    "REVIEW_CHECKLIST.md"
+  ],
+  "optional_artifacts": [
+    "ASSURANCE_PLAN.json",
+    "ASSURANCE_OWNER_INPUTS.json",
+    "ASSURANCE_PROOF_INPUTS.json",
+    "ASSURANCE_RELEASE_DECISIONS.json",
+    "ASSURANCE_FINDINGS.json",
+    "ASSURANCE_BINDING.json"
+  ],
+  "retention": "durable",
+  "package_excluded": true,
+  "pack_state_at_generation": "PACK_CURRENT",
+  "intent_assumption_refs": [],
+  "skill_metadata_refs": []
+}

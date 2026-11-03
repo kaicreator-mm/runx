@@ -1,0 +1,253 @@
+{
+  "protocol_version": "ai-dev-assurance/v2",
+  "owner_family": "assurance-plan",
+  "predecessor_protocol_version": "ai-dev-assurance/v1",
+  "assurance_plan_id": "runx-v063-sep04-c-assurance-a3106804-r1",
+  "operation_id": "runx-v063-sep04-c-jit-a3106804-r1",
+  "subject_ref": "kaicreator-mm/runx#730 (SEP04-C)",
+  "subject_identity_ref": "sha:a31068044bf46261315314d35e54a6000a9fb964",
+  "identity_binding": "exact-sha",
+  "finding_disposition_policy": "p2-explicit-p3-optional",
+  "finding_carry_forward_policy": "unresolved-valid-findings-carry-forward",
+  "activities": [
+    {
+      "assurance_id": "SEP04-C-PREFLIGHT",
+      "kind": "validation",
+      "policy": "required",
+      "mode": "executable-validation",
+      "coverage": [
+        "Node>=24 pnpm preflight:admin-web; AST/syntax plus backend/frontend typecheck must exit 0 before any CI."
+      ],
+      "independence": {
+        "context": "none",
+        "model": "none",
+        "executor": "none",
+        "evidence": "required"
+      },
+      "depends_on": [],
+      "collaboration_selected": false
+    },
+    {
+      "assurance_id": "SEP04-C-TEST",
+      "kind": "validation",
+      "policy": "required",
+      "mode": "executable-validation",
+      "coverage": [
+        "Username boundary: 2-character valid status enable/disable and admin reset; 1-character and 49-character invalid paths return 404 with zero Store/audit side effects.",
+        "Security negatives: CSRF, foreign-tenant 404, self-operation 403, stale-state 409, session invalidation, audit and no-secret-echo.",
+        "Route delta retains all 98 legacy oracles and documents only approved successor routes; no duplicate method/path.",
+        "Identity UI /account deep-link and same-origin typed API tests; full @ecf/admin and @ecf/admin-web suites plus build."
+      ],
+      "independence": {
+        "context": "none",
+        "model": "none",
+        "executor": "none",
+        "evidence": "required"
+      },
+      "depends_on": [
+        "SEP04-C-PREFLIGHT"
+      ],
+      "collaboration_selected": false
+    },
+    {
+      "assurance_id": "SEP04-C-REVIEW",
+      "kind": "review",
+      "policy": "required",
+      "mode": "single-independent",
+      "coverage": [
+        "Independent exact-SHA Review; verify all identity-only shared-file hunks against Owner amendment, canonical 2–48 username contract and all security acceptance."
+      ],
+      "independence": {
+        "context": "required",
+        "model": "none",
+        "executor": "required",
+        "evidence": "required"
+      },
+      "depends_on": [
+        "SEP04-C-TEST"
+      ],
+      "collaboration_selected": false
+    },
+    {
+      "assurance_id": "SEP04-C-CI",
+      "kind": "validation",
+      "policy": "required",
+      "mode": "executable-validation",
+      "coverage": [
+        "Self-hosted Woodpecker v0.6.3 Admin parity pipeline SUCCESS on exact candidate SHA after independent Review PASS."
+      ],
+      "independence": {
+        "context": "none",
+        "model": "none",
+        "executor": "none",
+        "evidence": "required"
+      },
+      "depends_on": [
+        "SEP04-C-REVIEW"
+      ],
+      "collaboration_selected": false
+    }
+  ],
+  "assurance_floor": {
+    "composition": "owner-scoped-conjunctive-floor",
+    "requirements": [
+      {
+        "requirement_id": "SEP04-C-PREFLIGHT",
+        "owner_ref": "kaicreator-mm/runx#725@6569708413#SEP04-C",
+        "gate_ref": "node24-ast-typecheck-preflight",
+        "policy": "required",
+        "strength_ref": "SEP04-C:preflight:required"
+      },
+      {
+        "requirement_id": "SEP04-C-TEST",
+        "owner_ref": "kaicreator-mm/runx#725@6569708413#SEP04-C",
+        "gate_ref": "focused-and-full-package-validation",
+        "policy": "required",
+        "strength_ref": "SEP04-C:tests-build:required"
+      },
+      {
+        "requirement_id": "SEP04-C-REVIEW",
+        "owner_ref": "kaicreator-mm/runx#725@6569708413#SEP04-C",
+        "gate_ref": "exact-sha-independent-review",
+        "policy": "required",
+        "strength_ref": "SEP04-C:review:required"
+      },
+      {
+        "requirement_id": "SEP04-C-CI",
+        "owner_ref": "kaicreator-mm/runx#725@6569708413#SEP04-C",
+        "gate_ref": "self-hosted-woodpecker-exact-sha",
+        "policy": "required",
+        "strength_ref": "SEP04-C:woodpecker:required"
+      }
+    ]
+  },
+  "concern_resolutions": [
+    {
+      "concern_id": "SEP04-C-PREFLIGHT",
+      "owner_ref": "kaicreator-mm/runx#725@6569708413#SEP04-C",
+      "gate_ref": "node24-ast-typecheck-preflight",
+      "baseline_requirement_ref": "SEP04-C-PREFLIGHT",
+      "owner_permission": {
+        "decision": "DENY_REDUCTION",
+        "authority_ref": "kaicreator-mm/runx#725@6569657153",
+        "currentness_ref": "version/v0.6.3@a31068044bf46261315314d35e54a6000a9fb964"
+      },
+      "predicate_proofs": [],
+      "resolution": "BASELINE",
+      "selected_requirement_ref": "SEP04-C-PREFLIGHT",
+      "currentness_ref": "version/v0.6.3@a31068044bf46261315314d35e54a6000a9fb964"
+    },
+    {
+      "concern_id": "SEP04-C-TEST",
+      "owner_ref": "kaicreator-mm/runx#725@6569708413#SEP04-C",
+      "gate_ref": "focused-and-full-package-validation",
+      "baseline_requirement_ref": "SEP04-C-TEST",
+      "owner_permission": {
+        "decision": "DENY_REDUCTION",
+        "authority_ref": "kaicreator-mm/runx#725@6569657153",
+        "currentness_ref": "version/v0.6.3@a31068044bf46261315314d35e54a6000a9fb964"
+      },
+      "predicate_proofs": [],
+      "resolution": "BASELINE",
+      "selected_requirement_ref": "SEP04-C-TEST",
+      "currentness_ref": "version/v0.6.3@a31068044bf46261315314d35e54a6000a9fb964"
+    },
+    {
+      "concern_id": "SEP04-C-REVIEW",
+      "owner_ref": "kaicreator-mm/runx#725@6569708413#SEP04-C",
+      "gate_ref": "exact-sha-independent-review",
+      "baseline_requirement_ref": "SEP04-C-REVIEW",
+      "owner_permission": {
+        "decision": "DENY_REDUCTION",
+        "authority_ref": "kaicreator-mm/runx#725@6569657153",
+        "currentness_ref": "version/v0.6.3@a31068044bf46261315314d35e54a6000a9fb964"
+      },
+      "predicate_proofs": [],
+      "resolution": "BASELINE",
+      "selected_requirement_ref": "SEP04-C-REVIEW",
+      "currentness_ref": "version/v0.6.3@a31068044bf46261315314d35e54a6000a9fb964"
+    },
+    {
+      "concern_id": "SEP04-C-CI",
+      "owner_ref": "kaicreator-mm/runx#725@6569708413#SEP04-C",
+      "gate_ref": "self-hosted-woodpecker-exact-sha",
+      "baseline_requirement_ref": "SEP04-C-CI",
+      "owner_permission": {
+        "decision": "DENY_REDUCTION",
+        "authority_ref": "kaicreator-mm/runx#725@6569657153",
+        "currentness_ref": "version/v0.6.3@a31068044bf46261315314d35e54a6000a9fb964"
+      },
+      "predicate_proofs": [],
+      "resolution": "BASELINE",
+      "selected_requirement_ref": "SEP04-C-CI",
+      "currentness_ref": "version/v0.6.3@a31068044bf46261315314d35e54a6000a9fb964"
+    }
+  ],
+  "cross_owner_composition": {
+    "policy": "conjunctive-no-cancellation",
+    "concern_resolution_refs": [
+      "SEP04-C-PREFLIGHT",
+      "SEP04-C-TEST",
+      "SEP04-C-REVIEW",
+      "SEP04-C-CI"
+    ],
+    "cancellation_allowed": false
+  },
+  "selected_path": {
+    "rule": "floor-or-stronger-after-valid-owner-reductions",
+    "selected_requirement_refs": [
+      "SEP04-C-PREFLIGHT",
+      "SEP04-C-TEST",
+      "SEP04-C-REVIEW",
+      "SEP04-C-CI"
+    ],
+    "relation_to_floor": "SATISFIES_FLOOR"
+  },
+  "currentness_binding": {
+    "rule": "all-components-exact-current",
+    "subject_identity_ref": "sha:a31068044bf46261315314d35e54a6000a9fb964",
+    "owner_authority_refs": [
+      "kaicreator-mm/runx#725@6569657153",
+      "kaicreator-mm/runx#725@6569401168",
+      "kaicreator-mm/runx#725@6569412738",
+      "kaicreator-mm/runx#725@6587095478",
+      "kaicreator-mm/runx#730@6569017443",
+      "gitblob:c19fa9b15e3368b44bf34d4353bdf1922821d198",
+      "gitblob:7bab1ad79293d65ed9b82c3023dcced43d3f4d14",
+      "gitblob:72fbe41dfea00868ac7917426818eb43e87480c3",
+      "runx:.dev-standard/VERSION@gitblob:27c31b0835075af6c66cc42ea868f1d12dcfd225",
+      "kaicreator-mm/ai-development-standard@2c395c55569fe2edf3f4135f12d3d069e526d0b7"
+    ],
+    "owner_authority_digest": "gitblob:91b79a4a9424a8c020307c856eaf1de1edb1350c",
+    "proof_input_refs": [
+      "version/v0.6.3@a31068044bf46261315314d35e54a6000a9fb964",
+      "kaicreator-mm/runx#759@6603890700",
+      "kaicreator-mm/runx#769@6603381451",
+      "woodpecker:Build#309@a31068044bf46261315314d35e54a6000a9fb964=SUCCESS",
+      "GET #728/#729/#730/#731 blocked_by [#759]; #759=DONE",
+      "GET #760 blocked_by [#728,#729,#730,#731]",
+      "GET #732 blocked_by [#760]",
+      "kaicreator-mm/runx#730@6569107296",
+      "kaicreator-mm/runx#730@6569401862",
+      "kaicreator-mm/runx/pull/757@bb16a33a780ef82a7997be583f181c59bdb261ec"
+    ],
+    "proof_input_digest": "gitblob:3b259848e604cbde6040794899c4e4740b586991",
+    "task_pack_ref": "kaicreator-mm/runx#725@6569708413#SEP04-C",
+    "task_pack_digest": "gitblob:7bab1ad79293d65ed9b82c3023dcced43d3f4d14",
+    "release_decision_refs": [],
+    "release_decision_digest": "gitblob:0637a088a01e8ddab3bf3fa98dbe804cbde1a0dc",
+    "unresolved_finding_refs": [
+      "kaicreator-mm/runx#730@6569107296"
+    ],
+    "unresolved_finding_digest": "gitblob:7445dd7e54c10bb05ce7a1dd729cd2fdeb3ef012",
+    "binding_digest": "gitblob:0dbafeba3f46155fc77d78c591f0b8ab8a0015e8",
+    "state": "CURRENT"
+  },
+  "aggregation": {
+    "policy": "finding-union-blocker-dominance",
+    "blocker_resolution": "unresolved-valid-blocker-dominates",
+    "majority_vote_for_correctness": false,
+    "conflict_route": "BLOCKED; route authority or architecture contradiction to Owner; never last-writer-wins"
+  },
+  "completion_predicate": "SEP04-C: Node>=24 AST/syntax and backend/frontend typecheck EXIT=0 before CI; focused security/contract negatives and full Admin/Admin-Web tests/build PASS on exact candidate SHA; independent exact-SHA Review PASS; self-hosted Woodpecker SUCCESS on that exact SHA; all frozen acceptance criteria met; the username-bounds P2 must be repaired with 2-character valid and 1/49-character invalid regressions; no unresolved P0/P1 and every P2 explicitly dispositioned; accepted Claim terminal/released before Task DONE. No main merge, release, SSR cutover, deployment, cloud/provider/SSH/Host effects or GitHub Actions."
+}
