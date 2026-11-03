@@ -21,8 +21,8 @@ source_dependency:
   exact_base_sha: 78e465ba4b823c6b8af8e9a40187c0b3e7419b8a
   branch: "task/v0.6.3-c02-proxy-endpoint-r1"
   final_integration_gate: "C02-B must pass exact-SHA Woodpecker and be integrated into version/v0.6.3 before C02-A final retarget/integration"
-frozen_task_pack_blob: ""
-frozen_task_dag_blob: ""
+frozen_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
 allowed_write_set:
   - "packages/cli/src/compose.ts"
   - "packages/control-plane/src/server.ts"
