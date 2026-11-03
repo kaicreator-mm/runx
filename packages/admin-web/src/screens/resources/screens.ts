@@ -1,30 +1,263 @@
 /**
- * SEP04-A (#728) — standalone object-oriented resource screens. Each screen
- * renders one plane of the resource domain into a container element using
- * only textContent (never HTML interpolation), fails closed on unreadable
- * feeds, and treats action buttons as requests the server may still reject.
+ * SEP04-A (#728) — standalone object-oriented resource screens, self-contained
+ * module (the standalone static server only serves top-level modules, so this
+ * file intentionally has no sibling relative imports; it reaches the shared
+ * same-origin gateway helper via the deep, already-served ../../api.js).
+ *
+ * Layers inside this module:
+ * - types: feed shapes mirroring packages/admin/src/api-v2/resources/.
+ * - resourceApi: thin typed wrappers over the shared requestJson gateway; the
+ *   browser only ever talks to the same-origin admin JSON API, never CP/providers.
+ * - projections: pure, DOM-free view models. Truthfulness rules: a null/absent
+ *   field renders as "未知", never as 0 or an invented healthy default; terminal
+ *   leases keep their real state label; action availability is a presentation
+ *   hint only — the server re-authorizes every mutation.
+ * - screens: ResourceLeasesScreen / ResourceNodesScreen / ResourceTopologyScreen
+ *   render one plane each into a container element using only textContent
+ *   (never HTML interpolation), fail closed on unreadable feeds, and treat
+ *   action buttons as requests the server may still reject.
  *
  * These screens are deliberately NOT wired into main.ts; central navigation
  * composition is deferred to #760.
  */
-import { ApiFailure } from "../../api.js";
-import { resourceApi } from "./client.js";
-import {
-  leaseActionHints,
-  leaseTableRow,
-  nodeTableRow,
-  planeView,
-  topologyProvenance,
-  topologySummary,
-  UNKNOWN,
-} from "./projection.js";
-import type {
-  AdminRole,
-  ResourceLeaseFeed,
-  ResourceLeaseRow,
-  ResourceNodesFeed,
-  ResourceTopologyFeed,
-} from "./types.js";
+import { ApiFailure, requestJson } from "../../api.js";
+
+// ---- types -----------------------------------------------------------------
+
+export type AdminRole = "viewer" | "operator" | "admin";
+
+export interface ResourceLeaseOffer {
+  instanceType: string | null;
+  pricePerHour: number | null;
+  currency: string | null;
+}
+
+export interface ResourceLeaseRow {
+  id: string;
+  state: string;
+  provider: string;
+  resourceClass: string;
+  region: string | null;
+  resourceId: string | null;
+  purpose: string | null;
+  expiresAt: string | null;
+  createdAt: string | null;
+  offer: ResourceLeaseOffer | null;
+  terminal: boolean;
+}
+
+export interface ResourceLeaseFeed {
+  ok: true;
+  leases: ResourceLeaseRow[];
+  observedAt: string;
+}
+
+export interface ResourceNodeRow {
+  id: string;
+  status: string;
+  cpuTotal: number;
+  cpuAllocated: number;
+  memoryGiB: number;
+  memoryAllocatedGiB: number;
+  arch: string | null;
+  region: string | null;
+  lastHeartbeat: string | null;
+}
+
+export interface ResourceNodesFeed {
+  ok: true;
+  kind: "fixed_pool";
+  lifecycleNote: string;
+  nodes: ResourceNodeRow[];
+  observedAt: string;
+}
+
+export interface ResourceTopology {
+  generatedAt: string;
+  provenance: { source: string; tenantPinned: boolean; at: string }[];
+  leases: {
+    total: number;
+    active: number;
+    terminal: number;
+    byState: Record<string, number>;
+    byProvider: Record<string, number>;
+    woodpeckerExecutors: number;
+  };
+  poolNodes: { total: number; byStatus: Record<string, number> };
+}
+
+export interface ResourcePlaneEvidence {
+  plane: "network" | "storage";
+  status: "unknown";
+  evidence: null;
+  note: string;
+  at: string;
+}
+
+export interface ResourceTopologyFeed {
+  ok: true;
+  topology: ResourceTopology;
+  network: ResourcePlaneEvidence;
+  storage: ResourcePlaneEvidence;
+}
+
+export interface WebSshResult {
+  ok: true;
+  slot: number;
+  url: string;
+  expiresAt: string;
+  note: string;
+}
+
+export interface SshOpenResult {
+  ok: true;
+  publicIp: string | null;
+  port: number;
+  eipAttached: boolean;
+  note: string;
+}
+
+// ---- JSON client ------------------------------------------------------------
+
+const enc = (id: string): string => encodeURIComponent(id).replace(/\./g, "%2E");
+
+export const resourceApi = {
+  leases: () => requestJson<ResourceLeaseFeed>("/api/v2/admin/resources/leases"),
+  releaseLease: (id: string, body: { _csrf: string; confirm: true; expectedState: string; reason?: string }) =>
+    requestJson<{ ok: true; accepted: true; code: "release_requested" }>(
+      `/api/v2/admin/resources/leases/${enc(id)}/release`, { method: "POST", body }),
+  openWebSsh: (id: string, csrf: string) =>
+    requestJson<WebSshResult>(`/api/v2/admin/resources/leases/${enc(id)}/webssh`,
+      { method: "POST", body: { _csrf: csrf, confirm: true } }),
+  openSsh: (id: string, csrf: string, sourceIp: string) =>
+    requestJson<SshOpenResult>(`/api/v2/admin/resources/leases/${enc(id)}/ssh-open`,
+      { method: "POST", body: { _csrf: csrf, confirm: true, sourceIp } }),
+  closeSsh: (id: string, csrf: string) =>
+    requestJson<{ ok: true }>(`/api/v2/admin/resources/leases/${enc(id)}/ssh-close`,
+      { method: "POST", body: { _csrf: csrf, confirm: true } }),
+  nodes: () => requestJson<ResourceNodesFeed>("/api/v2/admin/resources/nodes"),
+  topology: () => requestJson<ResourceTopologyFeed>("/api/v2/admin/resources/topology"),
+  network: () => requestJson<ResourcePlaneEvidence & { ok: true }>("/api/v2/admin/resources/network"),
+  storage: () => requestJson<ResourcePlaneEvidence & { ok: true }>("/api/v2/admin/resources/storage"),
+};
+
+export type ResourceApi = typeof resourceApi;
+
+// ---- projections (pure, DOM-free) -------------------------------------------
+
+export const UNKNOWN = "未知";
+
+export function known(value: string | null): string {
+  return value === null || value === "" ? UNKNOWN : value;
+}
+
+export interface LeaseTableRow {
+  id: string;
+  state: string;
+  provider: string;
+  resourceClass: string;
+  region: string;
+  resourceId: string;
+  purpose: string;
+  expiresAt: string;
+  price: string;
+}
+
+export function leaseTableRow(lease: ResourceLeaseRow): LeaseTableRow {
+  const price = lease.offer && lease.offer.pricePerHour !== null
+    ? `${lease.offer.pricePerHour.toFixed(4)} ${known(lease.offer.currency)}/h`
+    : UNKNOWN;
+  return {
+    id: lease.id,
+    state: lease.state,
+    provider: lease.provider,
+    resourceClass: lease.resourceClass,
+    region: known(lease.region),
+    resourceId: known(lease.resourceId),
+    purpose: known(lease.purpose),
+    expiresAt: known(lease.expiresAt),
+    price,
+  };
+}
+
+export interface LeaseActionHints {
+  canRelease: boolean;
+  canWebSsh: boolean;
+  canSshOpen: boolean;
+}
+
+/** Presentation hints derived from the projected row; the server re-checks. */
+export function leaseActionHints(lease: ResourceLeaseRow, role: AdminRole): LeaseActionHints {
+  return {
+    canRelease: role !== "viewer" && !lease.terminal,
+    canWebSsh: role !== "viewer" && !lease.terminal && lease.resourceId !== null,
+    canSshOpen: role === "admin" && !lease.terminal && lease.resourceId !== null,
+  };
+}
+
+export interface NodeTableRow {
+  id: string;
+  status: string;
+  cpu: string;
+  memoryGiB: string;
+  arch: string;
+  region: string;
+  lastHeartbeat: string;
+}
+
+export function nodeTableRow(node: ResourceNodeRow): NodeTableRow {
+  return {
+    id: node.id,
+    status: node.status,
+    cpu: `${node.cpuAllocated}/${node.cpuTotal}`,
+    memoryGiB: `${node.memoryAllocatedGiB}/${node.memoryGiB}`,
+    arch: known(node.arch),
+    region: known(node.region),
+    lastHeartbeat: known(node.lastHeartbeat),
+  };
+}
+
+export interface TopologySummaryEntry { label: string; value: string }
+
+function countMap(map: Record<string, number>): string {
+  const entries = Object.entries(map);
+  return entries.length === 0 ? "无记录" : entries.map(([k, v]) => `${k}: ${v}`).join(" · ");
+}
+
+export function topologySummary(topology: ResourceTopology): TopologySummaryEntry[] {
+  return [
+    { label: "租约总数", value: String(topology.leases.total) },
+    { label: "活跃租约", value: String(topology.leases.active) },
+    { label: "已终结租约", value: String(topology.leases.terminal) },
+    { label: "按状态", value: countMap(topology.leases.byState) },
+    { label: "按云厂商", value: countMap(topology.leases.byProvider) },
+    { label: "CI 执行器（Woodpecker 用途）", value: String(topology.leases.woodpeckerExecutors) },
+    { label: "固定池节点", value: String(topology.poolNodes.total) },
+    { label: "节点按状态", value: countMap(topology.poolNodes.byStatus) },
+  ];
+}
+
+export function topologyProvenance(topology: ResourceTopology): string {
+  return topology.provenance
+    .map((p) => `${p.source}${p.tenantPinned ? "（租户钉死）" : "（部署级）"} @ ${p.at}`)
+    .join("；");
+}
+
+/**
+ * A network/storage plane renders as UNKNOWN when the server holds no
+ * authoritative feed. There is deliberately no "healthy/configured/zero"
+ * branch: those words may only come from real evidence, which this plane
+ * by definition does not have here.
+ */
+export function planeView(plane: ResourcePlaneEvidence): { title: string; status: string; detail: string } {
+  return {
+    title: plane.plane === "network" ? "网络" : "存储",
+    status: plane.status === "unknown" ? "未知（无权威数据源）" : plane.status,
+    detail: plane.note,
+  };
+}
+
+// ---- screens -----------------------------------------------------------------
 
 export interface ScreenPrincipal { role: AdminRole; csrfToken: string }
 
@@ -35,8 +268,6 @@ export interface ResourceScreenDeps {
   /** Opens the WebSSH terminal URL; defaults to window.open(url, "_blank"). */
   openUrl?: (url: string) => void;
 }
-
-type Api = typeof resourceApi;
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
   const nodeEl = document.createElement(tag);
@@ -77,12 +308,12 @@ function failureMessage(error: unknown): string {
 }
 
 abstract class ResourceScreen {
-  protected readonly api: Api;
+  protected readonly api: ResourceApi;
   protected readonly principal: ScreenPrincipal;
   private readonly confirmGate: (message: string) => boolean;
   protected readonly openUrl: (url: string) => void;
 
-  constructor(deps: ResourceScreenDeps, api: Api = resourceApi) {
+  constructor(deps: ResourceScreenDeps, api: ResourceApi = resourceApi) {
     this.api = api;
     this.principal = deps.principal;
     this.confirmGate = deps.confirm ?? ((message: string) => window.confirm(message));
@@ -123,7 +354,7 @@ export class ResourceLeasesScreen extends ResourceScreen {
       el("p", "释放、网页终端与 SSH 放行均需服务端重新鉴权；操作后请重新读取状态。", "muted"));
   }
 
-  private attachActions(cell: Element | null, lease: ResourceLeaseRow, container: HTMLElement): Promise<void> | void {
+  private attachActions(cell: Element | null, lease: ResourceLeaseRow, container: HTMLElement): void {
     if (!(cell instanceof HTMLElement) || cell.textContent !== "") return;
     const hints = leaseActionHints(lease, this.principal.role);
     const feedback = el("p");

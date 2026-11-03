@@ -7,13 +7,13 @@ import {
   topologyProvenance,
   topologySummary,
   UNKNOWN,
-} from "../src/screens/resources/projection.js";
+} from "../src/screens/resources/screens.js";
 import type {
   ResourceLeaseRow,
   ResourceNodeRow,
   ResourcePlaneEvidence,
   ResourceTopology,
-} from "../src/screens/resources/types.js";
+} from "../src/screens/resources/screens.js";
 
 function lease(seed: Partial<ResourceLeaseRow> = {}): ResourceLeaseRow {
   return {
