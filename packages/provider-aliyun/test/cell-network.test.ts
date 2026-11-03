@@ -1,9 +1,10 @@
 /** C02: fake-only, zero-cloud Cell SG reconciliation boundary. */
 import { describe, expect, it, vi } from "vitest";
-import { CellProfileSchema, CellSecurityGroupPlanSchema } from "@ecf/contracts";
+import { CellProfileSchema, CellSecurityGroupPlanSchema, buildWorkerLaunchPlan, isCellNetworkProvider, specHash } from "@ecf/contracts";
 import { NetworkTopologySchema } from "../../control-plane/src/config.ts";
-import { compileCellProxyLaunchPlan, selectCellLaunchNetwork } from "../../control-plane/src/cell-network.ts";
+import { compileCellProxyLaunchPlan, compileCellProxyLaunchPlanFromWorkerPlan, selectCellLaunchNetwork, selectCellLaunchNetworkFromWorkerPlan } from "../../control-plane/src/cell-network.ts";
 import { planCellScopedIngressReconcile, reconcileCellSecurityGroupIngress } from "../src/ops.ts";
+import { createAliyunProvider } from "../src/index.ts";
 import { wrapEcsClient } from "../src/client.ts";
 import type { AliyunClients } from "../src/client.ts";
 
@@ -566,5 +567,120 @@ describe("C02 canonical private proxy consumer (fake-only, zero cloud API)", () 
       proxies: [endpoint(3128)],
       topology: { ...missingSg.topology, securityGroupId: null },
     } as typeof missingSg)).toThrow();
+  });
+});
+
+
+describe("C02 immutable WorkerLaunchPlan consumer", () => {
+  const image = `registry.internal/agent@sha256:${"a".repeat(64)}`;
+  const endpoint = {
+    id: "proxy-3128", purpose: "http" as const,
+    listenHost: "10.12.1.7", listenPort: 3128,
+    workerProxyUrl: "http://10.12.1.7:3128/",
+    allowedCidrs: ["10.12.0.0/16"],
+    readiness: { path: "/health", intervalSeconds: 3 },
+  };
+  const profile = () => CellProfileSchema.parse({
+    cellId: "cell-plan-one", provider: "aliyun",
+    topology: {
+      region: "cn-beijing", zone: "cn-beijing-a", vpcId: "vpc-c",
+      vSwitchId: "vsw-c", securityGroupId: "sg-c",
+      egressClass: "registries", publicIp: false,
+    },
+    workers: { imageRef: image },
+    runtime: {
+      grpcEndpoint: "cp.cell.internal:8787", agentImageRef: image,
+      agentSecretRef: { kind: "env", ref: "ECF_AGENT_SECRET" },
+    },
+    proxies: [endpoint],
+  });
+
+  it("compiles listener, worker env and SG intent from the exact lease-bound snapshot", () => {
+    const plan = buildWorkerLaunchPlan({ profile: profile(), leaseId: "lease-plan-1" });
+    const compiled = compileCellProxyLaunchPlanFromWorkerPlan(plan, "lease-plan-1");
+    expect(compiled?.listeners[0]).toMatchObject({ id: "proxy-3128", host: "10.12.1.7", port: 3128 });
+    expect(compiled?.workerEnv).toEqual({ HTTP_PROXY: "http://10.12.1.7:3128/" });
+    expect(compiled?.sgPlan).toMatchObject({
+      securityGroupId: "sg-c",
+      ingressRules: [{ protocol: "tcp", portRange: "3128", source: "10.12.0.0/16" }],
+      egressRules: [{ protocol: "tcp", portRange: "3128", source: "10.12.1.7/32" }],
+    });
+    const selected = selectCellLaunchNetworkFromWorkerPlan({
+      plan, leaseId: "lease-plan-1", provider: "aliyun", region: "cn-beijing",
+      zone: "cn-beijing-a", requestedEgressClass: "registries",
+      legacyNetwork: NetworkTopologySchema.parse({}),
+    });
+    expect(selected.network.security_group_id).toBe("sg-c");
+    expect(selected.configRevision).toBe(plan.configRevision);
+    expect(selected.proxyPlan?.workerEnv).toEqual(compiled?.workerEnv);
+  });
+
+  it("rejects a plan with an invalid digest, wrong lease or proxy env mismatch", () => {
+    const plan = buildWorkerLaunchPlan({ profile: profile(), leaseId: "lease-plan-1" });
+    expect(() => compileCellProxyLaunchPlanFromWorkerPlan({ ...plan, planRevision: "0".repeat(64) }, "lease-plan-1")).toThrow(/digest/);
+    expect(() => compileCellProxyLaunchPlanFromWorkerPlan(plan, "lease-other")).toThrow(/lease identity/);
+    const { planRevision: _revision, ...content } = plan;
+    const tamperedContent = { ...content, env: { ...content.env, HTTP_PROXY: "http://attacker.invalid:3128/" } };
+    const tampered = { ...tamperedContent, planRevision: specHash(tamperedContent) };
+    expect(() => compileCellProxyLaunchPlanFromWorkerPlan(tampered, "lease-plan-1")).toThrow(/environment/);
+  });
+});
+
+describe("C02 Aliyun optional CellNetworkProvider capability (fake API only)", () => {
+  const input = {
+    regionId: "cn-beijing", vpcId: "vpc-c", deployment: "test-deploy",
+    securityGroupId: "sg-c", cellId: "cell-one",
+    plan: CellSecurityGroupPlanSchema.parse({ securityGroupId: "sg-c", ingressRules: [], egressRules: [] }),
+  };
+
+  it("exposes the typed capability and delegates to the complete-readback reconciler", async () => {
+    const authorize = vi.fn(async () => {});
+    const revoke = vi.fn(async () => {});
+    const clients = { ecs: {
+      describeSecurityGroups: vi.fn(async () => ({ securityGroups: [{ securityGroupId: "sg-c" }] })),
+      describeSecurityGroupAttribute: vi.fn(async () => ({
+        regionId: "cn-beijing", securityGroupId: "sg-c", nextToken: "", permissions: [],
+      })),
+      authorizeSecurityGroup: authorize,
+      revokeSecurityGroup: revoke,
+    } } as unknown as AliyunClients;
+    const clientFactory = vi.fn(async () => clients);
+    const provider = createAliyunProvider({ deployment: "test-deploy", clientFactory: clientFactory as never });
+    expect(isCellNetworkProvider(provider)).toBe(true);
+    const diff = await provider.reconcileCellSecurityGroupIngress(input);
+    expect(clientFactory).toHaveBeenCalledWith("cn-beijing");
+    expect(diff).toMatchObject({ marker: "ecf-cell-proxy:cell-one", authorize: [], revoke: [] });
+    expect(authorize).not.toHaveBeenCalled();
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on repeated page tokens with zero SG mutations", async () => {
+    const authorize = vi.fn(async () => {});
+    const revoke = vi.fn(async () => {});
+    let page = 0;
+    const clients = { ecs: {
+      describeSecurityGroups: vi.fn(async () => ({ securityGroups: [{ securityGroupId: "sg-c" }] })),
+      describeSecurityGroupAttribute: vi.fn(async () => {
+        page += 1;
+        return {
+          regionId: "cn-beijing", securityGroupId: "sg-c",
+          nextToken: "repeated-token", permissions: [],
+        };
+      }),
+      authorizeSecurityGroup: authorize,
+      revokeSecurityGroup: revoke,
+    } } as unknown as AliyunClients;
+    const provider = createAliyunProvider({ deployment: "test-deploy", clientFactory: (async () => clients) as never });
+    await expect(provider.reconcileCellSecurityGroupIngress(input)).rejects.toThrow(/repeated pagination token/);
+    expect(page).toBe(2);
+    expect(authorize).not.toHaveBeenCalled();
+    expect(revoke).not.toHaveBeenCalled();
+  });
+
+  it("rejects a deployment mismatch before calling the provider client", async () => {
+    const clientFactory = vi.fn(async () => { throw new Error("must not be called"); });
+    const provider = createAliyunProvider({ deployment: "other-deploy", clientFactory: clientFactory as never });
+    await expect(provider.reconcileCellSecurityGroupIngress(input)).rejects.toThrow(/deployment does not match/);
+    expect(clientFactory).not.toHaveBeenCalled();
   });
 });

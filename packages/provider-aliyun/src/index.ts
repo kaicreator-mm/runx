@@ -14,6 +14,9 @@
 import { EcfError } from "@ecf/contracts";
 import type {
   AcquireResult,
+  CellNetworkProvider,
+  CellNetworkReconcileInput,
+  CellNetworkReconcileDiff,
   ComputeLease,
   ComputeOffer,
   ComputeRequirement,
@@ -41,6 +44,7 @@ import {
   providerFacts as buildProviderFacts,
 } from "./facts.ts";
 import { listManagedResources } from "./gc.ts";
+import { reconcileCellSecurityGroupIngress as reconcileCellSecurityGroupIngressWithClients } from "./ops.ts";
 import { AliyunLifecycle } from "./lifecycle.ts";
 import { listOffersFor } from "./offers.ts";
 import { checkOfferStock } from "./stock.ts";
@@ -81,7 +85,7 @@ export interface AliyunProviderConfig {
   deleteTimeoutMs?: number;
 }
 
-export class AliyunProvider implements Provider, GcSupport {
+export class AliyunProvider implements Provider, GcSupport, CellNetworkProvider {
   readonly name: string = PROVIDER_NAME;
   readonly account: string;
   readonly deployment: string;
@@ -174,6 +178,14 @@ export class AliyunProvider implements Provider, GcSupport {
 
   async closeSsh(input: SshCloseSshInput): Promise<SshCloseSshResult> {
     return this.lifecycle.closeSsh(input);
+  }
+
+  async reconcileCellSecurityGroupIngress(input: CellNetworkReconcileInput): Promise<CellNetworkReconcileDiff> {
+    if (input.deployment !== this.deployment) {
+      throw new EcfError("validation", "Cell SG reconcile deployment does not match this Aliyun provider");
+    }
+    const clients = await this.clientFactory(input.regionId);
+    return reconcileCellSecurityGroupIngressWithClients(clients, input);
   }
 
   acquire(lease: ComputeLease, spec: LaunchSpec): Promise<AcquireResult> {

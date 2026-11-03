@@ -12,6 +12,7 @@ import type { AcquireResult, ComputeLease, ObserveResult, ReleaseResult, RenewRe
 import { NodeImageRevisionRefSchema } from "./runtime.ts";
 import type { NodeImageRevisionRef } from "./runtime.ts";
 import { EgressClassSchema } from "./network.ts";
+import type { CellSecurityGroupPlan } from "./cell-profile.ts";
 
 // ---------------------------------------------------------------------------
 // Launch spec: what the control plane asks a provider to acquire.
@@ -124,6 +125,44 @@ export interface MarketDataProvider {
 }
 
 export interface Provider extends MarketDataProvider, ProviderLifecycle {}
+
+/**
+ * Optional cloud capability for reconciling a Cell-owned private ingress plan.
+ * It is deliberately separate from ProviderLifecycle: unsupported providers
+ * must be detected explicitly and proxy-enabled Cells must fail closed.
+ */
+export interface CellNetworkReconcileInput {
+  regionId: string;
+  vpcId: string;
+  deployment: string;
+  securityGroupId: string;
+  cellId: string;
+  plan: CellSecurityGroupPlan;
+}
+
+export interface CellNetworkReconcileRule {
+  regionId: string;
+  securityGroupId: string;
+  ipProtocol: string;
+  portRange: string;
+  sourceCidrIp: string;
+  description?: string;
+}
+
+export interface CellNetworkReconcileDiff {
+  readonly marker: string;
+  readonly authorize: readonly CellNetworkReconcileRule[];
+  readonly revoke: readonly CellNetworkReconcileRule[];
+}
+
+export interface CellNetworkProvider {
+  reconcileCellSecurityGroupIngress(input: CellNetworkReconcileInput): Promise<CellNetworkReconcileDiff>;
+}
+
+export function isCellNetworkProvider(value: unknown): value is CellNetworkProvider {
+  return value !== null && typeof value === "object" &&
+    typeof (value as { reconcileCellSecurityGroupIngress?: unknown }).reconcileCellSecurityGroupIngress === "function";
+}
 
 /**
  * Optional provider capability (implemented by aliyun/tencent, discovered via
