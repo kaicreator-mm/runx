@@ -1,5 +1,6 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed, UsersFeed, IdentityForms } from "./api.js";
+import type { IdentityScreenHost } from "./screens/identity/types.js";
 import { renderUiForm } from "./form.js";
 import { projectEnvironments } from "./environment-projection.js";
 import { projectAdminSearch, validSearchQuery } from "./search.js";
@@ -7,9 +8,9 @@ import { projectAdminSearch, validSearchQuery } from "./search.js";
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys" | "/pool" | "/search";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys" | "/pool" | "/search" | "/account";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "Woodpecker", "/images": "镜像管理", "/ssh-keys": "SSH 公钥", "/pool": "固定资源池", "/search": "搜索",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "Woodpecker", "/images": "镜像管理", "/ssh-keys": "SSH 公钥", "/pool": "固定资源池", "/search": "搜索", "/account": "我的账号",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -80,6 +81,7 @@ function shell(context:Bootstrap):HTMLElement {
   for(const [route,label] of Object.entries(ROUTES)) {
     if(route==="/capabilities"&&!context.capabilities.v06Projection)continue;
     if(route==="/audit"&&context.principal.role!=="admin")continue;
+    if(route==="/users"&&context.principal.role!=="admin")continue;
     if(route==="/tokens"&&context.principal.role==="viewer")continue;
     const b=node("button",label);b.type="button";
     b.setAttribute("data-route",route);
@@ -616,6 +618,100 @@ async function audit(main:HTMLElement):Promise<void> {
       feed.entries.map(e=>[e.at,e.actor,e.action,e.target,e.detail])));
   });
 }
+// SEP04-C (#730): identity screens draw through the typed host seam defined
+// in screens/identity/types.ts (type-only import; erased at build time).
+const identityHost: IdentityScreenHost = {
+  session: () => session,
+  node,
+  requireData,
+  renderTable,
+  loginView,
+};
+async function identityUsers(main:HTMLElement,host:IdentityScreenHost):Promise<void> {
+  const { node, requireData, renderTable } = host;
+  main.append(node("h1","用户管理"));
+  main.append(node("p","状态变更需确认；密码重置将撤销目标用户的已有会话。","muted"));
+  const panel=node("section");main.append(panel);
+  await requireData(panel,async():Promise<{feed:UsersFeed;forms:IdentityForms}>=>({
+    feed:await api.users(),forms:await api.identityForms(),
+  }),({feed,forms})=>{
+    if(!feed.ok||!Array.isArray(feed.users))throw Error("invalid_users");
+    if(!forms.ok||!forms.account?.revision||!Array.isArray(forms.account.fields))
+      throw Error("invalid_identity_forms");
+    const reset=forms.reset;
+    panel.replaceChildren(node("p",`当前租户：${feed.tenant}；只显示本租户成员。`,"muted"),
+      renderTable(["用户名","角色","状态","创建时间"],
+        feed.users.map(u=>[u.username,u.role,u.disabled?"已禁用":"已启用",u.createdAt.slice(0,10)])));
+    if(host.session()?.principal.role!=="admin"||!reset?.revision||!Array.isArray(reset.fields)){
+      panel.append(node("p","当前账号无用户管理权限。","muted"));return;
+    }
+    const management=node("section",undefined,"panel");
+    management.append(node("h2","管理现有用户"),
+      node("p","启用/禁用与密码重置立即生效；目标用户的已有会话被撤销。","muted"));
+    for(const [index,user] of feed.users.entries()){
+      if(user.username===host.session()?.principal.username)continue;
+      const details=node("details");
+      details.append(node("summary",user.username+" · "+(user.disabled?"已禁用":"已启用")));
+      const feedback=node("p");feedback.setAttribute("role","status");
+      const toggle=node("button",user.disabled?"启用用户":"禁用用户");
+      toggle.type="button";toggle.className="secondary";
+      toggle.addEventListener("click",()=>{
+        const disabled=!user.disabled;
+        if(!window.confirm((disabled?"禁用":"启用")+"用户 "+user.username+"？"))return;
+        toggle.disabled=true;
+        void api.setUserStatus(user.username,host.session()!.csrfToken!,disabled,Boolean(user.disabled)).then(async()=>{
+          main.replaceChildren();await identityUsers(main,host);
+        }).catch(e=>{
+          toggle.disabled=false;feedback.className="error";
+          feedback.textContent=e instanceof ApiFailure?
+            "操作被拒绝（"+e.code+"），请重新获取用户状态。":
+            "操作结果未知；请重新获取用户状态。";
+        });
+      });
+      const form=renderUiForm({id:"user_reset_"+index,title:"重置用户密码",fields:reset.fields},
+        "重置密码",async values=>{
+          if(!window.confirm("确认重置 "+user.username+" 的登录密码？"))return;
+          try{
+            await api.resetUserPassword(user.username,host.session()!.csrfToken!,reset.revision,values.password??"");
+            main.replaceChildren();await identityUsers(main,host);
+            main.prepend(node("p","密码已更新，目标已有会话失效。","muted"));
+          }catch(e){
+            feedback.className="error";
+            feedback.textContent=e instanceof ApiFailure?
+              "密码重置失败（"+e.code+"）。":"结果未知；请核对连接。";
+          }
+        });
+      details.append(toggle,form,feedback);management.append(details);
+    }
+    panel.append(management);
+  });
+}
+async function identityAccount(main:HTMLElement,host:IdentityScreenHost):Promise<void> {
+  const { node, requireData, loginView } = host;
+  main.append(node("h1","我的账号"));
+  const panel=node("section",undefined,"panel");main.append(panel);
+  await requireData<IdentityForms>(panel,api.identityForms,forms=>{
+    if(!forms.ok||!forms.account?.revision||!Array.isArray(forms.account.fields))
+      throw Error("invalid_account_schema");
+    const profile=host.session()!.principal;
+    const feedback=node("p");feedback.setAttribute("role","status");
+    panel.replaceChildren(
+      node("p",profile.username+" · "+profile.role+" · 租户 "+profile.tenant,"muted"),
+      node("p","更新密码后会撤销现有会话，请重新登录。","muted"),
+      renderUiForm({id:"account_password",title:"更改我的密码",fields:forms.account.fields},
+        "更新密码",async values=>{
+          try{
+            await api.changeOwnPassword(host.session()!.csrfToken!,forms.account.revision,
+              values.oldPassword??"",values.newPassword??"");
+            loginView("密码已更新，旧会话已撤销，请重新登录。");
+          }catch(e){
+            feedback.className="error";
+            feedback.textContent=e instanceof ApiFailure?
+              "更新失败（"+e.code+"）。" :"结果无法确认；请重新登录或核对连接。";
+          }
+        }),feedback);
+  });
+}
 async function renderRoute():Promise<void> {
   const context=session;
   if(!context){ loginView();return; }
@@ -647,6 +743,8 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/settings")await settings(main);
   else if(safeRoute==="/ssh-keys")await sshKeys(main);
   else if(safeRoute==="/audit")await audit(main);
+  else if(safeRoute==="/users")await identityUsers(main,identityHost);
+  else if(safeRoute==="/account")await identityAccount(main,identityHost);
   else if(safeRoute==="/tokens")await tokens(main);
   else if(safeRoute==="/integrations")await integrations(main);
   else if(safeRoute==="/capabilities")await capabilities(main);
