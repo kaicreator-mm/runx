@@ -1,0 +1,63 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-c02-cell-plan-r1
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#779"
+parent_task: "#652"
+role: builder
+execution_profile: WEB_BUILDER
+execution_environment: WEB
+scheduler_origin: WEB
+branch: task/v0.6.3-c02-cell-plan-r1
+expected_base_sha: 78e465ba4b823c6b8af8e9a40187c0b3e7419b8a
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+dispatch_state: READY
+task_pack_ref: https://github.com/kaicreator-mm/runx/issues/779
+owner_authorization_refs:
+  - "kaicreator-mm/runx#652@6613242086"
+source_dependency:
+  task: "#777"
+  exact_base_sha: 78e465ba4b823c6b8af8e9a40187c0b3e7419b8a
+  branch: "task/v0.6.3-c02-proxy-endpoint-r1"
+  final_integration_gate: "C02-B must pass exact-SHA Woodpecker and be integrated into version/v0.6.3 before C02-A final retarget/integration"
+frozen_task_pack_blob: ""
+frozen_task_dag_blob: ""
+allowed_write_set:
+  - "packages/cli/src/compose.ts"
+  - "packages/control-plane/src/server.ts"
+  - "packages/control-plane/src/leases.ts"
+  - "packages/control-plane/src/scheduler.ts"
+  - "packages/control-plane/src/store/records.ts"
+  - "packages/control-plane/src/store/leases-repository.ts"
+  - "packages/control-plane/src/store/row-codecs.ts"
+  - "packages/control-plane/src/store/schema.ts"
+  - "packages/control-plane/src/store/migrations.ts"
+  - "packages/control-plane/src/store/sqlite.ts"
+  - "packages/control-plane/src/launch.ts"
+  - "packages/cli/test/cell-compose.test.ts"
+  - "packages/control-plane/test/scheduler.test.ts"
+  - "packages/control-plane/test/allocation-restart.test.ts"
+  - "packages/control-plane/test/leases.test.ts"
+  - "packages/control-plane/test/migrations.test.ts"
+forbidden_write_set:
+  - "C02-B provider/network paths"
+  - "C03 bootstrap/readiness paths"
+  - "packages/control-plane/src/woodpecker.ts"
+  - "packages/control-plane/src/worker-readiness.ts"
+  - "all paths outside the exact 16-path write set"
+goal: "Inject the single trusted Cell plan factory; atomically persist lease-bound immutable WorkerLaunchPlan metadata/snapshot before provider effects; verify and replay the same plan on recovery; fail closed on Cell snapshot corruption while preserving legacy no-Cell rows."
+acceptance:
+  - "Lease and exact plan snapshot are persisted in the same write-ahead INSERT before provider acquire."
+  - "Cell marker/config revision/plan revision/digest/snapshot are mutually consistent and validated on read."
+  - "Missing/corrupt/wrong-lease/wrong-cell/hash-mismatched Cell snapshots fail closed."
+  - "Legacy no-Cell rows remain valid and existing no-Cell launch bytes remain unchanged."
+  - "Scheduler fresh acquire and recovery use the exact persisted snapshot, not current config."
+  - "Terminal lease archive retains the same snapshot."
+  - "Migration is additive, transactional, monotonic and safe for old rows."
+validation:
+  - "Node >=24 syntax/AST preflight before typecheck/focused tests/CI."
+  - "Test write-ahead-before-provider, restart/config-change replay, corruption, legacy no-Cell and migration behavior."
+  - "Independent exact-SHA review required."
+effects: deterministic source/fake tests only; no live cloud/provider/SG/SSH/Host, paid API or production operations
+claim_status: NOT_CLAIMED
