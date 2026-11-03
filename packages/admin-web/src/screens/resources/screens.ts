@@ -184,14 +184,22 @@ export interface LeaseActionHints {
   canRelease: boolean;
   canWebSsh: boolean;
   canSshOpen: boolean;
+  /**
+   * Independent of canSshOpen: a terminal lease may still hold a stranded
+   * break-glass grant, but only a row with durable region+instance identity
+   * can be cleaned up — the server re-checks and fails closed otherwise.
+   */
+  canSshClose: boolean;
 }
 
 /** Presentation hints derived from the projected row; the server re-checks. */
 export function leaseActionHints(lease: ResourceLeaseRow, role: AdminRole): LeaseActionHints {
+  const cleanupIdentity = lease.region !== null && lease.region !== "" && lease.resourceId !== null;
   return {
     canRelease: role !== "viewer" && !lease.terminal,
     canWebSsh: role !== "viewer" && !lease.terminal && lease.resourceId !== null,
     canSshOpen: role === "admin" && !lease.terminal && lease.resourceId !== null,
+    canSshClose: role === "admin" && cleanupIdentity,
   };
 }
 
@@ -422,10 +430,15 @@ export class ResourceLeasesScreen extends ResourceScreen {
             : "SSH 放行结果未知，请重新读取租约列表。";
         });
       });
-      const close = el("button", "关闭放行");
+      cell.append(open);
+    }
+    if (hints.canSshClose) {
+      const close = el("button", lease.terminal ? "清理放行" : "关闭放行");
       close.className = "secondary";
       close.addEventListener("click", () => {
-        if (!this.confirmed(`确认撤销租约 ${lease.id} 的 SSH 放行并释放临时 EIP？`)) return;
+        if (!this.confirmed(lease.terminal
+          ? `确认清理租约 ${lease.id}（已终结）残留的 SSH 放行并释放临时 EIP？仅撤销授权，不恢复租约。`
+          : `确认撤销租约 ${lease.id} 的 SSH 放行并释放临时 EIP？`)) return;
         close.disabled = true;
         void this.api.closeSsh(lease.id, this.principal.csrfToken).then(() => {
           feedback.className = "status-healthy";
@@ -438,7 +451,7 @@ export class ResourceLeasesScreen extends ResourceScreen {
             : "关闭结果未知，请重新读取租约列表。";
         });
       });
-      cell.append(open, close);
+      cell.append(close);
     }
     cell.append(feedback);
   }

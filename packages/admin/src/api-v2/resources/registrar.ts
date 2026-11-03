@@ -14,7 +14,12 @@
  *   as unknown with null evidence instead of fabricated segments or counts.
  * - Lease release / SSH / WebSSH resolve and authorize the lease BEFORE any
  *   effect, require an interactive session + CSRF + explicit confirmation,
- *   and are audited on the success path only.
+ *   and are audited on the success path only. Release and all opens stay
+ *   blocked for terminal leases; ssh-close additionally accepts an
+ *   owner-verified TERMINAL lease so break-glass grants cannot strand, but
+ *   only when the CP row still carries durable provider/region/instance
+ *   identity — otherwise it fails closed with a typed cleanup-unknown state
+ *   instead of claiming a revocation it cannot target.
  */
 import type { AdminRouteRegistrar } from "../../server-context.ts";
 import { CpError } from "../../cp-client.ts";
@@ -44,8 +49,13 @@ export const registerAdminWebResourceRoutes: AdminRouteRegistrar = (app, ctx) =>
   // is exposed only to the server's explicit effective deployment tenant.
   const deploymentAllowed = (tenant: string) => Boolean(config.effectiveTenant) && config.effectiveTenant === tenant;
 
-  /** Resolve one tenant-owned, non-terminal lease with a bound instance. */
-  async function ownedLease(id: string, tenant: string): Promise<
+  /**
+   * Resolve one tenant-owned lease with a bound instance. Terminal leases are
+   * rejected for every caller by default; ssh-close passes allowTerminal to
+   * clean up stranded break-glass grants, but only when the CP row still
+   * carries durable provider/region/instance identity to target revocation.
+   */
+  async function ownedLease(id: string, tenant: string, opts: { allowTerminal?: boolean } = {}): Promise<
     | { ok: true; lease: ResourceLeaseRow }
     | { ok: false; status: 404 | 409 | 503; code: string } > {
     let raw: unknown;
@@ -59,7 +69,13 @@ export const registerAdminWebResourceRoutes: AdminRouteRegistrar = (app, ctx) =>
     const lease = projected.leases.find((l) => l.id === id);
     // Foreign and absent lease ids are indistinguishable: typed not-found, zero effect.
     if (!lease) return { ok: false, status: 404, code: "not_found" };
-    if (lease.terminal) return { ok: false, status: 409, code: "lease_terminal" };
+    if (lease.terminal) {
+      if (!opts.allowTerminal) return { ok: false, status: 409, code: "lease_terminal" };
+      // Terminal cleanup without durable identity cannot be targeted; report
+      // cleanup unknown (fail closed) rather than claiming a revocation.
+      if (!lease.region || !lease.resourceId)
+        return { ok: false, status: 409, code: "cleanup_identity_missing" };
+    }
     return { ok: true, lease };
   }
 
@@ -191,7 +207,9 @@ export const registerAdminWebResourceRoutes: AdminRouteRegistrar = (app, ctx) =>
     const body = (req.body ?? {}) as Record<string, unknown>;
     if (!LEASE_ID.test(id) || Object.keys(body).some((k) => !["_csrf", "confirm"].includes(k)) || body.confirm !== true)
       return reply.status(400).send({ ok: false, error: { code: "invalid_ssh_request" } });
-    const owned = await ownedLease(id, tenantFilter(auth));
+    // Owner-verified terminal leases may still hold a stranded break-glass
+    // grant; cleanup is allowed only with durable identity (checked inside).
+    const owned = await ownedLease(id, tenantFilter(auth), { allowTerminal: true });
     if (!owned.ok) return reply.status(owned.status).send({ ok: false, error: { code: owned.code } });
     if (!owned.lease.resourceId)
       return reply.status(409).send({ ok: false, error: { code: "lease_has_no_instance" } });
@@ -204,7 +222,9 @@ export const registerAdminWebResourceRoutes: AdminRouteRegistrar = (app, ctx) =>
         lease_id: owned.lease.id,
         instance_id: owned.lease.resourceId,
       });
-      audit(auth, "ssh.close", id, "资源屏撤销 SSH 放行并释放临时 EIP");
+      audit(auth, "ssh.close", id, owned.lease.terminal
+        ? "资源屏清理已终结租约残留的 SSH 放行并释放临时 EIP"
+        : "资源屏撤销 SSH 放行并释放临时 EIP");
       return reply.send({ ok: true });
     } catch {
       return reply.status(503).send({ ok: false, error: { code: "ssh_close_unconfirmed" } });

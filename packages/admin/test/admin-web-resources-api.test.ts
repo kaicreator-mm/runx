@@ -445,4 +445,61 @@ describe("resource-domain SSH/WebSSH actions: explicit confirm, bounded authorit
         payload: { _csrf: h.csrf.admin!, confirm: true } })).statusCode).toBe(404);
     } finally { await h.app.close(); h.store.close(); rmSync(h.dir, { recursive: true, force: true }); }
   });
+
+  it("terminal-lease ssh-close: owner-verified cleanup with durable identity, zero effect otherwise", async () => {
+    const h = await buildHarness({ runtime: runtime() });
+    try {
+      const close = "/api/v2/admin/resources/leases/lease-1/ssh-close";
+      const payload = { _csrf: h.csrf.admin!, confirm: true };
+      // Release/WebSSH/SSH-open stay blocked for terminal leases.
+      h.cp.listLeases.mockResolvedValue({ leases: [lease({ state: "Released" })] });
+      for (const [method, url] of [["POST", "/api/v2/admin/resources/leases/lease-1/release"]] as const) {
+        const r = await h.app.inject({ method, url, headers: { cookie: h.cookies.operator! },
+          payload: { _csrf: h.csrf.operator!, confirm: true, expectedState: "Released" } });
+        expect(r.statusCode).toBe(409);
+        expect(r.json()).toMatchObject({ error: { code: "lease_terminal" } });
+      }
+      for (const url of ["/api/v2/admin/resources/leases/lease-1/webssh",
+        "/api/v2/admin/resources/leases/lease-1/ssh-open"]) {
+        const r = await h.app.inject({ method: "POST", url, headers: { cookie: h.cookies.admin! },
+          payload: url.endsWith("ssh-open")
+            ? { ...payload, sourceIp: "1.2.3.4" } : { ...payload } });
+        expect(r.statusCode).toBe(409);
+        expect(r.json()).toMatchObject({ error: { code: "lease_terminal" } });
+      }
+      expect(sshAccess.close).not.toHaveBeenCalled();
+      expect(webSsh.open).not.toHaveBeenCalled();
+      expect(sshAccess.open).not.toHaveBeenCalled();
+      // Owner-verified terminal lease with durable identity: cleanup allowed, audited.
+      const ok = await h.app.inject({ method: "POST", url: close, headers: { cookie: h.cookies.admin! }, payload });
+      expect(ok.statusCode).toBe(200);
+      expect(sshAccess.close).toHaveBeenCalledWith({ provider: "aliyun", region: "cn-hongkong", lease_id: "lease-1", instance_id: "i-instance-1" });
+      expect(h.store.listAudit().some((a) => a.action === "ssh.close" && a.target === "lease-1")).toBe(true);
+      sshAccess.close.mockClear();
+      // Missing durable identity (no region / no instance) fails closed, typed.
+      for (const seed of [{ region: null }, { resource_id: null }]) {
+        h.cp.listLeases.mockResolvedValue({ leases: [lease({ state: "Failed", ...seed })] });
+        const r = await h.app.inject({ method: "POST", url: close, headers: { cookie: h.cookies.admin! }, payload });
+        expect(r.statusCode).toBe(409);
+        expect(r.json()).toMatchObject({ error: { code: "cleanup_identity_missing" } });
+      }
+      expect(sshAccess.close).not.toHaveBeenCalled();
+      // Foreign tenant terminal lease: not-found, zero effect.
+      h.cp.listLeases.mockResolvedValue({ leases: [lease({ state: "Lost", tenant: OTHER })] });
+      expect((await h.app.inject({ method: "POST", url: close, headers: { cookie: h.cookies.admin! }, payload })).statusCode)
+        .toBe(404);
+      expect(sshAccess.close).not.toHaveBeenCalled();
+      // Non-admin remains denied even for owner-verified terminal cleanup.
+      h.cp.listLeases.mockResolvedValue({ leases: [lease({ state: "Released" })] });
+      expect((await h.app.inject({ method: "POST", url: close, headers: { cookie: h.cookies.operator! },
+        payload: { _csrf: h.csrf.operator!, confirm: true } })).statusCode).toBe(403);
+      expect(sshAccess.close).not.toHaveBeenCalled();
+      // Cleanup attempt that cannot be confirmed reports unknown, never success.
+      h.cp.listLeases.mockResolvedValue({ leases: [lease({ state: "Released" })] });
+      sshAccess.close.mockRejectedValueOnce(new Error("provider timeout"));
+      const unconfirmed = await h.app.inject({ method: "POST", url: close, headers: { cookie: h.cookies.admin! }, payload });
+      expect(unconfirmed.statusCode).toBe(503);
+      expect(unconfirmed.json()).toMatchObject({ error: { code: "ssh_close_unconfirmed" } });
+    } finally { await h.app.close(); h.store.close(); rmSync(h.dir, { recursive: true, force: true }); }
+  });
 });

@@ -40,15 +40,28 @@ describe("resource screen projections stay truthful about unknown/partial data",
   });
 
   it("gates actions by role and lease truth; terminal/ownerless-instance leases expose nothing", () => {
-    const live = lease({ resourceId: "i-1" });
-    expect(leaseActionHints(live, "viewer")).toEqual({ canRelease: false, canWebSsh: false, canSshOpen: false });
-    expect(leaseActionHints(live, "operator")).toEqual({ canRelease: true, canWebSsh: true, canSshOpen: false });
-    expect(leaseActionHints(live, "admin")).toEqual({ canRelease: true, canWebSsh: true, canSshOpen: true });
-    const noInstance = lease({ resourceId: null });
+    const live = lease({ region: "cn-hongkong", resourceId: "i-1" });
+    expect(leaseActionHints(live, "viewer"))
+      .toEqual({ canRelease: false, canWebSsh: false, canSshOpen: false, canSshClose: false });
+    expect(leaseActionHints(live, "operator"))
+      .toEqual({ canRelease: true, canWebSsh: true, canSshOpen: false, canSshClose: false });
+    expect(leaseActionHints(live, "admin"))
+      .toEqual({ canRelease: true, canWebSsh: true, canSshOpen: true, canSshClose: true });
+    const noInstance = lease({ region: "cn-hongkong", resourceId: null });
     expect(leaseActionHints(noInstance, "admin").canWebSsh).toBe(false);
     expect(leaseActionHints(noInstance, "admin").canSshOpen).toBe(false);
-    const terminal = lease({ resourceId: "i-1", state: "Released", terminal: true });
-    expect(leaseActionHints(terminal, "admin")).toEqual({ canRelease: false, canWebSsh: false, canSshOpen: false });
+    expect(leaseActionHints(noInstance, "admin").canSshClose).toBe(false);
+    // Terminal leases stay fully blocked for release/open, but a row that
+    // still carries durable region+instance identity offers safe cleanup.
+    const terminal = lease({ region: "cn-hongkong", resourceId: "i-1", state: "Released", terminal: true });
+    expect(leaseActionHints(terminal, "admin"))
+      .toEqual({ canRelease: false, canWebSsh: false, canSshOpen: false, canSshClose: true });
+    expect(leaseActionHints(terminal, "operator").canSshClose).toBe(false);
+    // Missing identity (no region and/or no instance) → no cleanup action.
+    const terminalNoRegion = lease({ region: null, resourceId: "i-1", state: "Failed", terminal: true });
+    expect(leaseActionHints(terminalNoRegion, "admin").canSshClose).toBe(false);
+    const terminalNoInstance = lease({ region: "cn-hongkong", resourceId: null, state: "Lost", terminal: true });
+    expect(leaseActionHints(terminalNoInstance, "admin").canSshClose).toBe(false);
   });
 
   it("projects node inventory without inventing heartbeats or architecture", () => {
