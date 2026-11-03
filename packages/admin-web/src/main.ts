@@ -1,14 +1,14 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus, ImagesFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
 import { projectEnvironments } from "./environment-projection.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "集成状态",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "集成状态", "/images": "镜像管理",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -131,6 +131,50 @@ async function capabilities(main:HTMLElement):Promise<void> {
     const rows=data.capabilities.map(c=>[c.label,c.configured?"已配置":"未配置",c.qualification,c.health,c.evidence_ref??"没有证据"]);
     panel.replaceChildren(desc,cards,node("p","缺少证据、UNKNOWN 或 UNAVAILABLE 不等于健康。","muted"),
       renderTable(["能力","配置","资格","健康","证据"],rows));
+  });
+}
+async function images(main:HTMLElement):Promise<void> {
+  main.append(node("h1","镜像管理"));
+  const panel=node("section");main.append(panel);
+  await requireData<ImagesFeed>(panel,api.images,feed=>{
+    if (!Array.isArray(feed.revisions)||!Array.isArray(feed.builds)||
+      !Array.isArray(feed.providers)||!feed.schema?.revision)throw Error("invalid_images");
+    const note=node("p",
+      `租户：${feed.tenant} · 当前激活修订：${feed.activeRevisionId??"未设置"} · 观测时间：${feed.observedAt}`,"muted");
+    const rows=feed.revisions.flatMap(rev=>rev.images.map(image=>[
+      rev.revision_id,image.provider,image.region,image.image_id,rev.created_at,
+    ]));
+    panel.replaceChildren(note,renderTable(
+      ["修订","云厂商","区域","镜像 ID","创建时间"],rows));
+    const buildPanel=node("div",undefined,"panel");
+    buildPanel.append(node("h2","镜像构建历史"),
+      renderTable(["任务","云厂商","区域","名称","状态"],
+        feed.builds.map(b=>[b.id,b.provider,b.region,b.name,b.state])));
+    panel.append(buildPanel);
+    if(session?.principal.role!=="admin"){
+      panel.append(node("p","当前账户只有读取权限。","muted"));return;
+    }
+    if(!feed.providers.length){
+      panel.append(node("p","当前未配置可用于镜像登记的云厂商。","error"));return;
+    }
+    const formPanel=node("div",undefined,"panel");
+    formPanel.append(node("h2","登记已有镜像"),
+      node("p","仅登记现有镜像，不在此操作中创建云资源。","muted"));
+    const feedback=node("p");feedback.setAttribute("role","status");
+    const form=renderUiForm({id:"image_register",title:"登记已有镜像",fields:feed.schema.fields},
+      "登记镜像",async values=>{
+        try {
+          await api.registerImage({_csrf:session!.csrfToken!,revision:feed.schema.revision,
+            provider:values.provider??"",region:values.region??"",image_id:values.image_id??""});
+          main.replaceChildren();await images(main);
+        }catch(e){
+          feedback.className="error";
+          feedback.textContent=e instanceof ApiFailure?
+            `登记未确认（${e.code}），请重新读取权威修订列表。`:
+            "登记结果未知；请重新读取镜像列表后再操作。";
+        }
+      });
+    formPanel.append(form,feedback);panel.append(formPanel);
   });
 }
 async function resources(main:HTMLElement):Promise<void> {
@@ -315,6 +359,7 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/environments")await environments(main,false);
   else if(safeRoute==="/executions")await environments(main,true);
   else if(safeRoute==="/resources")await resources(main);
+  else if(safeRoute==="/images")await images(main);
   else if(safeRoute==="/settings")await settings(main);
   else if(safeRoute==="/audit")await audit(main);
   else if(safeRoute==="/users")await users(main);

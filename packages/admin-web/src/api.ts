@@ -13,6 +13,21 @@ export interface Bootstrap {
 export interface JobRow { id: string; state: string; createdAt: string | null }
 export interface JobFeed { ok: true; jobs: JobRow[]; observedAt: string }
 export interface EnvironmentFeed { environments:unknown[] }
+export interface ImageRevision {
+  revision_id:string;created_at:string;build_source:string;
+  images:{provider:string;region:string;image_id:string}[];
+}
+export interface ImageBuild {
+  id:string;provider:string;region:string;name:string;state:string;
+  image_id:string|null;error:string|null;
+}
+export interface ImagesFeed {
+  ok:true;tenant:string;activeRevisionId:string|null;observedAt:string;
+  revisions:ImageRevision[];builds:ImageBuild[];
+  providers:{name:string;real:boolean}[];
+  schema:{revision:string;fields:readonly {name:string;kind:"text"|"select";label:string;required?:boolean;
+    options?:readonly {value:string;label:string}[]}[]};
+}
 export interface LeaseRow { id:string; state:string; provider:string; resourceClass:string; region:string|null; expiresAt:string|null }
 export interface LeaseFeed { ok:true; leases:LeaseRow[]; observedAt:string }
 export interface Capability {
@@ -70,6 +85,9 @@ export async function requestJson<T>(
 export const api = {
   bootstrap: () => requestJson<Bootstrap>("/api/v2/admin/bootstrap"),
   summary: () => requestJson<Summary>("/api/v2/admin/summary"),
+  images: () => requestJson<ImagesFeed>("/api/v2/admin/images"),
+  registerImage: (payload: {_csrf:string;revision:string;provider:string;region:string;image_id:string}) =>
+    requestJson<{ok:true;revisionId:string}>("/api/v2/admin/images/register",{method:"POST",body:payload}),
   leases: () => requestJson<LeaseFeed>("/api/v2/admin/leases"),
   environments: () => requestJson<EnvironmentFeed>("/api/v1/environments"),
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),
