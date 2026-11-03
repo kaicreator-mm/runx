@@ -1,7 +1,14 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { NodeImageRevisionSchema } from "@ecf/contracts";
 import type { NodeImageRevision, Provider } from "@ecf/contracts";
-import { createNodeImageAdmin } from "../src/node-images.ts";
+import { createImageOperationTools } from "@ecf/mcp";
+import { buildSystem } from "../src/compose.ts";
+import { loadConfig } from "../src/config.ts";
+import { composeM02McpTools } from "../src/mcp-composition.ts";
+import { createNodeImageAdmin, createNodeImageJournalPort, localRegistryClient } from "../src/node-images.ts";
 import type {
   NodeImageJournalOperation,
   NodeImageJournalPort,
@@ -106,6 +113,82 @@ function rig(options: {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("M03 real CP/CLI/MCP image journal composition (#657)", () => {
+  it("uses the real CP Store through Admin and MCP and survives process reconstruction", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "m03-real-composition-"));
+    const config = loadConfig("", { ECF_DB_PATH: join(dir, "ecf.sqlite") }, {}).config;
+    const system = buildSystem(config, { dev: true, env: {} });
+    const tenant = system.cp.config.effectiveTenant;
+    if (tenant == null || tenant.trim() === "") {
+      await system.dispose();
+      rmSync(dir, { recursive: true, force: true });
+      throw new Error("test composition did not resolve a trusted tenant");
+    }
+
+    const provider = {
+      createImageFromInstance: vi.fn(async () => ({ imageId: "img-real-composition" })),
+      imageStatus: vi.fn(async () => "available" as const),
+    } as unknown as Provider;
+    const admin = createNodeImageAdmin({
+      registry: localRegistryClient(system.cp.nodeImages),
+      getProvider: () => provider,
+      operations: createNodeImageJournalPort(system.cp.nodeImageOperations, tenant),
+    }, () => {});
+    const imageTools = createImageOperationTools(system.cp.nodeImageOperations, tenant);
+    const mcp = composeM02McpTools(system.cp, { imageTools });
+    const statusTool = mcp.tools.find((tool) => tool.name === "image_build_status");
+    expect(statusTool).toBeDefined();
+    expect(mcp.tools.some((tool) => tool.name === "image_build_create")).toBe(true);
+
+    vi.useFakeTimers();
+    let requestKey = "";
+    try {
+      const build = await admin.buildFromInstance({
+        provider: "aliyun",
+        region: "cn-home",
+        instance_id: "instance-source",
+        name: "real-composition-revision",
+      });
+      expect(build.id).toMatch(/^rop-/);
+      await vi.runAllTimersAsync();
+
+      const rows = system.cp.nodeImageOperations.listImageBuilds({ tenant });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.status).toBe("SUCCEEDED");
+      requestKey = rows[0]?.request_key ?? "";
+      expect(requestKey).not.toBe("");
+      expect(system.cp.nodeImages.list().some((revision) =>
+        revision.revision_id === "real-composition-revision" &&
+        revision.images.some((image) => image.image_id === "img-real-composition"),
+      )).toBe(true);
+
+      const result = await statusTool!.run({ request_key: requestKey });
+      expect(result).toMatchObject({
+        found: true,
+        operation: { status: "SUCCEEDED", request_key: requestKey },
+      });
+    } finally {
+      vi.useRealTimers();
+      await system.dispose();
+    }
+
+    const reopened = buildSystem(config, { dev: true, env: {} });
+    try {
+      const recovered = reopened.cp.nodeImageOperations.listImageBuilds({ tenant });
+      expect(recovered).toHaveLength(1);
+      expect(recovered[0]?.status).toBe("SUCCEEDED");
+      expect(recovered[0]?.request_key).toBe(requestKey);
+      expect(reopened.cp.nodeImages.list().some((revision) =>
+        revision.revision_id === "real-composition-revision" &&
+        revision.images.some((image) => image.image_id === "img-real-composition"),
+      )).toBe(true);
+    } finally {
+      await reopened.dispose();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("M03 CLI image build journal wiring (#657)", () => {
