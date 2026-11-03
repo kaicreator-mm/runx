@@ -3,11 +3,12 @@
  * semantics, AC5 pinned node image, §8.4 spot restrictions.
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import { hashJobSpec, parseBytes, verifyAgentToken } from "@ecf/contracts";
+import { CellProfileSchema, buildWorkerLaunchPlan, hashJobSpec, parseBytes, verifyAgentToken } from "@ecf/contracts";
 import type { LaunchSpec } from "@ecf/contracts";
 import type { PlacementOutcome } from "../src/scheduler.ts";
 import { Scheduler } from "../src/scheduler.ts";
-import { NodeImageRegistry } from "../src/config.ts";
+import { defineConfig, NodeImageRegistry } from "../src/config.ts";
+import { buildLaunchSpec } from "../src/launch.ts";
 import { HOME_REGION, TEST_DEPLOYMENT, TEST_DIGEST, TEST_SECRET, makeHarness, makeNode, makeNodeImage, makeOffer, makeSpec } from "./fakes.ts";
 import type { Harness } from "./fakes.ts";
 
@@ -466,5 +467,71 @@ describe("Scheduler", () => {
     h.store.updateLease(extLeaseId, { state: "Failed", last_error: "definitive" }, h.clock.fn());
     await h.scheduler.tick();
     expect(h.jobs.get(ext.job.job_id).state).toBe("Interrupted");
+  });
+});
+
+
+describe("C02-A immutable lease-plan launch material", () => {
+  it("builds the provider LaunchSpec from the lease-bound snapshot, not mutable Cell config", () => {
+    const image = `registry.internal/agent@sha256:${"a".repeat(64)}`;
+    const profile = CellProfileSchema.parse({
+      cellId: "cell-scheduler-plan",
+      provider: "aliyun",
+      topology: {
+        region: "cn-home",
+        zone: "cn-home-a",
+        vpcId: "vpc-plan",
+        vSwitchId: "vsw-plan",
+        securityGroupId: "sg-plan",
+        egressClass: "registries",
+        publicIp: false,
+      },
+      workers: { imageRef: image },
+      runtime: {
+        grpcEndpoint: "cp.cell.internal:8787",
+        agentImageRef: image,
+        agentSecretRef: { kind: "env", ref: "ECF_AGENT_SECRET" },
+      },
+      proxies: [{
+        id: "proxy-main",
+        purpose: "http",
+        listenHost: "10.12.1.7",
+        listenPort: 3128,
+        workerProxyUrl: "http://10.12.1.7:3128/",
+        allowedCidrs: ["10.12.0.0/16"],
+        readiness: { path: "/health", intervalSeconds: 3 },
+      }],
+    });
+    const plan = buildWorkerLaunchPlan({ profile, leaseId: "lease-scheduler-plan" });
+    const config = defineConfig({
+      deployment: "scheduler-cell-plan-test",
+      homeRegion: "cn-home",
+      agentSecret: "scheduler-cell-plan-secret",
+    });
+    const spec = buildLaunchSpec({
+      config,
+      nodeImages: new NodeImageRegistry([NODE_IMAGE], "ni-2026.09"),
+      clock: () => "2026-11-04T00:00:00Z",
+    }, {
+      leaseId: "lease-scheduler-plan",
+      epoch: 1,
+      offer: makeOffer(),
+      req: makeSpec().compute,
+      egressClass: "registries",
+      tenant: "tenant-a",
+      purpose: "job",
+      workerLaunchPlan: plan,
+    });
+    const userData = JSON.parse(spec.user_data ?? "{}") as Record<string, any>;
+    expect(spec.network).toMatchObject({
+      public_ip: false,
+      vpc_id: "vpc-plan",
+      subnet_id: "vsw-plan",
+      security_group_id: "sg-plan",
+    });
+    expect(spec.labels["ecf:cell"]).toBe("cell-scheduler-plan");
+    expect(spec.labels["ecf:cell_revision"]).toBe(plan.configRevision);
+    expect(userData.cell_proxy.listeners[0]).toMatchObject({ id: "proxy-main", host: "10.12.1.7", port: 3128 });
+    expect(userData.worker_env).toEqual({ HTTP_PROXY: "http://10.12.1.7:3128/" });
   });
 });
