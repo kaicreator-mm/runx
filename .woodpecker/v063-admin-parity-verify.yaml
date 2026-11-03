@@ -1,6 +1,10 @@
 # Standalone Admin-Web + shared JSON backend. Self-hosted Woodpecker only.
 # Non-root test sandbox mirrors the known-good v063 Admin UI CI layout.
 # Manual exact-SHA gate: do not run on push before the required local preflight.
+# SEP04 four-lane parity: Woodpecker reads this workflow from the TARGET
+# BRANCH commit (evidence: Build#304 manual run executed this file at
+# 8f3e707c while it has never existed on main), so each lane branch must
+# carry the identical workflow for its own manual exact-SHA run.
 when:
   - event: manual
 
@@ -9,7 +13,7 @@ steps:
     image: /bin/bash
     commands:
       - test "$CI_REPO" = "kaicreator-mm/runx"
-      - test "$CI_COMMIT_BRANCH" = "web/v0.6.3-sep0203-base-web-r4-market-route-reconcile"
+      - test "$CI_COMMIT_BRANCH" = "task/v0.6.3-sep04-a-r1" -o "$CI_COMMIT_BRANCH" = "task/v0.6.3-sep04-b-r1" -o "$CI_COMMIT_BRANCH" = "task/v0.6.3-sep04-c-r1" -o "$CI_COMMIT_BRANCH" = "task/v0.6.3-sep04-d-r1" -o "$CI_COMMIT_BRANCH" = "web/v0.6.3-sep0203-base-web-r4-market-route-reconcile"
       - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
       - 'node -e "process.exit(parseInt(process.versions.node, 10) >= 24 ? 0 : 1)"'
       - export COREPACK_ENV_FILE=0 COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873
@@ -27,8 +31,10 @@ steps:
       - 'echo "CI_STAGE=WEB_BUILD"'
       - "su -s /bin/sh node -c 'cd \"/tmp/runx-admin-split-$CI_PIPELINE_NUMBER\"; mkdir -p .tmp; export COREPACK_ENV_FILE=0 TMPDIR=\"$PWD/.tmp\" HOME=/home/node COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873; corepack pnpm --filter @ecf/admin-web build'"
       - 'echo "CI_STAGE=BACKEND_JSON_TESTS"'
-      - "su -s /bin/sh node -c 'cd \"/tmp/runx-admin-split-$CI_PIPELINE_NUMBER\"; mkdir -p .tmp; export COREPACK_ENV_FILE=0 TMPDIR=\"$PWD/.tmp\" HOME=/home/node COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873; corepack pnpm --filter @ecf/admin exec vitest run --project @ecf/admin test/admin-web-json.test.ts test/admin-web-resources.test.ts test/admin-web-images.test.ts test/admin-web-ci.test.ts test/admin-web-ssh.test.ts test/admin-web-jobs.test.ts test/admin-web-pool.test.ts test/admin-web-route-freeze-delta.test.ts test/route-inventory.test.ts'"
+      - "su -s /bin/sh node -c 'cd \"/tmp/runx-admin-split-$CI_PIPELINE_NUMBER\"; mkdir -p .tmp; export COREPACK_ENV_FILE=0 TMPDIR=\"$PWD/.tmp\" HOME=/home/node COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873; corepack pnpm --filter @ecf/admin exec vitest run --project @ecf/admin test/admin-web-json.test.ts test/admin-web-resources.test.ts test/admin-web-images.test.ts test/admin-web-ci.test.ts test/admin-web-ssh.test.ts test/admin-web-jobs.test.ts test/admin-web-pool.test.ts test/admin-web-resources-api.test.ts test/admin-web-environments.test.ts test/admin-web-environments-execution.test.ts test/admin-web-identity.test.ts test/admin-web-integrations.test.ts test/admin-web-integrations-mcp.test.ts test/admin-web-integrations-reports.test.ts test/admin-web-route-freeze-delta.test.ts test/route-inventory.test.ts'"
       - 'echo "CI_STAGE=ADMIN_FULL_TESTS"'
       - "su -s /bin/sh node -c 'cd \"/tmp/runx-admin-split-$CI_PIPELINE_NUMBER\"; mkdir -p .tmp; export COREPACK_ENV_FILE=0 TMPDIR=\"$PWD/.tmp\" HOME=/home/node COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873; corepack pnpm --filter @ecf/admin test'"
+      - 'echo "CI_STAGE=FRONTEND_FROZEN_TESTS"'
+      - "su -s /bin/sh node -c 'cd \"/tmp/runx-admin-split-$CI_PIPELINE_NUMBER\"; mkdir -p .tmp; export COREPACK_ENV_FILE=0 TMPDIR=\"$PWD/.tmp\" HOME=/home/node COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873; corepack pnpm --filter @ecf/admin-web exec vitest run --project @ecf/admin-web test/resources-client.test.ts test/resources-projection.test.ts test/environments.test.ts test/environments-forms.test.ts test/identity.test.ts test/integrations-screens.test.ts test/search.test.ts'"
       - 'echo "CI_STAGE=FRONTEND_TESTS"'
       - "su -s /bin/sh node -c 'cd \"/tmp/runx-admin-split-$CI_PIPELINE_NUMBER\"; mkdir -p .tmp; export COREPACK_ENV_FILE=0 TMPDIR=\"$PWD/.tmp\" HOME=/home/node COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873; corepack pnpm --filter @ecf/admin-web test'"
