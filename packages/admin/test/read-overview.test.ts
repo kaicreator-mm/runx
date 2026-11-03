@@ -16,9 +16,9 @@ describe("CQ05B overview and workload registration equivalence", () => {
     });
     try {
       const printed=app.printRoutes();
-      expect(printed.split("\n").filter(Boolean)).toHaveLength(135);
+      expect(printed.split("\n").filter(Boolean)).toHaveLength(136);
       expect(createHash("sha256").update(printed).digest("hex")).toBe(
-        "be182d64cb551b5a71934f1123b052a869252e747b929cbcb4f39d1b63f57e67",
+        "d57ce91174d89e885411253dcd126606dc362f612fe76fbb0bc51aa2470adb57",
       );
       for(const endpoint of ["/","/search?q=abc","/jobs","/jobs/new","/jobs/job-1","/leases"]){
         const denied=await app.inject({method:"GET",url:endpoint});
