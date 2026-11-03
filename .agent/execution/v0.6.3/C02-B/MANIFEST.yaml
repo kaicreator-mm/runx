@@ -12,7 +12,7 @@ branch: task/v0.6.3-c02-proxy-endpoint-r1
 expected_base_sha: a31068044bf46261315314d35e54a6000a9fb964
 pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
 agent_freedom: F1_BOUNDED_IMPLEMENTATION
-dispatch_state: READY
+dispatch_state: CLAIMED
 task_pack_ref: https://github.com/kaicreator-mm/runx/issues/777
 owner_authorization_refs:
   - "kaicreator-mm/runx#652@6613244139"
@@ -51,4 +51,4 @@ validation:
   - "Provider/network/CP typecheck and focused fake tests."
   - "Independent exact-SHA review and Woodpecker after preflight."
 effects: deterministic source/fake tests only; no live cloud, SG, proxy, SSH, Host, paid API or production operations
-claim_status: NOT_CLAIMED
+claim_status: CLAIMED
