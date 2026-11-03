@@ -124,6 +124,8 @@ import { registerAdminWebJobDetailRoutes } from "./routes/admin-web-jobs.ts";
 import { registerAdminWebImageRoutes } from "./routes/admin-web-images.ts";
 import { registerAdminWebCiRoutes } from "./routes/admin-web-ci.ts";
 import { registerAdminWebSshRoutes } from "./routes/admin-web-ssh.ts";
+// SEP04-C (#730): identity/admin JSON boundary for the single Admin-Web UI.
+import { registerAdminWebIdentityRoutes } from "./routes/admin-web-identity.ts";
 import { registerJobSubmitRoute, registerJobCancelRoute, registerLeaseOperationRoutes } from "./routes/workloads-routes.ts";
 import { registerImageRoutes } from "./routes/images-routes.ts";
 import { registerNodeRoutes } from "./routes/nodes-routes.ts";
@@ -439,6 +441,7 @@ export function createAdminServer(
     registerAdminWebImageRoutes(app, ctx);
     registerAdminWebCiRoutes(app, ctx);
     registerAdminWebSshRoutes(app, ctx);
+    registerAdminWebIdentityRoutes(app, ctx);
   }
 
   // W01 U02 trusted origin: CP I/O occurs inside authenticated Admin,
