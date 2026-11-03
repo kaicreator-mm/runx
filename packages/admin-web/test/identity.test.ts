@@ -5,6 +5,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, it, expect } from "vitest";
+import { adminUserActionPath } from "../src/api.js";
 
 const read = (path: string): string => readFileSync(new URL(path, import.meta.url), "utf8");
 
@@ -40,6 +41,29 @@ describe("SEP04-C identity flows on the single Admin-Web (#730)", () => {
     // No SSR/second-authority form actions in the identity screens.
     expect(main).not.toContain('action="/users/');
     expect(main).not.toContain('action="/account');
+  });
+  it("delivers dot-segment canonical usernames through the real browser URL path (P2 repair)", () => {
+    // Hazard anchor: percent-encoding dots does NOT survive WHATWG URL parsing —
+    // the dot segment is removed before fetch, so the old %2E encoding could
+    // never deliver the valid canonical username "..".
+    expect(new URL("/api/v2/admin/users/%2E%2E/status", "http://localhost/").pathname)
+      .toBe("/api/v2/admin/status");
+    // The client builds "~"-sentinel paths; every canonical name — including
+    // ".." — survives URL parsing byte-for-byte and reaches the :name handler.
+    const origin = "http://localhost/";
+    for (const name of ["..", "...", "a.b", "ab", "u".repeat(48)]) {
+      for (const action of ["status", "password"] as const) {
+        const clientPath = adminUserActionPath(name, action);
+        expect(new URL(clientPath, origin).pathname, `${name}/${action}`).toBe(clientPath);
+        expect(clientPath.startsWith("/api/v2/admin/users/~")).toBe(true);
+      }
+    }
+    // The source uses the sentinel helper for both identity writes and no
+    // longer percent-encodes identity names into the path.
+    const api = read("../src/api.ts");
+    expect(api).toContain("adminUserActionPath(name,\"status\")");
+    expect(api).toContain("adminUserActionPath(name,\"password\")");
+    expect(api).not.toContain('users/"+encodeURIComponent(name).replace(/\\./g,"%2E")');
   });
   it("serves the /account static deep link", () => {
     const serve = read("../scripts/serve.mjs");

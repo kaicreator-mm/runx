@@ -6,6 +6,13 @@
  * (authority: users.ts createUser) — a 2-character user can be
  * enabled/disabled and admin-reset; 1-character and 49-character path names
  * are rejected with 404 and ZERO Store/audit side effects.
+ *
+ * P2 repair (#730 comment 6610492683, SEP04-C-P2-USERNAME-DOT-SEGMENT):
+ * identity action routes carry the name as `~:name`. A bare `:name` segment
+ * equal to ".." is removed by WHATWG URL dot-segment normalization before
+ * the browser sends the request (percent-encoding dots fails identically),
+ * so the client builds "/api/v2/admin/users/~" + encodeURIComponent(name) +
+ * "/<action>"; the "~" sentinel makes the segment opaque to normalization.
  */
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +22,16 @@ import type { FastifyInstance } from "fastify";
 import { createAdminServer } from "../src/server.ts";
 
 const BOOT_PASSWORD = "valid-test-bootstrap-password";
+
+/** Mirrors packages/admin-web/src/api.ts adminUserActionPath (the client). */
+function clientUserActionPath(name: string, action: "status" | "password"): string {
+  return "/api/v2/admin/users/~" + encodeURIComponent(name) + "/" + action;
+}
+
+/** The path the browser actually puts on the wire after WHATWG URL parsing. */
+function wirePath(clientPath: string): string {
+  return new URL(clientPath, "http://localhost/").pathname;
+}
 
 interface Session {
   cookie: string;
@@ -60,18 +77,18 @@ describe("SEP04-C Admin-Web identity boundary (#730)", () => {
 
       // Status enable/disable under session+RBAC+CSRF+audit.
       const statusBody = { _csrf: admin.csrf, revision: "user-status-json-v1", disabled: true, expectedDisabled: false };
-      const disabled = await post(app, "/api/v2/admin/users/ab/status", admin, statusBody);
+      const disabled = await post(app, clientUserActionPath("ab","status"), admin, statusBody);
       expect(disabled.statusCode).toBe(200);
       expect(disabled.json()).toEqual({ ok: true, disabled: true });
       expect(Boolean(store.findUser("ab")?.disabled)).toBe(true);
-      const enabled = await post(app, "/api/v2/admin/users/ab/status", admin,
+      const enabled = await post(app, clientUserActionPath("ab","status"), admin,
         { ...statusBody, disabled: false, expectedDisabled: true });
       expect(enabled.statusCode).toBe(200);
       expect(Boolean(store.findUser("ab")?.disabled)).toBe(false);
 
       // Admin password reset of the 2-char user; sessions revoked; no echo.
       const abSession = await login(app, "ab", "old-ab-password");
-      const reset = await post(app, "/api/v2/admin/users/ab/password", admin,
+      const reset = await post(app, clientUserActionPath("ab","password"), admin,
         { _csrf: admin.csrf, revision: "user-password-json-v1", password: "new-ab-password" });
       expect(reset.statusCode).toBe(200);
       expect(reset.body).not.toContain("new-ab-password");
@@ -86,19 +103,19 @@ describe("SEP04-C Admin-Web identity boundary (#730)", () => {
       const usersBefore = store.listUsers().length;
       // Core P2 boundaries: exact typed 404 from the identity registrar.
       for (const name of ["a", "u".repeat(49)]) {
-        const res = await post(app, `/api/v2/admin/users/${name}/status`, admin, statusBody);
+        const res = await post(app, clientUserActionPath(name,"status"), admin, statusBody);
         expect(res.statusCode, `status ${JSON.stringify(name)}`).toBe(404);
         expect(res.json().error.code).toBe("not_found");
-        const pw = await post(app, `/api/v2/admin/users/${name}/password`, admin,
+        const pw = await post(app, clientUserActionPath(name,"password"), admin,
           { _csrf: admin.csrf, revision: "user-password-json-v1", password: "whatever-password" });
         expect(pw.statusCode, `password ${JSON.stringify(name)}`).toBe(404);
         expect(pw.json().error.code).toBe("not_found");
       }
       // Other non-canonical shapes (space, slash) also fail closed at 404.
       for (const name of ["ab cd", "ab/cd"]) {
-        const res = await post(app, `/api/v2/admin/users/${encodeURIComponent(name)}/status`, admin, statusBody);
+        const res = await post(app, clientUserActionPath(name,"status"), admin, statusBody);
         expect(res.statusCode, `status ${JSON.stringify(name)}`).toBe(404);
-        expect((await post(app, `/api/v2/admin/users/${encodeURIComponent(name)}/password`, admin,
+        expect((await post(app, clientUserActionPath(name,"password"), admin,
           { _csrf: admin.csrf, revision: "user-password-json-v1", password: "whatever-password" })).statusCode).toBe(404);
       }
       expect(store.listAudit().length, "no audit rows for non-canonical names").toBe(auditBefore);
@@ -114,13 +131,65 @@ describe("SEP04-C Admin-Web identity boundary (#730)", () => {
     }
   });
 
+  it("canonical '..' username reaches the :name handler through the real browser URL path (P2 dot-segment repair)", async () => {
+    const { app, store, dir } = start();
+    try {
+      // Hazard anchor: percent-encoding cannot deliver ".." either — WHATWG
+      // URL parsing removes the dot segment before fetch, so the valid
+      // canonical username never reached the old :name route.
+      expect(new URL("/api/v2/admin/users/%2E%2E/status", "http://localhost/").pathname)
+        .toBe("/api/v2/admin/status");
+
+      // The canonical contract admits ".."; the Store authority accepts it.
+      store.createUser("..", "old-dot-password", "viewer", "default");
+      store.createUser("a.b", "old-adotb-password", "viewer", "default");
+      const admin = await login(app, "admin", BOOT_PASSWORD);
+
+      for (const name of ["..", "a.b"]) {
+        const clientPath = clientUserActionPath(name, "status");
+        // The "~" sentinel survives WHATWG URL parsing byte-for-byte...
+        expect(wirePath(clientPath)).toBe(clientPath);
+        // ...so the exact canonical name lands in the :name handler.
+        const statusBody = { _csrf: admin.csrf, revision: "user-status-json-v1", disabled: true, expectedDisabled: false };
+        const res = await post(app, wirePath(clientPath), admin, statusBody);
+        expect(res.statusCode, `status ${name}`).toBe(200);
+        expect(res.json()).toEqual({ ok: true, disabled: true });
+        expect(Boolean(store.findUser(name)?.disabled)).toBe(true);
+        // Re-enable (authenticate refuses disabled users; the reset below
+        // verifies the new password through the Store authority).
+        const reEnable = await post(app, wirePath(clientPath), admin,
+          { ...statusBody, disabled: false, expectedDisabled: true });
+        expect(reEnable.statusCode, `re-enable ${name}`).toBe(200);
+        const pw = await post(app, wirePath(clientUserActionPath(name, "password")), admin,
+          { _csrf: admin.csrf, revision: "user-password-json-v1", password: `new-${name}-password` });
+        expect(pw.statusCode, `password ${name}`).toBe(200);
+        expect(pw.body).not.toContain(`new-${name}-password`);
+        expect(store.authenticate(name, `new-${name}-password`)).toBeDefined();
+      }
+
+      // A canonical-but-unknown name still denies 404 with zero side effects.
+      const auditBefore = store.listAudit().length;
+      const missing = await post(app, wirePath(clientUserActionPath("..x", "status")), admin,
+        { _csrf: admin.csrf, revision: "user-status-json-v1", disabled: true, expectedDisabled: false });
+      expect(missing.statusCode).toBe(404);
+      expect(missing.json().error.code).toBe("not_found");
+      expect(store.listAudit().length).toBe(auditBefore);
+      // The legitimate ".." user's writes above are audited with the exact name.
+      expect(store.listAudit().some((e) => e.target === "..")).toBe(true);
+    } finally {
+      await app.close();
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("security negatives: CSRF, foreign tenant, self-op, stale/unchanged, RBAC, session-only writes", async () => {
     const { app, store, dir } = start();
     try {
       store.createUser("target", "old-target-password", "viewer", "default");
       store.createUser("foreign", "old-foreign-password", "viewer", "other");
       const admin = await login(app, "admin", BOOT_PASSWORD);
-      const url = "/api/v2/admin/users/target/status";
+      const url = clientUserActionPath("target","status");
       const body = { _csrf: admin.csrf, revision: "user-status-json-v1", disabled: true, expectedDisabled: false };
 
       // CSRF: session POST without the per-session token is refused.
@@ -130,21 +199,21 @@ describe("SEP04-C Admin-Web identity boundary (#730)", () => {
       expect(Boolean(store.findUser("target")?.disabled)).toBe(false);
 
       // Foreign tenant: one shared deny (404 not_found), no existence oracle.
-      const foreign = await post(app, "/api/v2/admin/users/foreign/status", admin, body);
+      const foreign = await post(app, clientUserActionPath("foreign","status"), admin, body);
       expect(foreign.statusCode).toBe(404);
       expect(foreign.json().error.code).toBe("not_found");
-      const foreignPw = await post(app, "/api/v2/admin/users/foreign/password", admin,
+      const foreignPw = await post(app, clientUserActionPath("foreign","password"), admin,
         { _csrf: admin.csrf, revision: "user-password-json-v1", password: "new-foreign-password" });
       expect(foreignPw.statusCode).toBe(404);
       expect(store.authenticate("foreign", "old-foreign-password")).toBeDefined();
 
       // Self-operation on status is forbidden.
-      const self = await post(app, "/api/v2/admin/users/admin/status", admin,
+      const self = await post(app, clientUserActionPath("admin","status"), admin,
         { ...body, disabled: true, expectedDisabled: false });
       expect(self.statusCode).toBe(403);
       expect(self.json().error.code).toBe("self_status_forbidden");
       // Self password reset must go through /account/password (current password).
-      const selfPw = await post(app, "/api/v2/admin/users/admin/password", admin,
+      const selfPw = await post(app, clientUserActionPath("admin","password"), admin,
         { _csrf: admin.csrf, revision: "user-password-json-v1", password: "new-admin-password" });
       expect(selfPw.statusCode).toBe(403);
       expect(selfPw.json().error.code).toBe("use_account_password");
@@ -165,7 +234,7 @@ describe("SEP04-C Admin-Web identity boundary (#730)", () => {
       expect(extraKey.statusCode).toBe(400);
       const badRevision = await post(app, url, admin, { ...body, revision: "user-status-json-v0" });
       expect(badRevision.statusCode).toBe(400);
-      const shortPw = await post(app, "/api/v2/admin/users/target/password", admin,
+      const shortPw = await post(app, clientUserActionPath("target","password"), admin,
         { _csrf: admin.csrf, revision: "user-password-json-v1", password: "short" });
       expect(shortPw.statusCode).toBe(400);
 

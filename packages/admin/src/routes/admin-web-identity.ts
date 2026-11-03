@@ -5,11 +5,13 @@
  * Backend owns auth/tenant/status truth; no HTML, no redirects. Identity,
  * role, CSRF and the tenant pin all come from the injected auth-policy
  * closures (./auth-policy.ts) — never re-implemented here. Route-param
- * usernames are validated against the canonical contract in
- * ../api-v2/identity/usernames.ts (same as users.ts createUser): a
- * non-canonical name is one shared 404 with zero Store/audit side effect.
- * Writes require an interactive session (Bearer tokens get session_required);
- * every success is audited; passwords are write-only and never echoed.
+ * usernames travel as `~:name` (the "~" sentinel survives WHATWG dot-segment
+ * normalization for valid names like "..") and are validated against the
+ * canonical contract in ../api-v2/identity/usernames.ts (same as users.ts
+ * createUser): a non-canonical name is one shared 404 with zero Store/audit
+ * side effect. Writes require an interactive session (Bearer tokens get
+ * session_required); every success is audited; passwords are write-only and
+ * never echoed.
  */
 import type { AdminRouteRegistrar } from "../server-context.ts";
 import {
@@ -24,6 +26,7 @@ import {
   listTenantUsers,
   resetUserPassword,
 } from "../api-v2/identity/user-actions.ts";
+import { usernameFromRouteParam } from "../api-v2/identity/usernames.ts";
 
 /** Strict body whitelisting: any unknown key fails closed. */
 function extractBody(body: unknown, allow: readonly string[]): Record<string, unknown> | null {
@@ -71,7 +74,7 @@ export const registerAdminWebIdentityRoutes: AdminRouteRegistrar = (app, ctx) =>
   });
 
   /** Admin enable/disable of another user (stale-state safe, audited). */
-  app.post("/api/v2/admin/users/:name/status", async (req, reply) => {
+  app.post("/api/v2/admin/users/~:name/status", async (req, reply) => {
     noStore(reply);
     const auth = requireJsonRole("admin")(req, reply);
     if (!auth) return reply;
@@ -85,7 +88,7 @@ export const registerAdminWebIdentityRoutes: AdminRouteRegistrar = (app, ctx) =>
     ) {
       return reply.status(400).send(err("invalid_user_status"));
     }
-    const name = (req.params as { name: string }).name;
+    const name = usernameFromRouteParam((req.params as { name: string }).name);
     const decision = changeUserStatus(store, auth, name, body.disabled, body.expectedDisabled);
     if (!decision.ok) {
       const status = decision.code === "not_found" ? 404
@@ -97,7 +100,7 @@ export const registerAdminWebIdentityRoutes: AdminRouteRegistrar = (app, ctx) =>
   });
 
   /** Admin password reset for another user; target sessions are revoked. */
-  app.post("/api/v2/admin/users/:name/password", async (req, reply) => {
+  app.post("/api/v2/admin/users/~:name/password", async (req, reply) => {
     noStore(reply);
     const auth = requireJsonRole("admin")(req, reply);
     if (!auth) return reply;
@@ -106,7 +109,7 @@ export const registerAdminWebIdentityRoutes: AdminRouteRegistrar = (app, ctx) =>
     if (!body || body.revision !== USER_PASSWORD_REVISION || !isPassword(body.password)) {
       return reply.status(400).send(err("invalid_password_form"));
     }
-    const name = (req.params as { name: string }).name;
+    const name = usernameFromRouteParam((req.params as { name: string }).name);
     const decision = resetUserPassword(store, auth, name, body.password);
     if (!decision.ok) {
       const status = decision.code === "not_found" ? 404

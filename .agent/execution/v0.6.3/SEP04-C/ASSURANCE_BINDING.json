@@ -24,15 +24,15 @@
     "GET #732 blocked_by [#760]",
     "kaicreator-mm/runx#730@6569107296",
     "kaicreator-mm/runx#730@6569401862",
-    "kaicreator-mm/runx/pull/757@bb16a33a780ef82a7997be583f181c59bdb261ec"
+    "kaicreator-mm/runx/pull/757@bb16a33a780ef82a7997be583f181c59bdb261ec",
+    "kaicreator-mm/runx#730@6610492683",
+    "kaicreator-mm/runx#730@6610822956"
   ],
   "proof_input_digest": "gitblob:3b259848e604cbde6040794899c4e4740b586991",
   "task_pack_ref": "kaicreator-mm/runx#725@6569708413#SEP04-C",
   "task_pack_digest": "gitblob:7bab1ad79293d65ed9b82c3023dcced43d3f4d14",
   "release_decision_refs": [],
   "release_decision_digest": "gitblob:0637a088a01e8ddab3bf3fa98dbe804cbde1a0dc",
-  "unresolved_finding_refs": [
-    "kaicreator-mm/runx#730@6569107296"
-  ],
-  "unresolved_finding_digest": "gitblob:7445dd7e54c10bb05ce7a1dd729cd2fdeb3ef012"
+  "unresolved_finding_refs": [],
+  "unresolved_finding_digest": "gitblob:fb80ea94c17ad8014cc9e20e91b35c6eec47225f"
 }

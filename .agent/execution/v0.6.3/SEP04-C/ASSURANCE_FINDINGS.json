@@ -2,9 +2,31 @@
   {
     "finding_id": "SEP04-C-P2-USERNAME-BOUNDS",
     "severity": "P2",
-    "status": "UNRESOLVED",
+    "status": "RESOLVED",
     "ref": "kaicreator-mm/runx#730@6569107296",
-    "description": "Identity route username validation disagrees with canonical AdminStore 2–48 character contract.",
-    "required_disposition": "Fix inside frozen #730 write set and add 2-character valid plus 1/49-character invalid boundary regressions before Task closure."
+    "description": "Identity route username validation disagreed with the canonical AdminStore 2-48 character contract.",
+    "resolution": "Route-param validation re-exports the single canonical contract /^[A-Za-z0-9_.-]{2,48}$/ from api-v2/identity/usernames.ts (same authority as users.ts createUser); the divergent {3,64} staged candidate (PR #757) was not merged. Non-canonical names take one shared 404 deny with zero Store/audit side effects.",
+    "evidence": [
+      "packages/admin/src/api-v2/identity/usernames.ts (CANONICAL_USERNAME_PATTERN, isCanonicalUsername)",
+      "packages/admin/src/api-v2/identity/user-actions.ts (canonical check before any Store write)",
+      "packages/admin/test/admin-web-identity.test.ts (2-char valid full lifecycle; 1-char and 49-char names 404 with zero Store/audit side effects)",
+      "commit 2a036a2679dd41c5cedd3d6acafa0132e547c07"
+    ]
+  },
+  {
+    "finding_id": "SEP04-C-P2-USERNAME-DOT-SEGMENT",
+    "severity": "P2",
+    "status": "RESOLVED",
+    "ref": "kaicreator-mm/runx#730@6610492683",
+    "description": "Store accepts '..' under the canonical pattern, but the API client emitted %2E%2E path segments, which WHATWG URL parsing normalizes as a dot segment before fetch, so the valid canonical username never reached the :name handler.",
+    "resolution": "Identity action routes now carry the name as '~:name': the '~' sentinel makes the segment opaque to WHATWG dot-segment removal (percent-encoding dots cannot work — %2e runs parse as dot segments). The client builds /api/v2/admin/users/~<name>/<action>; the registrar strips the sentinel and applies the unchanged canonical contract, so the Store contract is NOT narrowed. Regression coverage runs through the actual URL-parse-plus-fetch wire path and the backend handler.",
+    "evidence": [
+      "packages/admin-web/src/api.ts (adminUserActionPath; requestJson allowlist admits '~')",
+      "packages/admin/src/routes/admin-web-identity.ts (POST /api/v2/admin/users/~:name/status and ~:name/password)",
+      "packages/admin/src/api-v2/identity/usernames.ts (usernameFromRouteParam wire-shape decode)",
+      "packages/admin/test/admin-web-identity.test.ts (canonical '..' reaches the :name handler through the real browser URL path, incl. %2E%2E hazard anchor and unknown-name 404 with zero side effects)",
+      "packages/admin-web/test/identity.test.ts (WHATWG URL round-trip for '..', '...', 'a.b' and 48-char names; source assertions on the sentinel helper)",
+      "packages/admin/test/admin-web-route-freeze-delta.test.ts (documented JSON routes updated to ~:name shape)"
+    ]
   }
 ]
