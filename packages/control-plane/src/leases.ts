@@ -15,6 +15,7 @@ import {
   leaseAcquireToken,
   newId,
   releaseSucceeded,
+  isCellNetworkProvider,
 } from "@ecf/contracts";
 import type {
   AcquireResult,
@@ -30,12 +31,15 @@ import type {
   ReleaseResult,
   ResourceClass,
   Timestamp,
+  Provider,
+  WorkerLaunchPlan,
 } from "@ecf/contracts";
 import { addSeconds, defaultClock, secondsBetween } from "./config.ts";
 import type { Clock } from "./config.ts";
 import { committedAcquireResourceId, isDefinitiveAcquireError } from "./acquire-recovery.ts";
 import type { JobService } from "./jobs.ts";
 import type { LeaseFilter, LeaseRecord, Store } from "./store/sqlite.ts";
+import { compileCellProxyLaunchPlanFromWorkerPlan, parseWorkerLaunchPlanSnapshot } from "./cell-network.ts";
 
 export interface CreateLeaseInput {
   provider: string;
@@ -68,6 +72,8 @@ export interface LeaseManagerDeps {
   store: Store;
   engine: LeaseEngine;
   jobs?: JobService;
+  providers?: readonly Provider[];
+  workerLaunchPlanFactory?: (leaseId: string) => WorkerLaunchPlan;
   clock?: Clock;
   config: LeaseManagerConfig;
 }
@@ -90,6 +96,8 @@ export class LeaseManager {
   private readonly store: Store;
   private readonly engine: LeaseEngine;
   private readonly jobs: JobService | undefined;
+  private readonly providers: readonly Provider[];
+  private readonly workerLaunchPlanFactory: ((leaseId: string) => WorkerLaunchPlan) | undefined;
   private readonly clock: Clock;
   private readonly config: LeaseManagerConfig;
 
@@ -97,6 +105,8 @@ export class LeaseManager {
     this.store = deps.store;
     this.engine = deps.engine;
     this.jobs = deps.jobs;
+    this.providers = deps.providers ?? [];
+    this.workerLaunchPlanFactory = deps.workerLaunchPlanFactory;
     this.clock = deps.clock ?? defaultClock;
     this.config = deps.config;
   }
@@ -110,6 +120,21 @@ export class LeaseManager {
     const now = this.clock();
     const ttl = input.ttl_seconds ?? this.config.leaseTtlSeconds ?? 3_600;
     const leaseId = newId("lease");
+    const workerLaunchPlan = this.workerLaunchPlanFactory == null
+      ? null
+      : parseWorkerLaunchPlanSnapshot(this.workerLaunchPlanFactory(leaseId), leaseId);
+    const requestedRegion = input.region ?? input.offer?.region ?? null;
+    const requestedZone = input.zone ?? (input.offer?.zone || null);
+    if (workerLaunchPlan != null &&
+        requestedRegion != null && requestedRegion !== workerLaunchPlan.topology.region) {
+      throw new EcfError("validation", "trusted Cell plan region conflicts with the selected lease offer");
+    }
+    if (workerLaunchPlan != null &&
+        requestedZone != null && requestedZone !== (workerLaunchPlan.topology.zone ?? null)) {
+      throw new EcfError("validation", "trusted Cell plan zone conflicts with the selected lease offer");
+    }
+    const region = requestedRegion ?? workerLaunchPlan?.topology.region ?? null;
+    const zone = requestedZone ?? workerLaunchPlan?.topology.zone ?? null;
     const lease: LeaseRecord = {
       lease_id: leaseId,
       tenant: input.tenant ?? "default",
@@ -118,8 +143,8 @@ export class LeaseManager {
       account: input.account ?? input.offer?.account ?? "",
       resource_class: input.resource_class ?? "elastic",
       resource_id: input.resource_id ?? null,
-      region: input.region ?? input.offer?.region ?? null,
-      zone: input.zone ?? (input.offer?.zone || null),
+      region,
+      zone,
       failure_domain: null,
       isolation: input.isolation ?? "vm",
       enforcement: input.enforcement ?? "both",
@@ -137,6 +162,11 @@ export class LeaseManager {
       ttl_seconds: ttl,
       deployment: this.config.deployment,
       purpose: input.purpose ?? "job",
+      cell_id: workerLaunchPlan?.cellId ?? null,
+      cell_config_revision: workerLaunchPlan?.configRevision ?? null,
+      worker_launch_plan_revision: workerLaunchPlan?.planRevision ?? null,
+      worker_launch_plan_digest: workerLaunchPlan?.planRevision ?? null,
+      worker_launch_plan: workerLaunchPlan,
     };
     this.store.insertLease(lease);
     return lease;
@@ -160,6 +190,46 @@ export class LeaseManager {
 
   list(filter: LeaseFilter = {}): LeaseRecord[] {
     return this.store.listLeases(filter);
+  }
+
+  /**
+   * Reconcile only the immutable Cell-owned proxy ingress intent before the
+   * provider acquire. A proxy-enabled Cell without the optional capability
+   * fails closed; no caller can supply or override this plan.
+   */
+  private async reconcileCellNetworkBeforeAcquire(lease: LeaseRecord): Promise<void> {
+    if (lease.cell_id == null) return;
+    const plan = lease.worker_launch_plan;
+    if (plan == null || plan.cellId !== lease.cell_id || plan.leaseId !== lease.lease_id) {
+      throw new EcfError("validation", "Cell lease has no valid lease-bound WorkerLaunchPlan snapshot");
+    }
+    const proxyPlan = compileCellProxyLaunchPlanFromWorkerPlan(plan, lease.lease_id);
+    if (proxyPlan == null) return;
+    if (plan.backend !== lease.provider) {
+      throw new EcfError("validation", "Cell proxy plan provider does not match the write-ahead lease");
+    }
+    const matches = this.providers.filter((provider) => provider.name === lease.provider);
+    if (matches.length !== 1 || !isCellNetworkProvider(matches[0])) {
+      throw new EcfError("validation", "proxy-enabled Cell requires exactly one provider with CellNetworkProvider capability");
+    }
+    const regionId = plan.topology.region;
+    const vpcId = plan.topology.vpcId;
+    const securityGroupId = proxyPlan.sgPlan.securityGroupId;
+    if (!regionId || !vpcId || !securityGroupId) {
+      throw new EcfError("validation", "proxy-enabled Cell snapshot is missing region/VPC/security-group identity");
+    }
+    const diff = await matches[0].reconcileCellSecurityGroupIngress({
+      regionId,
+      vpcId,
+      deployment: lease.deployment,
+      securityGroupId,
+      cellId: plan.cellId,
+      plan: proxyPlan.sgPlan,
+    });
+    if (diff.marker !== `ecf-cell-proxy:${plan.cellId}` ||
+        !Array.isArray(diff.authorize) || !Array.isArray(diff.revoke)) {
+      throw new EcfError("validation", "CellNetworkProvider returned malformed or wrong-owner reconcile evidence");
+    }
   }
 
   /**
@@ -193,6 +263,23 @@ export class LeaseManager {
 
   private async acquireFromAcquiring(acquiring: LeaseRecord, spec: LaunchSpec): Promise<AcquireResult> {
     const leaseId = acquiring.lease_id;
+    try {
+      await this.reconcileCellNetworkBeforeAcquire(acquiring);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (isDefinitiveAcquireError(err)) {
+        this.patchLeaseIfState(leaseId, ["Acquiring"], {
+          state: "Failed",
+          last_error: `Cell network reconciliation failed before provider acquire: ${message}`,
+        });
+        return { status: "failed", message };
+      }
+      this.patchLeaseIfState(leaseId, ["Acquiring"], {
+        last_error: `Cell network reconciliation outcome unknown: ${message}`,
+      });
+      return { status: "retry_later", message };
+    }
+
     let result: AcquireResult;
     try {
       result = await this.engine.acquire(acquiring, spec);

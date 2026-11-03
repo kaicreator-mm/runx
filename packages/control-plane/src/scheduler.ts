@@ -144,6 +144,7 @@ export class Scheduler {
         tenant: job.spec.job.tenant,
         purpose: "job",
         sshKey: job.spec.job.ssh_key || undefined,
+        workerLaunchPlan: lease.worker_launch_plan ?? undefined,
       },
     );
   }
@@ -430,6 +431,7 @@ export class Scheduler {
         tenant: job.spec.job.tenant,
         purpose: "job",
         sshKey: job.spec.job.ssh_key || undefined,
+        workerLaunchPlan: lease.worker_launch_plan ?? undefined,
       },
     );
 
