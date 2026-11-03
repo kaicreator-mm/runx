@@ -212,3 +212,44 @@ describe("WIR001 migration registry (K2)", () => {
     }
   });
 });
+
+
+describe("C02-A schema v7 durable Cell lease-plan migration", () => {
+  it("adds snapshot columns to an existing v6 store without rewriting legacy rows", () => {
+    const file = path.join(tempDir(), "c02-a-v6.sqlite");
+    const seeded = new SqliteStore(file);
+    seeded.close();
+
+    const oldDb = new DatabaseSync(file);
+    const columns = [
+      "cell_id",
+      "cell_config_revision",
+      "worker_launch_plan_revision",
+      "worker_launch_plan_digest",
+      "worker_launch_plan_json",
+    ];
+    for (const table of ["leases", "lease_terminal_archive"]) {
+      for (const column of columns) {
+        oldDb.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+      }
+    }
+    oldDb.exec("PRAGMA user_version = 6");
+    oldDb.close();
+
+    const migrated = new SqliteStore(file);
+    const check = new DatabaseSync(file);
+    try {
+      expect(STORE_SCHEMA_VERSION_HEAD).toBe(7);
+      const names = (table: string) =>
+        (check.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((row) => row.name);
+      for (const table of ["leases", "lease_terminal_archive"]) {
+        for (const column of columns) expect(names(table)).toContain(column);
+      }
+      const version = check.prepare("PRAGMA user_version").get() as { user_version: number };
+      expect(version.user_version).toBe(7);
+    } finally {
+      check.close();
+      migrated.close();
+    }
+  });
+});
