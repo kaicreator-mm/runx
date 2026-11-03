@@ -143,6 +143,9 @@ export function compileCellProxyLaunchPlanFromWorkerPlan(
   if (plan.backend === "fake") {
     throw new EcfError("validation", "private Cell proxy listeners require a cloud Cell topology");
   }
+  if (plan.proxies.some((p) => p.readiness.path.startsWith("//"))) {
+    throw new EcfError("validation", "Cell proxy readiness path must remain on the configured private endpoint");
+  }
   const listeners = plan.proxies.map((p) => ({
     id: p.id,
     purpose: p.purpose,

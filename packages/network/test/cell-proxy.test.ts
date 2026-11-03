@@ -18,7 +18,7 @@ describe("probeCellProxyEndpoint (external-managed, injectable only)", () => {
       fetcher,
       now: (() => { let value = 100; return () => value += 7; })(),
     });
-    expect(fetcher).toHaveBeenCalledWith("http://10.12.1.7:3128/health", expect.objectContaining({ method: "GET" }));
+    expect(fetcher).toHaveBeenCalledWith("http://10.12.1.7:3128/health", expect.objectContaining({ method: "GET", redirect: "manual" }));
     expect(result).toMatchObject({
       status: "ready", endpointId: "proxy-main", httpStatus: 204, checkedAtMs: 114, durationMs: 7,
     });
@@ -47,6 +47,13 @@ describe("probeCellProxyEndpoint (external-managed, injectable only)", () => {
   it("rejects invalid endpoint identity without performing a fetch", async () => {
     const fetcher = vi.fn(async () => ({ status: 200 }));
     const result = await probeCellProxyEndpoint({ ...endpoint, workerProxyUrl: "http://0.0.0.0:3128/" }, { fetcher });
+    expect(result).toMatchObject({ status: "not_ready", reason: "invalid_endpoint" });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("rejects a scheme-relative readiness path to prevent redirecting the probe to another host", async () => {
+    const fetcher = vi.fn(async () => ({ status: 200 }));
+    const result = await probeCellProxyEndpoint({ ...endpoint, readiness: { ...endpoint.readiness, path: "//169.254.169.254/latest/meta-data" } }, { fetcher });
     expect(result).toMatchObject({ status: "not_ready", reason: "invalid_endpoint" });
     expect(fetcher).not.toHaveBeenCalled();
   });

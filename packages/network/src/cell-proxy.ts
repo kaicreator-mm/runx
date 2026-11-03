@@ -7,7 +7,7 @@ export interface CellProxyProbeResponse {
 
 export type CellProxyProbeFetcher = (
   url: string,
-  init: { method: "GET"; signal: AbortSignal },
+  init: { method: "GET"; redirect: "manual"; signal: AbortSignal },
 ) => Promise<CellProxyProbeResponse>;
 
 export interface CellProxyProbeOptions {
@@ -61,6 +61,13 @@ export async function probeCellProxyEndpoint(
     };
   }
 
+  if (endpoint.readiness.path.startsWith("//")) {
+    return {
+      status: "not_ready", endpointId: endpoint.id, reason: "invalid_endpoint",
+      checkedAtMs: now(), durationMs: Math.max(0, now() - startedAt),
+    };
+  }
+
   const timeoutMs = options.timeoutMs ?? 3_000;
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30_000) {
     throw new EcfError("validation", "Cell proxy probe timeout must be an integer in 1..30000ms");
@@ -76,7 +83,7 @@ export async function probeCellProxyEndpoint(
       }, timeoutMs);
     });
     const response = await Promise.race([
-      (options.fetcher ?? defaultFetcher)(target, { method: "GET", signal: controller.signal }),
+      (options.fetcher ?? defaultFetcher)(target, { method: "GET", redirect: "manual", signal: controller.signal }),
       timeout,
     ]);
     const checkedAtMs = now();
