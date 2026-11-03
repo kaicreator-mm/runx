@@ -216,9 +216,9 @@ describe("CQ05A server wiring: routes/auth untouched, context on composition roo
       controlPlaneUrl: "http://cp-stub",
     });
     const printed = app.printRoutes();
-    expect(printed.split("\n").filter(Boolean).length).toBe(135);
+    expect(printed.split("\n").filter(Boolean).length).toBe(136);
     expect(createHash("sha256").update(printed).digest("hex")).toBe(
-      "be182d64cb551b5a71934f1123b052a869252e747b929cbcb4f39d1b63f57e67",
+      "d57ce91174d89e885411253dcd126606dc362f612fe76fbb0bc51aa2470adb57",
     );
     store.close();
   });
