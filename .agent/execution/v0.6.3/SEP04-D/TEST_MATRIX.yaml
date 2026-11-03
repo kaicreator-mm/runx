@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "task_id": "SEP04-D",
+  "baseline_sha": "a31068044bf46261315314d35e54a6000a9fb964",
+  "pre_ci": [
+    {
+      "id": "syntax",
+      "command": "pnpm preflight:admin-web",
+      "required": "Node>=24; AST/syntax + backend/frontend typecheck; EXIT=0",
+      "before": "any CI"
+    }
+  ],
+  "focused": [
+    "Focused Woodpecker settings/scaler authorization, confirmation, audit and write-only-secret tests; no live scaler/provider call.",
+    "MCP capability/status projection tests from authoritative registered sources; unknown/unavailable remains unknown.",
+    "Audit/report/verification read-only tests, path traversal/XSS and provenance/freshness tests; diagnostic actions require explicit authority.",
+    "Security negatives for malformed, foreign tenant, CSRF, wrong role and secret leakage; assert zero unauthorized side effect.",
+    "Full @ecf/admin and @ecf/admin-web suites plus Admin-Web build."
+  ],
+  "full": [
+    {
+      "command": "pnpm --filter @ecf/admin test",
+      "required": "PASS"
+    },
+    {
+      "command": "pnpm --filter @ecf/admin-web test",
+      "required": "PASS"
+    },
+    {
+      "command": "pnpm --filter @ecf/admin-web build",
+      "required": "PASS"
+    }
+  ],
+  "review": {
+    "required": true,
+    "independent": true,
+    "exact_sha": true
+  },
+  "ci": {
+    "system": "self-hosted Woodpecker",
+    "pipeline": "v063-admin-parity-verify",
+    "required": "SUCCESS on exact candidate SHA",
+    "only_after": "independent Review PASS"
+  },
+  "prohibited": [
+    "GitHub Actions",
+    "live cloud/provider/SSH/scaler/Host effects",
+    "paid model/API calls"
+  ]
+}
