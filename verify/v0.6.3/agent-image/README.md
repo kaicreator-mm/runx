@@ -6,7 +6,7 @@
 | Execution authorization | Owner directive in #650 comment `6572589904` authorizes Web to repair within the unchanged frozen four-file write set despite the v4.18 profile gap; this is not a fabricated or retroactively accepted WEB Dispatch |
 | Baseline | `version/v0.6.3` @ `5b451d0b162b58548b37f034f6fcede7a7a5e20a`; Web repair branch `web/v0.6.3-a01-provenance-hardening-r2` |
 | Frozen refs | TASK-PACKS blob `add2117e1b5279bac9449b4e472bdf292a9ee120`, TASK-DAG blob `fa82c06c1617b6ab79c567d347732597aec8eaca`, pack `runx-v063-A01-local-builder-r1` (`claim_status=NOT_CLAIMED` at admission, native `blocked_by=[]` re-read empty) |
-| Role | WEB_BUILDER owns source and deterministic fixtures; LOCAL_VALIDATION only for genuine environment-specific validation after stable Exact SHA; independent Review remains required |
+| Role | Web Builder is primary; per Owner instruction #725 comment `6587095478`, Local Agent may act as Builder/Repairer/Verifier/Reviewer after a task-specific GitHub ADS claim/handoff and within the frozen write set; independent Review must use a distinct operator/session |
 | Write set | `scripts/image/agent-zcode-build.mjs`, `scripts/image/agent-zcode-provenance.mjs`, `packages/cli/src/agent-image-recipe.ts`, `verify/v0.6.3/agent-image/README.md` (exactly the four frozen paths; no other path touched) |
 
 ## What was built
@@ -46,53 +46,54 @@ evidence:
 
 The generated `secret-hygiene` step must never run guest absolute paths against the Linux builder host. It verifies that `root.qcow2` is a regular non-symlink qcow2 file, pins the guest format as `qcow2`, requires `virt-customize`, and applies every scrub command only through repeated `virt-customize --run-command` arguments against that guest image. All guestfish/loop/NBD mounts must be closed and the guest must be shut down; no other process may edit or hold the image concurrently. If the target image, exclusive access or tool is not available, stop before mutation. The builder host's machine ID, SSH host keys, user keys, logs and temporary files are outside the write target and must remain untouched. This is a source-level command-plan correction only; no E3 command has been executed.
 
-## A01 source hardening — Web implementation in progress
+## A01 source hardening — implementation complete; environment E3 pending
 
-R4 staging candidate branch: `web/v0.6.3-a01-host-safe-secret-scrub-r4`.
-Implementation source HEAD before this README synchronization: `77f13bb715268659590e48c693e74b639b16c52a` (tree `0ea16035450fc3437164fbaff1eba711f5f5ea77`), based on
-`version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a`.
+Current source candidate:
 
-- **P1 snapshot attribution:** image metadata alone can no longer produce
-  `consistent_small`. The full `DiskDeviceMappings` set must match the
-  complete snapshot evidence one-to-one. The system mapping's `Size` and
-  snapshot `SourceDiskSize` are logical capacities in GiB; the snapshot's
-  `FullSnapshotSizeInBytes` is the data-size/cost evidence in bytes.
-- **P1 command injection and build provenance:** Node must be an exact stable 24.x.y pin; ZCode
-  version, official publisher host and exact version/architecture path are
-  validated; Alpine must use the official host/path. All recipe-controlled
-  command arguments are shell-quoted before a plan is emitted. A01 currently
-  pins **x86_64 only**: the [official Node v24.21.0 archive](https://nodejs.org/en/download/archive/v24.21.0)
-  publishes a Linux x64 musl binary but lists only the glibc Linux ARM64 binary;
-  arm64 therefore fails closed until a separately verified musl build path exists.
-- **P2 source disk:** CreateImage collection requires `--instance-id` and
-  attribution requires the actual `DescribeDisks` system-disk record.
-- **P2 all snapshots:** collector uses bounded ID batches plus `NextToken`,
-  verifies every requested ID is returned exactly once, and writes the complete
-  set to `snapshots.json`. The A01 recipe fails closed on extra data-disk
-  mappings instead of silently ignoring them.
-- **Evidence integrity:** collector refuses to reuse a non-empty evidence directory;
-  `meta.json` binds provider, region, requested image ID, build path, snapshot ID order and
-  optional source instance ID. The image projection includes the required region and
-  creation time; DescribeImages must return the exact requested image ID and an Available
-  image. DescribeDisks must return the exact source instance, region and system-disk type.
-  `attribute` rejects mixed/stale files before classification. The offline JS validator
-  checks the required TypeScript Zod evidence shape, including guest provenance, image
-  identity, exact `accomplished` status and source-disk identity.
+- PR: [#763](https://github.com/kaicreator-mm/runx/pull/763) (Draft; base `version/v0.6.3`)
+- Branch: `web/v0.6.3-a01-provenance-hardening-r2`
+- Exact HEAD: `9eada46bf7d3d9718383bdfeab7af95a82214765`
+- Tree: `46b34ac2c14b8269c44b398fad988aacc3a8ed0d`
+- Base: `version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a`
+- Diff: exactly the four frozen #650 paths; no deletions or out-of-scope paths.
 
-Regression fixtures now include image=5 GiB / requested=5 GiB /
-full-snapshot-data=40 GiB, missing CreateImage source-disk evidence, wrong source
-instance/region identity, wrong requested image ID, non-Available image metadata,
-invalid TypeScript-contract metadata, mixed evidence collections, non-empty
-output-directory refusal, incomplete snapshot mapping, extra data-disk mapping,
-unsupported arm64 musl plans, mismatched Alpine/Node provenance pins, non-publisher
-URLs and shell-shaped recipe values.
+### Implemented source safeguards
 
-**Current-candidate gates:** the earlier Local Validation PASS at #650 comment
-`6573421636` applies only to superseded HEAD `6956dafc8706336c5a6db43ef3256ec1017f9b57`.
-R3 Local Validation at HEAD `556daabc81fdd78d0a9af11c4ebf633463fd0e51` passed syntax, build selftest, CLI typecheck and all 242 CLI tests, but failed the provenance selftest because one negative assertion expected `meta.image_id` while the validator correctly emitted `meta.image_id/image.image_id`. R4 corrects that assertion and scopes secret scrubbing to the qcow2 guest only. R4 has not yet been locally validated; Node 24 AST/syntax,
-typecheck, deterministic selftests, full tests/build and Woodpecker are **NOT_RUN**
-for this exact SHA. Required order: Local Validation syntax/preflight → focused/full
-tests/build → exact-SHA Woodpecker. No prior SHA result is inherited.
+- **P1 snapshot attribution:** image metadata cannot produce `consistent_small` alone. The complete `DiskDeviceMappings` set must match the complete snapshot evidence one-to-one. System mapping capacity and snapshot `SourceDiskSize` are GiB; `FullSnapshotSizeInBytes` is the separate data-size/cost evidence.
+- **P1 command provenance/injection:** Node is an exact stable 24.x.y pin; Alpine and ZCode publisher hosts and exact version/architecture paths are validated; recipe-controlled shell arguments are quoted; the recipe rejects embedded key/password/secret material.
+- **P1 guest-only secret hygiene:** the scrub is executed through `virt-customize --format qcow2 -a root.qcow2 --run-command ...` against the guest image only. The target must be a regular non-symlink qcow2 file, the guest must be shut down, and guestfish/loop/NBD mounts and competing writers must be absent. Builder-host machine identity, keys, logs and temporary files are outside the mutation target.
+- **P2 source disk:** CreateImage collection requires the exact source instance and its actual DescribeDisks system-disk record; guest filesystem size is not a substitute.
+- **P2 complete snapshots/evidence integrity:** collection uses bounded ID batches and pagination, verifies every requested snapshot exactly once, binds evidence files to provider/region/image/build path/snapshot IDs/source instance, rejects stale or mixed evidence and refuses a non-empty output directory.
+- A01 currently supports **x86_64 only** because the pinned official Node 24 musl distribution does not provide the required Linux arm64 musl artifact; arm64 fails closed.
+
+### Exact-SHA local validation — PASS
+
+Local Validation result is recorded at [#650 comment 6583803034](https://github.com/kaicreator-mm/runx/issues/650#issuecomment-6583803034):
+
+- Exact HEAD `9eada46bf7d3d9718383bdfeab7af95a82214765`, Tree `46b34ac2c14b8269c44b398fad988aacc3a8ed0d`, base and four-path diff all matched.
+- Windows x64, Node `v24.21.0`, pnpm `10.15.1`; clean worktree and unchanged lockfile.
+- Both Node syntax checks PASS; build selftest PASS; provenance selftest PASS; CLI typecheck PASS; complete CLI suite PASS.
+- **6/6 commands PASS**; 35 test files passed / 2 skipped; 242 tests passed / 21 skipped.
+- Exact-SHA Woodpecker was not run: the installed release workflow has a manual event but its in-job branch guard only permits `main`, `version/v0.6.2` and `version/v0.6.3`. The A01 feature branch cannot pass that guard without changing workflow policy, which is outside this Task's write set.
+
+### Official Linux AppImage provenance — PASS, transport pin only
+
+Read-only provenance receipt: [#650 comment 6585623778](https://github.com/kaicreator-mm/runx/issues/650#issuecomment-6585623778).
+
+- Official Install page href: `https://cdn-zcode.z.ai/zcode/electron/releases/3.16.3/linux-x64/ZCode-3.16.3-linux-x64.AppImage` (ZCode 3.16.3, x86_64).
+- HTTPS 200, zero redirects, TLS verification passed; size `219401023` bytes.
+- Measured SHA256: `49d007647b831ee5220ee34d097e038fb89a2df2c686b97aa3b6b02e7d0a0ba2`.
+- ELF64 little-endian, AppImage type 2, x86-64 identity verified by byte inspection only.
+- The publisher's v3.17.1 `SHA256SUMS` covers macOS/Windows assets only and contains no Linux filename. The measured digest is a **transport/build pin, not a publisher signature**. It has not been represented as publisher-authenticated.
+- The measured digest is evidence available for a separately authorized E3 recipe input; it is not silently written into a committed recipe or treated as a signed release checksum.
+
+### Current review and remaining E3 gates
+
+- Independent exact-SHA R2 review is requested at [#650 comment 6596333522](https://github.com/kaicreator-mm/runx/issues/650#issuecomment-6596333522); it must use a reviewer distinct from Builder and Validator.
+- Linux qcow2 build, real ImportImage, fresh boot, guest secret scan, live provider `collect` + `attribute`, and real cloud E3 remain **NOT_RUN**.
+- No NodeImageRevision registration is permitted until live provider evidence returns `consistent_small`.
+- Existing image `runx-agent-zcode-min-3.14.3-r1` must be preserved until replacement acceptance and separate cleanup authorization.
+- No cloud/provider/production/Host effect, AppImage execution, CI trigger, merge or release has been performed or authorized by this source work.
 
 ## Aliyun evidence field units
 
