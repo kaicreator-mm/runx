@@ -25,11 +25,13 @@ const SHA512_RE = /^[a-f0-9]{128}$/;
 const GPG_FPR_RE = /^[0-9A-F]{40}$/;
 /** DescribeImages Size vs expected disk tolerance (GiB) — provider rounding. */
 export const SIZE_TOLERANCE_GIB = 1;
+/** FullSnapshotSizeInBytes is exact byte evidence; do not reuse the 1 GiB capacity tolerance. */
+export const SNAPSHOT_DATA_TOLERANCE_GIB = 0.01;
 
 /** Official ZCode artifact pin (https://zcode.z.ai/en#all-downloads). */
 export const AgentImageArtifactSchema = z.object({
-  kind: z.enum(["appimage", "deb", "rpm"]),
-  arch: z.enum(["x86_64", "arm64"]),
+  kind: z.literal("appimage"),
+  arch: z.literal("x86_64"),
   version: z.string().min(1),
   url: z.string().url().refine((u) => u.startsWith("https://"), "artifact URL must be https"),
   /**
@@ -88,6 +90,14 @@ export const GuestRootDiskSchema = z
   });
 export type GuestRootDisk = z.infer<typeof GuestRootDiskSchema>;
 
+export const ImageDiskMappingSchema = z.object({
+  type: z.enum(["system", "data"]),
+  device: z.string().min(1),
+  size_gib: z.number().positive(),
+  snapshot_id: z.string().min(1),
+});
+export type ImageDiskMapping = z.infer<typeof ImageDiskMappingSchema>;
+
 /** Layer 2 — provider image metadata (DescribeImages). */
 export const ImageMetadataLayerSchema = z.object({
   provider: z.string().min(1),
@@ -99,13 +109,21 @@ export const ImageMetadataLayerSchema = z.object({
   build_path: z.enum(IMAGE_BUILD_PATHS),
   /** ImportImage DiskImageSize actually requested (import path only). */
   requested_disk_gib: z.number().positive().nullish(),
+  /** Complete DiskDeviceMappings read from DescribeImages; every snapshot is required. */
+  disk_mappings: z.array(ImageDiskMappingSchema).min(1),
 });
 export type ImageMetadataLayer = z.infer<typeof ImageMetadataLayerSchema>;
 
 /** Layer 3 — provider snapshot behind the image (DescribeSnapshots). */
 export const SnapshotLayerSchema = z.object({
   snapshot_id: z.string().min(1),
-  size_gib: z.number().positive(),
+  disk_type: z.enum(["system", "data"]),
+  device: z.string().min(1),
+  /** Logical source disk capacity returned by DescribeSnapshots, in GiB. */
+  source_disk_gib: z.number().positive(),
+  /** Full snapshot data size returned by DescribeSnapshots, in bytes. */
+  full_snapshot_size_bytes: z.number().int().positive().refine(Number.isSafeInteger),
+  status: z.literal("accomplished"),
   creation_time: z.string().min(1),
 });
 export type SnapshotLayer = z.infer<typeof SnapshotLayerSchema>;
@@ -121,7 +139,8 @@ export type SourceDiskLayer = z.infer<typeof SourceDiskLayerSchema>;
 export const ImageSizeEvidenceSchema = z.object({
   guest_root_disk: GuestRootDiskSchema,
   image_metadata: ImageMetadataLayerSchema,
-  snapshot: SnapshotLayerSchema.nullish(),
+  /** Complete snapshot set corresponding one-to-one with image_metadata.disk_mappings. */
+  snapshots: z.array(SnapshotLayerSchema).min(1),
   source_disk: SourceDiskLayerSchema.nullish(),
   /** System disk size requested by the build recipe, when known. */
   requested_system_disk_gib: z.number().positive().nullish(),
@@ -158,73 +177,187 @@ function approxEqual(a: number, b: number): boolean {
  * metadata AND the snapshot record the verdict is `insufficient_evidence` and
  * callers must NOT claim any size attribution or register the image.
  */
-export function classifyImageSizeDiscrepancy(evidence: ImageSizeEvidence): SizeAttribution {
-  const missing: string[] = [];
-  if (!evidence.guest_root_disk) missing.push("guest_root_disk");
-  if (!evidence.image_metadata) missing.push("image_metadata");
-  if (!evidence.snapshot) missing.push("snapshot");
+export function classifyImageSizeDiscrepancy(input: ImageSizeEvidence): SizeAttribution {
+  const parsed = ImageSizeEvidenceSchema.safeParse(input);
+  if (!parsed.success) {
+    const invalid = [...new Set(parsed.error.issues.map((issue) => issue.path.join(".") || "evidence"))];
+    return {
+      verdict: "insufficient_evidence",
+      observed_gib: input.image_metadata?.size_gib ?? null,
+      expected_gib: null,
+      snapshot_monthly_cost: null,
+      missing_layers: invalid,
+      disk_floor_override:
+        input.requested_system_disk_gib != null &&
+        typeof input.image_metadata?.size_gib === "number" &&
+        Number.isFinite(input.image_metadata.size_gib) &&
+        input.image_metadata.size_gib > input.requested_system_disk_gib + SIZE_TOLERANCE_GIB,
+      explanation: "invalid or incomplete provider evidence: " + invalid.join(", ") + " — no size attribution may be claimed",
+    };
+  }
+
+  const evidence = parsed.data;
+  const { image_metadata, guest_root_disk, snapshots } = evidence;
+  const mappings = image_metadata.disk_mappings;
+  const approxEqual = (a: number, b: number): boolean => Math.abs(a - b) <= SIZE_TOLERANCE_GIB;
+  const snapshotBytes = snapshots.reduce((total, snapshot) => total + snapshot.full_snapshot_size_bytes, 0);
+  const snapshotFullSizeGib = snapshotBytes / 2 ** 30;
   const attribution: SizeAttribution = {
-    verdict: missing.length > 0 ? "insufficient_evidence" : "unexpected_expansion",
-    observed_gib: evidence.image_metadata?.size_gib ?? null,
+    verdict: "unexpected_expansion",
+    observed_gib: image_metadata.size_gib,
     expected_gib: null,
     snapshot_monthly_cost:
-      evidence.snapshot && evidence.snapshot_unit_price_per_gib_month != null
-        ? Math.round(evidence.snapshot.size_gib * evidence.snapshot_unit_price_per_gib_month * 1e4) / 1e4
+      evidence.snapshot_unit_price_per_gib_month != null
+        ? Math.round(snapshotFullSizeGib * evidence.snapshot_unit_price_per_gib_month * 1e4) / 1e4
         : null,
-    missing_layers: missing,
+    missing_layers: [],
     disk_floor_override:
       evidence.requested_system_disk_gib != null &&
-      evidence.image_metadata != null &&
-      evidence.image_metadata.size_gib > evidence.requested_system_disk_gib + SIZE_TOLERANCE_GIB,
+      image_metadata.size_gib > evidence.requested_system_disk_gib + SIZE_TOLERANCE_GIB,
     explanation: "",
   };
-  if (attribution.verdict === "insufficient_evidence") {
-    attribution.explanation = `missing provider-level layers: ${missing.join(", ")} — no size attribution may be claimed`;
+  if (!Number.isSafeInteger(snapshotBytes) || snapshotBytes <= 0) {
+    attribution.verdict = "insufficient_evidence";
+    attribution.missing_layers.push("snapshot_full_size_bytes_total");
+    attribution.snapshot_monthly_cost = null;
+    attribution.explanation = "aggregate FullSnapshotSizeInBytes is outside the safe integer range — no size attribution may be claimed";
     return attribution;
   }
-  const { image_metadata, guest_root_disk, snapshot, source_disk } = {
-    image_metadata: evidence.image_metadata as ImageMetadataLayer,
-    guest_root_disk: evidence.guest_root_disk,
-    snapshot: evidence.snapshot as SnapshotLayer,
-    source_disk: evidence.source_disk ?? null,
-  };
-  const parts: string[] = [
-    `rootfs fs=${guest_root_disk.fs_size_gib}GiB used=${guest_root_disk.fs_used_gib}GiB`,
-    `image=${image_metadata.size_gib}GiB (${image_metadata.build_path})`,
-    `snapshot=${snapshot.size_gib}GiB`,
+
+  const mappingIds = mappings.map((mapping) => mapping.snapshot_id);
+  const snapshotIds = snapshots.map((snapshot) => snapshot.snapshot_id);
+  const uniqueMappingIds = new Set(mappingIds);
+  const uniqueSnapshotIds = new Set(snapshotIds);
+  const snapshotsById = new Map(snapshots.map((snapshot) => [snapshot.snapshot_id, snapshot]));
+  const completeMapping =
+    uniqueMappingIds.size === mappingIds.length &&
+    uniqueSnapshotIds.size === snapshotIds.length &&
+    mappingIds.length === snapshotIds.length &&
+    mappingIds.every((id) => uniqueSnapshotIds.has(id)) &&
+    mappings.every((mapping) => {
+      const snapshot = snapshotsById.get(mapping.snapshot_id);
+      return (
+        snapshot != null &&
+        snapshot.disk_type === mapping.type &&
+        snapshot.device === mapping.device &&
+        approxEqual(snapshot.source_disk_gib, mapping.size_gib)
+      );
+    });
+
+  if (!completeMapping) {
+    attribution.verdict = "insufficient_evidence";
+    attribution.missing_layers.push("complete_snapshot_mapping");
+    attribution.explanation =
+      "DescribeImages disk mappings and DescribeSnapshots evidence are not a complete one-to-one match — no size attribution may be claimed";
+    return attribution;
+  }
+
+  const systemMappings = mappings.filter((mapping) => mapping.type === "system");
+  const dataMappings = mappings.filter((mapping) => mapping.type === "data");
+  if (systemMappings.length !== 1 || dataMappings.length !== 0 || mappings.length !== 1) {
+    attribution.explanation =
+      "A01 accepts exactly one system-disk mapping and no data-disk mappings; observed " +
+      mappings.length + " mapping(s), system=" + systemMappings.length + ", data=" + dataMappings.length;
+    return attribution;
+  }
+
+  const systemMapping = systemMappings[0];
+  if (!systemMapping) {
+    attribution.verdict = "insufficient_evidence";
+    attribution.missing_layers.push("system_mapping");
+    attribution.explanation = "system disk mapping is missing";
+    return attribution;
+  }
+  const systemSnapshot = snapshotsById.get(systemMapping.snapshot_id);
+  if (!systemSnapshot) {
+    attribution.verdict = "insufficient_evidence";
+    attribution.missing_layers.push("system_snapshot");
+    attribution.explanation = "system snapshot evidence is missing";
+    return attribution;
+  }
+
+  const parts = [
+    "rootfs fs=" + guest_root_disk.fs_size_gib + "GiB used=" + guest_root_disk.fs_used_gib + "GiB",
+    "image=" + image_metadata.size_gib + "GiB (" + image_metadata.build_path + ")",
+    "system-disk=" + systemSnapshot.source_disk_gib + "GiB",
+    "full-snapshot-data=" + snapshotFullSizeGib.toFixed(4) + "GiB",
   ];
   if (attribution.disk_floor_override) {
-    parts.push(`requested=${evidence.requested_system_disk_gib}GiB but provider returned ${image_metadata.size_gib}GiB`);
+    parts.push(
+      "requested=" + evidence.requested_system_disk_gib + "GiB but provider returned " + image_metadata.size_gib + "GiB",
+    );
   }
+
   if (image_metadata.build_path === "importimage_qcow2") {
     attribution.expected_gib = image_metadata.requested_disk_gib ?? null;
-    if (attribution.expected_gib != null && approxEqual(image_metadata.size_gib, attribution.expected_gib)) {
-      attribution.verdict = "consistent_small";
-      attribution.explanation =
-        `import path bound at ${attribution.expected_gib}GiB disk; used bytes (${guest_root_disk.fs_used_gib}GiB) do not expand the image — ${parts.join("; ")}`;
+    if (attribution.expected_gib == null) {
+      attribution.explanation = "import path is missing requested_disk_gib — " + parts.join("; ");
       return attribution;
     }
+    const requested = attribution.expected_gib;
+    if (
+      !approxEqual(image_metadata.size_gib, requested) ||
+      !approxEqual(systemMapping.size_gib, requested) ||
+      !approxEqual(systemSnapshot.source_disk_gib, requested)
+    ) {
+      attribution.explanation =
+        "import path image, mapping and source-disk sizes must all match the requested " +
+        requested + "GiB floor — " + parts.join("; ");
+      return attribution;
+    }
+    if (snapshotFullSizeGib > requested + SNAPSHOT_DATA_TOLERANCE_GIB) {
+      attribution.explanation =
+        "full snapshot data size exceeds the requested import disk bound — " + parts.join("; ");
+      return attribution;
+    }
+    attribution.verdict = "consistent_small";
     attribution.explanation =
-      `import path expected ~${attribution.expected_gib ?? "?"}GiB but provider reports ${image_metadata.size_gib}GiB — ${parts.join("; ")}`;
+      "import path is bounded at " + requested + "GiB; image metadata and the complete system snapshot mapping agree, and full snapshot data remains within the bound — " +
+      parts.join("; ");
     return attribution;
   }
-  // createimage_from_instance: the snapshot covers the whole SOURCE system
-  // disk, so expected == source disk size, never used bytes.
-  attribution.expected_gib = source_disk?.disk_gib ?? guest_root_disk.fs_size_gib;
-  if (approxEqual(image_metadata.size_gib, attribution.expected_gib)) {
+
+  // CreateImage attribution requires the actual provider system-disk record;
+  // guest filesystem size is not a substitute for source virtual-disk size.
+  if (!evidence.source_disk) {
+    attribution.verdict = "insufficient_evidence";
+    attribution.missing_layers.push("source_disk");
+    attribution.explanation =
+      "createimage_from_instance requires DescribeDisks source system-disk evidence; guest filesystem size is not a substitute";
+    return attribution;
+  }
+
+  attribution.expected_gib = evidence.source_disk.disk_gib;
+  if (
+    approxEqual(image_metadata.size_gib, attribution.expected_gib) &&
+    approxEqual(systemSnapshot.source_disk_gib, attribution.expected_gib)
+  ) {
+    if (snapshotFullSizeGib > attribution.expected_gib + SNAPSHOT_DATA_TOLERANCE_GIB) {
+      attribution.verdict = "snapshot_full_disk";
+      attribution.explanation =
+        "full snapshot data exceeds the observed source system-disk capacity — " + parts.join("; ");
+      return attribution;
+    }
     attribution.verdict = "disk_size_bound";
     attribution.explanation =
-      `snapshot equals the full source system disk (${attribution.expected_gib}GiB), not the ${guest_root_disk.fs_used_gib}GiB actually used — shrink the SOURCE disk or switch to the import path — ${parts.join("; ")}`;
+      "snapshot/image size is bound to the full source system disk (" + attribution.expected_gib +
+      "GiB), not the " + guest_root_disk.fs_used_gib + "GiB actually used — switch to the import path or shrink the source disk — " +
+      parts.join("; ");
     return attribution;
   }
-  if (image_metadata.size_gib > attribution.expected_gib + SIZE_TOLERANCE_GIB) {
+  if (
+    image_metadata.size_gib > attribution.expected_gib + SIZE_TOLERANCE_GIB ||
+    systemSnapshot.source_disk_gib > attribution.expected_gib + SIZE_TOLERANCE_GIB ||
+    snapshotFullSizeGib > attribution.expected_gib + SIZE_TOLERANCE_GIB
+  ) {
     attribution.verdict = "snapshot_full_disk";
     attribution.explanation =
-      `image (${image_metadata.size_gib}GiB) exceeds even the observed source disk layer (${attribution.expected_gib}GiB) — provider expanded beyond every observed layer; rootfs content (${guest_root_disk.fs_used_gib}GiB used) is not the cause — ${parts.join("; ")}`;
+      "image or snapshot exceeds the observed source system-disk capacity — rootfs used bytes are not a sufficient attribution — " +
+      parts.join("; ");
     return attribution;
   }
   attribution.explanation =
-    `image ${image_metadata.size_gib}GiB is below the expected ${attribution.expected_gib}GiB source disk — re-collect evidence — ${parts.join("; ")}`;
+    "image and source-disk evidence disagree; re-collect provider evidence — " + parts.join("; ");
   return attribution;
 }
 

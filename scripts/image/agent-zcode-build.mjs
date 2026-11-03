@@ -38,6 +38,32 @@ const GPG_FPR_RE = /^[0-9A-F]{40}$/;
 const QCOW2_VIRTUAL_MAX_GIB_DEFAULT = 3;
 const IMPORT_DISK_GIB = 5;
 
+function parseOfficialHttpsUrl(value, label) {
+  let parsed;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(label + " must be a valid HTTPS URL");
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    parsed.port ||
+    parsed.search ||
+    parsed.hash
+  ) {
+    throw new Error(label + " must be HTTPS without credentials, port, query or fragment");
+  }
+  return parsed;
+}
+
+function shellQuote(value) {
+  const text = String(value);
+  if (/[\0\r\n]/.test(text)) throw new Error("shell argument contains a forbidden control character");
+  return "'" + text.replace(/'/g, "'\\''") + "'";
+}
+
 function die(msg) {
   console.error(`agent-zcode-build: ${msg}`);
   process.exit(1);
@@ -65,29 +91,52 @@ export function validateRecipe(doc) {
   if (typeof doc !== "object" || doc === null) fail("recipe must be a JSON object");
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(String(doc.recipe_id ?? ""))) fail("recipe_id missing or invalid");
   const base = doc.alpine_base ?? {};
-  for (const [k, re, label] of [
-    ["url", /^https:\/\/dl-cdn\.alpinelinux\.org\//, "alpine_base.url must be an official dl-cdn.alpinelinux.org https URL"],
-    ["trusted_sha512", SHA512_RE, "alpine_base.trusted_sha512 must be 128 hex"],
-    ["publisher_key_fingerprint", GPG_FPR_RE, "alpine_base.publisher_key_fingerprint must be a 40-hex uppercase GPG fingerprint"],
-  ]) {
-    if (!re.test(String(base[k] ?? ""))) fail(`${label}`);
+  if (typeof base.version !== "string") fail("alpine_base.version missing");
+  const baseVersion = /^(\d+)\.(\d+)\.(\d+)-(x86_64|aarch64)-uefi-cloudinit-r(\d+)$/.exec(base.version);
+  if (!baseVersion) fail("alpine_base.version must pin a cloud UEFI release and architecture");
+  const baseUrl = parseOfficialHttpsUrl(String(base.url ?? ""), "alpine_base.url");
+  const expectedBasePath = "/alpine/v" + baseVersion[1] + "." + baseVersion[2] +
+    "/releases/cloud/nocloud_alpine-" + base.version + ".qcow2";
+  if (baseUrl.hostname !== "dl-cdn.alpinelinux.org" || baseUrl.pathname !== expectedBasePath) {
+    fail("alpine_base.url must match the pinned official Alpine cloud UEFI release path");
   }
-  if (typeof base.publisher_key_file !== "string" || base.publisher_key_file.length === 0) {
-    fail("alpine_base.publisher_key_file missing");
+  if (!SHA512_RE.test(String(base.trusted_sha512 ?? ""))) fail("alpine_base.trusted_sha512 must be 128 hex");
+  if (!GPG_FPR_RE.test(String(base.publisher_key_fingerprint ?? ""))) {
+    fail("alpine_base.publisher_key_fingerprint must be a 40-hex uppercase GPG fingerprint");
+  }
+  if (typeof base.publisher_key_file !== "string" ||
+      !/^scripts\/image\/trust\/[A-Za-z0-9._/-]+$/.test(base.publisher_key_file) ||
+      base.publisher_key_file.split("/").includes("..")) {
+    fail("alpine_base.publisher_key_file must be a safe path under scripts/image/trust");
   }
   const node = doc.node ?? {};
   if (!SHA256_RE.test(String(node.sha256 ?? ""))) fail("node.sha256 must be a 64-hex digest");
-  if (typeof node.checksum_source !== "string" || node.checksum_source.length === 0) {
-    fail("node.checksum_source missing (digests must cite their source)");
+  if (typeof node.version !== "string" || !/^24\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/.test(node.version)) {
+    fail("node.version must be an exact stable 24.x.y pin — Node>=24 gate");
   }
-  if (typeof node.version !== "string" || !node.version.startsWith("24.")) {
-    fail(`node.version must be a 24.x pin (got ${JSON.stringify(node.version ?? null)}) — Node>=24 gate`);
+  const expectedNodeChecksum = "https://nodejs.org/dist/v" + node.version + "/SHASUMS256.txt";
+  if (node.checksum_source !== expectedNodeChecksum) {
+    fail("node.checksum_source must be the official checksum manifest for the pinned Node version");
   }
   const z = doc.zcode ?? {};
-  if (!["appimage", "deb", "rpm"].includes(z.kind)) fail("zcode.kind must be appimage|deb|rpm");
-  if (!["x86_64", "arm64"].includes(z.arch)) fail("zcode.arch must be x86_64|arm64");
-  if (typeof z.version !== "string" || z.version.length === 0) fail("zcode.version missing");
-  if (typeof z.url !== "string" || !z.url.startsWith("https://")) fail("zcode.url must be https");
+  if (z.kind !== "appimage") fail("A01 requires the official ZCode AppImage artifact");
+  if (z.arch !== "x86_64") {
+    fail("A01 currently pins x86_64: the official Node 24 release publishes a Linux x64 musl binary, but no Linux arm64 musl binary");
+  }
+  if (baseVersion[4] !== "x86_64") {
+    fail("A01 Alpine base architecture must match the pinned x86_64 ZCode/Node musl toolchain");
+  }
+  if (typeof z.version !== "string" || !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.test(z.version)) {
+    fail("zcode.version must be a pinned semantic version");
+  }
+  const zcodeUrl = parseOfficialHttpsUrl(String(z.url ?? ""), "zcode.url");
+  const zcodeArch = z.arch === "arm64" ? "arm64" : "x64";
+  const expectedZcodePath =
+    "/zcode/electron/releases/" + z.version + "/linux-" + zcodeArch +
+    "/ZCode-" + z.version + "-linux-" + zcodeArch + ".AppImage";
+  if (zcodeUrl.hostname !== "cdn-zcode.z.ai" || zcodeUrl.pathname !== expectedZcodePath) {
+    fail("zcode.url must match the official cdn-zcode.z.ai release path for the pinned version and architecture");
+  }
   if (!SHA256_RE.test(String(z.sha256 ?? ""))) {
     fail("zcode.sha256 must be the digest MEASURED at verified download time (publisher publishes no sidecar checksum) — download the artifact in the authorized E3, record sha256, then re-run plan");
   }
@@ -108,21 +157,22 @@ export function validateRecipe(doc) {
 }
 
 /** The exact ordered E3 command list — the pinned repeatable build (#634 fix). */
-export function buildPlan(recipe) {
+export function buildPlan(input) {
+  const recipe = validateRecipe(input);
   const steps = [
     {
       id: "fetch-base",
-      cmd: `curl -fsSLO '${recipe.alpine_base.url}' && curl -fsSLO '${recipe.alpine_base.url}.sha512' && curl -fsSLO '${recipe.alpine_base.url}.asc'`,
-      gate: `sha512sum -c sidecar == ${recipe.alpine_base.trusted_sha512}; gpgv against scripts/image/trust key ${recipe.alpine_base.publisher_key_fingerprint} BEFORE any mutation`,
+      cmd: "curl -fsSLO " + shellQuote(recipe.alpine_base.url) + " && curl -fsSLO " + shellQuote(recipe.alpine_base.url + ".sha512") + " && curl -fsSLO " + shellQuote(recipe.alpine_base.url + ".asc"),
+      gate: `sha512sum -c ${shellQuote(new URL(recipe.alpine_base.url).pathname.split("/").at(-1) + ".sha512")} must equal pinned ${recipe.alpine_base.trusted_sha512}; gpgv --keyring ${shellQuote(recipe.alpine_base.publisher_key_file)} ${shellQuote(new URL(recipe.alpine_base.url).pathname.split("/").at(-1) + ".asc")} ${shellQuote(new URL(recipe.alpine_base.url).pathname.split("/").at(-1))}; confirm publisher fingerprint ${recipe.alpine_base.publisher_key_fingerprint} BEFORE any mutation`,
     },
     {
       id: "fetch-node",
-      cmd: `curl -fsSLO 'https://nodejs.org/dist/v${recipe.node.version}/node-v${recipe.node.version}-linux-${recipe.zcode.arch === "arm64" ? "arm64" : "x64"}-musl.tar.xz'`,
+      cmd: "curl -fsSLO " + shellQuote("https://nodejs.org/dist/v" + recipe.node.version + "/node-v" + recipe.node.version + "-linux-" + (recipe.zcode.arch === "arm64" ? "arm64" : "x64") + "-musl.tar.xz"),
       gate: `sha256 == ${recipe.node.sha256} (cross-check ${recipe.node.checksum_source})`,
     },
     {
       id: "fetch-zcode",
-      cmd: `curl -fsSLo ZCode.AppImage '${recipe.zcode.url}'`,
+      cmd: "curl -fsSLo ZCode.AppImage " + shellQuote(recipe.zcode.url),
       gate: `sha256sum ZCode.AppImage == ${recipe.zcode.sha256} (${recipe.zcode.checksum_source})`,
     },
     {
@@ -132,8 +182,19 @@ export function buildPlan(recipe) {
     },
     {
       id: "secret-hygiene",
-      cmd: `truncate -s 0 /etc/machine-id; rm -f /etc/ssh/ssh_host_*; rm -rf /root/.ssh /home/*/.ssh; find / -xdev -name 'authorized_keys' -delete; rm -rf /var/log/* /tmp/*`,
-      gate: "re-scan proves zero key material, zero host identity, zero logs inside the image (Q04 SECRET_ABSENT shape)",
+      cmd: [
+        "test -f root.qcow2 && test ! -L root.qcow2",
+        "qemu-img info root.qcow2 | grep -F 'file format: qcow2' >/dev/null",
+        "command -v virt-customize >/dev/null 2>&1",
+        "virt-customize --no-network --format qcow2 -a root.qcow2 " + [
+          ": > /etc/machine-id",
+          "rm -f /etc/ssh/ssh_host_*",
+          "rm -rf /root/.ssh /home/*/.ssh",
+          "find / -xdev -name authorized_keys -delete",
+          "rm -rf /var/log/* /tmp/*",
+        ].map((command) => "--run-command " + shellQuote(command)).join(" "),
+      ].join(" && "),
+      gate: "virt-customize must target the verified regular qcow2 guest image only; re-scan proves zero key material, zero host identity and zero logs inside the guest, while builder host machine-id/SSH keys/home/logs/tmp remain untouched (Q04 SECRET_ABSENT shape)",
     },
     {
       id: "compress",
@@ -142,7 +203,7 @@ export function buildPlan(recipe) {
     },
     {
       id: "import",
-      cmd: `node scripts/image/aliyun-nodeimage-smoke.mjs upload out.qcow2 <bucket> <key> && node scripts/image/aliyun-nodeimage-smoke.mjs import <region> <bucket> <key> ${recipe.recipe_id}-r1`,
+      cmd: "node scripts/image/aliyun-nodeimage-smoke.mjs upload out.qcow2 <bucket> <key> && node scripts/image/aliyun-nodeimage-smoke.mjs import <region> <bucket> <key> " + shellQuote(recipe.recipe_id + "-r1"),
       gate: `ImportImage DiskDeviceMapping.1.DiskImageSize=${recipe.import_disk_gib} — the long-term snapshot is bounded by the IMPORT size, never the builder's system disk (#634)`,
     },
     {
@@ -217,13 +278,13 @@ export async function selftest() {
       node: {
         version: "24.21.0",
         sha256: "b".repeat(64),
-        checksum_source: "https://nodejs.org/dist/v24.21.0/SHASUMS256.txt (fixture)",
+        checksum_source: "https://nodejs.org/dist/v24.21.0/SHASUMS256.txt",
       },
       zcode: {
         kind: "appimage",
         arch: "x86_64",
         version: "0.0.0-fixture",
-        url: "https://cdn-zcode.z.ai/zcode/electron/releases/0.0.0/linux-x64/ZCode-0.0.0-fixture.AppImage",
+        url: "https://cdn-zcode.z.ai/zcode/electron/releases/0.0.0-fixture/linux-x64/ZCode-0.0.0-fixture-linux-x64.AppImage",
         sha256: "c".repeat(64),
         checksum_source: "fixture digest (synthetic, not a real artifact pin)",
       },
@@ -241,6 +302,19 @@ export async function selftest() {
       plan.steps.at(-1).cmd.includes("agent-zcode-provenance.mjs attribute"),
       "plan must end with provider size attribution",
     );
+    const scrub = plan.steps.find((step) => step.id === "secret-hygiene");
+    assert(scrub?.cmd.includes("virt-customize --no-network --format qcow2 -a root.qcow2"),
+      "secret hygiene must mutate the qcow2 guest through virt-customize, never the builder root");
+    assert(scrub.cmd.includes("test ! -L root.qcow2") &&
+      scrub.cmd.includes("file format: qcow2") &&
+      scrub.cmd.includes("command -v virt-customize"),
+      "guest scrub must fail closed unless the target is a regular qcow2 and virt-customize is available");
+    assert(scrub.cmd.includes("--run-command ': > /etc/machine-id'") &&
+      scrub.cmd.includes("--run-command 'rm -rf /root/.ssh /home/*/.ssh'"),
+      "all absolute-path secret scrub commands must be scoped inside guest --run-command arguments");
+    assert(!scrub.cmd.startsWith("truncate -s 0 /etc/machine-id") &&
+      !scrub.cmd.startsWith("rm -f /etc/ssh/ssh_host_"),
+      "host-targeted secret scrub command shape must never be emitted");
 
     // negative: missing measured artifact digest fail-closes plan (#634 lesson:
     // no un-pinned artifact may enter a build)
@@ -254,16 +328,118 @@ export async function selftest() {
     }
     assert(threw, "recipe without a measured zcode sha256 must be rejected");
 
-    // negative: unpinned (non-24) node version must be rejected
+    // negative: non-24 and shell-shaped Node versions must be rejected.
     const oldNode = structuredClone(fixtureRecipe);
     oldNode.node.version = "22.11.0";
     threw = false;
     try {
       validateRecipe(oldNode);
     } catch (e) {
-      threw = /24\.x pin/.test(e.message);
+      threw = /stable 24\.x\.y pin/.test(e.message);
     }
     assert(threw, "node version below 24 must be rejected by the recipe gate");
+
+    const injectedNode = structuredClone(fixtureRecipe);
+    injectedNode.node.version = "24.21.0'; touch /tmp/a01-pwn; echo '";
+    threw = false;
+    try {
+      validateRecipe(injectedNode);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "shell-shaped Node version must be rejected before plan generation");
+
+    const mismatchedAlpinePin = structuredClone(fixtureRecipe);
+    mismatchedAlpinePin.alpine_base.version = "3.22.0-x86_64-uefi-cloudinit-r0";
+    threw = false;
+    try {
+      validateRecipe(mismatchedAlpinePin);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "Alpine URL must match the exact pinned cloud UEFI version and architecture");
+
+    const unsupportedArm64 = structuredClone(fixtureRecipe);
+    unsupportedArm64.zcode.arch = "arm64";
+    unsupportedArm64.zcode.url = "https://cdn-zcode.z.ai/zcode/electron/releases/0.0.0-fixture/linux-arm64/ZCode-0.0.0-fixture-linux-arm64.AppImage";
+    threw = false;
+    try {
+      validateRecipe(unsupportedArm64);
+    } catch (e) {
+      threw = /official Node 24 release publishes a Linux x64 musl binary/.test(e.message);
+    }
+    assert(threw, "unsupported arm64 musl recipe must fail closed instead of emitting a nonexistent Node artifact URL");
+
+    const mismatchedBaseArchitecture = structuredClone(fixtureRecipe);
+    mismatchedBaseArchitecture.alpine_base.version = "3.21.0-aarch64-uefi-cloudinit-r0";
+    mismatchedBaseArchitecture.alpine_base.url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/nocloud_alpine-3.21.0-aarch64-uefi-cloudinit-r0.qcow2";
+    threw = false;
+    try {
+      validateRecipe(mismatchedBaseArchitecture);
+    } catch (e) {
+      threw = /Alpine base architecture must match/.test(e.message);
+    }
+    assert(threw, "Alpine base architecture must match the verified x86_64 Node/ZCode toolchain");
+
+    const unsafePublisherKeyPath = structuredClone(fixtureRecipe);
+    unsafePublisherKeyPath.alpine_base.publisher_key_file = "scripts/image/trust/../../etc/passwd";
+    threw = false;
+    try {
+      validateRecipe(unsafePublisherKeyPath);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "publisher key path must remain under the pinned trust directory");
+
+    const wrongNodeChecksumSource = structuredClone(fixtureRecipe);
+    wrongNodeChecksumSource.node.checksum_source = "https://evil.example/SHASUMS256.txt";
+    threw = false;
+    try {
+      validateRecipe(wrongNodeChecksumSource);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "Node checksum provenance must use the official manifest for the pinned version");
+
+    const leadingZeroNode = structuredClone(fixtureRecipe);
+    leadingZeroNode.node.version = "24.021.0";
+    threw = false;
+    try {
+      validateRecipe(leadingZeroNode);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "Node version pin must use canonical stable semver");
+
+    const alternateZcodeHost = structuredClone(fixtureRecipe);
+    alternateZcodeHost.zcode.url = "https://evil.example/zcode/electron/releases/0.0.0-fixture/linux-x64/ZCode-0.0.0-fixture-linux-x64.AppImage";
+    threw = false;
+    try {
+      validateRecipe(alternateZcodeHost);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "non-publisher ZCode host must be rejected");
+
+    const injectedZcodePath = structuredClone(fixtureRecipe);
+    injectedZcodePath.zcode.url = "https://cdn-zcode.z.ai/zcode/electron/releases/0.0.0-fixture/linux-x64/ZCode-0.0.0-fixture.AppImage';touch /tmp/a01-pwn;'x";
+    threw = false;
+    try {
+      validateRecipe(injectedZcodePath);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "shell-shaped ZCode path must be rejected");
+
+    const injectedBasePath = structuredClone(fixtureRecipe);
+    injectedBasePath.alpine_base.url = "https://dl-cdn.alpinelinux.org/alpine/v3.21/releases/cloud/base.qcow2';touch /tmp/a01-pwn;'x";
+    threw = false;
+    try {
+      validateRecipe(injectedBasePath);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "shell-shaped Alpine path must be rejected");
 
     // negative: key material anywhere in the recipe is rejected
     const withSecret = structuredClone(fixtureRecipe);

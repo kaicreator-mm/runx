@@ -3,11 +3,11 @@
 | field | value |
 |---|---|
 | Task | [#650](https://github.com/kaicreator-mm/runx/issues/650) A01 `official-zcode-agent-image` (root; parent #631/#633; resolves #634 mechanism) |
-| Dispatch / Claim | `runx-v063-A01-local-builder-r1`; Inbox pickup `6548375109` → formal `DISPATCH_CLAIMED` `6548383583` (read back unique; attempt `zcode-local-v063a01-20261031T195600Z-k8q2`, notification `6547691667`) |
-| Baseline | `version/v0.6.3` @ `100dcf44a126669f92ba744a8e90a7cec92165cb`; JIT branch `task/v0.6.3-a01-official-agent-image-r1` @ pack pin `c9663d8e716d22b37a294cfd9c6d70581c053caa` (single-file MANIFEST on top of the baseline) |
+| Execution authorization | Owner directive in #650 comment `6572589904` authorizes Web to repair within the unchanged frozen four-file write set despite the v4.18 profile gap; this is not a fabricated or retroactively accepted WEB Dispatch |
+| Baseline | `version/v0.6.3` @ `5b451d0b162b58548b37f034f6fcede7a7a5e20a`; Web repair branch `web/v0.6.3-a01-provenance-hardening-r2` |
 | Frozen refs | TASK-PACKS blob `add2117e1b5279bac9449b4e472bdf292a9ee120`, TASK-DAG blob `fa82c06c1617b6ab79c567d347732597aec8eaca`, pack `runx-v063-A01-local-builder-r1` (`claim_status=NOT_CLAIMED` at admission, native `blocked_by=[]` re-read empty) |
-| Role | builder (LOCAL_BUILDER / LOCAL); review policy `required` — independent Reviewer + exact PR SHA is the next routed step |
-| Write set | `scripts/image/agent-zcode-build.mjs`, `scripts/image/agent-zcode-provenance.mjs`, `packages/cli/src/agent-image-recipe.ts`, `verify/v0.6.3/agent-image/README.md` (all new files; no other path touched) |
+| Role | Web Builder is primary; per Owner instruction #725 comment `6587095478`, Local Agent may act as Builder/Repairer/Verifier/Reviewer after a task-specific GitHub ADS claim/handoff and within the frozen write set; independent Review must use a distinct operator/session |
+| Write set | `scripts/image/agent-zcode-build.mjs`, `scripts/image/agent-zcode-provenance.mjs`, `packages/cli/src/agent-image-recipe.ts`, `verify/v0.6.3/agent-image/README.md` (exactly the four frozen paths; no other path touched) |
 
 ## What was built
 
@@ -18,32 +18,101 @@ A01 chain avoids that layer entirely and proves size attribution with provider-l
 evidence:
 
 1. **Recipe contract** (`packages/cli/src/agent-image-recipe.ts`) — zod schemas for the
-   pinned recipe (publisher-verified Alpine cloud base per the I001 trust model, official
-   Node 24 musl tarball, official ZCode artifact from `https://zcode.z.ai/en#all-downloads`),
-   the three-layer `ImageSizeEvidence` record, the fail-closed
-   `classifyImageSizeDiscrepancy` attribution core (verdicts `consistent_small`,
-   `disk_size_bound`, `snapshot_full_disk`, `unexpected_expansion`,
-   `insufficient_evidence`), the `assertConsistentSmall` registration gate and
-   `buildAgentImageRevision` emitting a `NodeImageRevision` (§12.2,
-   `system_disk_gib` pinned to the §7.5 target of 5).
+   pinned recipe and a complete image/snapshot evidence contract. Every
+   `DiskDeviceMapping` must map one-to-one to a `DescribeSnapshots` record;
+   A01 accepts exactly one system disk and no data disks. Import-path
+   `consistent_small` requires the image, mapping and snapshot source-disk
+   capacity to agree with the requested 5 GiB floor, and the full snapshot data
+   size to remain within that bound. `assertConsistentSmall` remains the
+   fail-closed `NodeImageRevision` registration gate (§12.2 / §7.5).
 2. **Build recipe driver** (`scripts/image/agent-zcode-build.mjs`, dependency-free) —
    `plan` emits the exact 8-step E3 command list with every pin (fetch+gpg-verify base
-   before mutation, sha256-gated Node/AppImage, chroot install, secret-hygiene scrub,
+   before mutation, sha256-gated Node/AppImage, chroot install, guest-image-only secret-hygiene scrub (virt-customize against root.qcow2; builder host is never scrubbed),
    `qemu-img convert -c`, ImportImage at `DiskImageSize=5`, fresh boot + attribution);
    `verify-artifact` is the fail-closed sha256 gate over downloaded bytes; `selftest`
    is the deterministic fixture gate (Node ≥ 24 required).
 3. **Provider provenance driver** (`scripts/image/agent-zcode-provenance.mjs`,
-   dependency-free) — `collect` gathers the three layers from live Aliyun APIs
-   (DescribeImages size GiB, DescribeSnapshots bytes→GiB, DescribeDisks source system
-   disk; credentials never recorded), `parse-df` turns an in-guest `df -BG /` transcript
-   into `guest-report.json`, `attribute` classifies OFFLINE and **exit 2 fails closed**
-   when any layer is missing; `selftest` replays the exact #634 shape (requested 5 /
-   guest fs 3 used 1 / image 40 / snapshot 40 → `snapshot_full_disk` +
-   `disk_floor_override`, snapshot cost 40 GiB × unit price) and the A01 import shape
-   (image 5 == import floor 5 → `consistent_small`, used bytes irrelevant).
+   dependency-free) — `collect` records every image disk mapping and every matching
+   snapshot, verifies the returned ID set is complete, and reads the documented
+   Aliyun fields: `SourceDiskSize` (GiB) and `FullSnapshotSizeInBytes` (bytes).
+   It never reads a nonexistent `Snapshot.Size` field or silently chooses
+   `Snapshot[0]`. CreateImage attribution requires `DescribeDisks` system-disk
+   evidence; guest filesystem size is not a substitute. Credentials are never
+   recorded. `parse-df` records guest filesystem context; `attribute` is offline
+   and fail-closed.
 4. This README binds the evidence and the NOT_RUN disclosures.
 
-## Deterministic gates — executed locally (Windows, Node v24.21.0, 2026-10-31)
+## P1 guest-only secret-hygiene boundary — Web repair
+
+The generated `secret-hygiene` step must never run guest absolute paths against the Linux builder host. It verifies that `root.qcow2` is a regular non-symlink qcow2 file, pins the guest format as `qcow2`, requires `virt-customize`, and applies every scrub command only through repeated `virt-customize --run-command` arguments against that guest image. All guestfish/loop/NBD mounts must be closed and the guest must be shut down; no other process may edit or hold the image concurrently. If the target image, exclusive access or tool is not available, stop before mutation. The builder host's machine ID, SSH host keys, user keys, logs and temporary files are outside the write target and must remain untouched. This is a source-level command-plan correction only; no E3 command has been executed.
+
+## A01 source hardening — implementation complete; environment E3 pending
+
+Current source candidate:
+
+- PR: [#763](https://github.com/kaicreator-mm/runx/pull/763) (Draft; base `version/v0.6.3`)
+- Branch: `web/v0.6.3-a01-provenance-hardening-r2`
+- Base: `version/v0.6.3@5b451d0b162b58548b37f034f6fcede7a7a5e20a`
+- The code-validation anchor is exact SHA `9eada46bf7d3d9718383bdfeab7af95a82214765` / Tree `46b34ac2c14b8269c44b398fad988aacc3a8ed0d`.
+- A documentation-only follow-up reconciles this README with the completed validation/provenance receipts. That follow-up is not yet locally revalidated; the live PR #763 HEAD/Tree is authoritative and must be read back for the next validation/review handoff.
+- The complete PR diff remains limited to the four frozen #650 paths; no deletions or out-of-scope paths.
+
+### Implemented source safeguards
+
+- **P1 snapshot attribution:** image metadata cannot produce `consistent_small` alone. The complete `DiskDeviceMappings` set must match the complete snapshot evidence one-to-one. System mapping capacity and snapshot `SourceDiskSize` are GiB; `FullSnapshotSizeInBytes` is the separate data-size/cost evidence.
+- **P1 command provenance/injection:** Node is an exact stable 24.x.y pin; Alpine and ZCode publisher hosts and exact version/architecture paths are validated; recipe-controlled shell arguments are quoted; the recipe rejects embedded key/password/secret material.
+- **P1 guest-only secret hygiene:** the scrub is executed through `virt-customize --format qcow2 -a root.qcow2 --run-command ...` against the guest image only. The target must be a regular non-symlink qcow2 file, the guest must be shut down, and guestfish/loop/NBD mounts and competing writers must be absent. Builder-host machine identity, keys, logs and temporary files are outside the mutation target.
+- **P2 source disk:** CreateImage collection requires the exact source instance and its actual DescribeDisks system-disk record; guest filesystem size is not a substitute.
+- **P2 complete snapshots/evidence integrity:** collection uses bounded ID batches and pagination, verifies every requested snapshot exactly once, binds evidence files to provider/region/image/build path/snapshot IDs/source instance, rejects stale or mixed evidence and refuses a non-empty output directory.
+- A01 currently supports **x86_64 only** because the pinned official Node 24 musl distribution does not provide the required Linux arm64 musl artifact; arm64 fails closed.
+
+### Exact-SHA local validation — PASS
+
+Local Validation result is recorded at [#650 comment 6583803034](https://github.com/kaicreator-mm/runx/issues/650#issuecomment-6583803034):
+
+- Exact HEAD `9eada46bf7d3d9718383bdfeab7af95a82214765`, Tree `46b34ac2c14b8269c44b398fad988aacc3a8ed0d`, base and four-path diff all matched.
+- Windows x64, Node `v24.21.0`, pnpm `10.15.1`; clean worktree and unchanged lockfile.
+- Both Node syntax checks PASS; build selftest PASS; provenance selftest PASS; CLI typecheck PASS; complete CLI suite PASS.
+- **6/6 commands PASS**; 35 test files passed / 2 skipped; 242 tests passed / 21 skipped.
+- Exact-SHA Woodpecker was not run: the installed release workflow has a manual event but its in-job branch guard only permits `main`, `version/v0.6.2` and `version/v0.6.3`. The A01 feature branch cannot pass that guard without changing workflow policy, which is outside this Task's write set.
+
+### Official Linux AppImage provenance — PASS, transport pin only
+
+Read-only provenance receipt: [#650 comment 6585623778](https://github.com/kaicreator-mm/runx/issues/650#issuecomment-6585623778).
+
+- Official Install page href: `https://cdn-zcode.z.ai/zcode/electron/releases/3.16.3/linux-x64/ZCode-3.16.3-linux-x64.AppImage` (ZCode 3.16.3, x86_64).
+- HTTPS 200, zero redirects, TLS verification passed; size `219401023` bytes.
+- Measured SHA256: `49d007647b831ee5220ee34d097e038fb89a2df2c686b97aa3b6b02e7d0a0ba2`.
+- ELF64 little-endian, AppImage type 2, x86-64 identity verified by byte inspection only.
+- The publisher's v3.17.1 `SHA256SUMS` covers macOS/Windows assets only and contains no Linux filename. The measured digest is a **transport/build pin, not a publisher signature**. It has not been represented as publisher-authenticated.
+- The measured digest is evidence available for a separately authorized E3 recipe input; it is not silently written into a committed recipe or treated as a signed release checksum.
+
+### Current review and remaining E3 gates
+
+- Independent exact-SHA R2 review remains required for the live PR #763 HEAD after the documentation-only follow-up has passed its exact-SHA preflight/validation. Reviewer must be distinct from Builder and Validator; prior review requests on older SHAs are superseded.
+- Linux qcow2 build, real ImportImage, fresh boot, guest secret scan, live provider `collect` + `attribute`, and real cloud E3 remain **NOT_RUN**.
+- No NodeImageRevision registration is permitted until live provider evidence returns `consistent_small`.
+- Existing image `runx-agent-zcode-min-3.14.3-r1` must be preserved until replacement acceptance and separate cleanup authorization.
+- No cloud/provider/production/Host effect, AppImage execution, CI trigger, merge or release has been performed or authorized by this source work.
+
+## Aliyun evidence field units
+
+- [DescribeImages](https://help.aliyun.com/en/ecs/developer-reference/api-ecs-2014-05-26-describeimages):
+  `Image.Size` and `DiskDeviceMapping.Size` are GiB; when data disks exist,
+  `Image.Size` describes only the system-disk snapshot.
+- [DescribeSnapshots](https://help.aliyun.com/en/ecs/developer-reference/api-ecs-2014-05-26-describesnapshots):
+  `SourceDiskSize` is GiB and `FullSnapshotSizeInBytes` is bytes.
+  `SnapshotIds` accepts up to 100 IDs and the API supports `NextToken`.
+
+The evidence directory must be fresh/empty before `collect`; the collector refuses
+non-empty paths to prevent stale cross-run files. It now contains `image.json`,
+`snapshots.json`, `disk.json` (optional for ImportImage, required for CreateImage),
+`meta.json` (binds provider/region/image/snapshot/source-instance identity),
+`guest-report.json`, and the generated `attribution.json`.
+The old single-object `snapshot.json` format is not accepted because it cannot
+prove that every mapped snapshot was collected.
+
+## Historical deterministic gates — pre-hardening source SHA (Windows, Node v24.21.0, 2026-10-31)
 
 | gate | command | result |
 |---|---|---|
@@ -54,34 +123,37 @@ evidence:
 | CLI regression (touch surface + adjacency) | `pnpm --filter @ecf/cli test` (vitest) | 219 passed / 0 failed / 21 skipped, EXIT=0 |
 | plan command over the real-pins fixture | `node scripts/image/agent-zcode-build.mjs plan --recipe <fixture>` | 8 steps, `import_disk_gib=5`, zcode appimage 3.16.3 |
 
-The fixture recipe used for the `plan` check (real committed pins from the I001 chain:
+The fixture recipe used for the historical `plan` check (real committed pins from the I001 chain:
 Alpine 3.21.0 nocloud UEFI sha512 `260cce52…`, publisher key `F26ADFAD…`, Node 24.21.0
 sha256 `34ab095a…`; ZCode AppImage 3.16.3 URL pinned, sha256 zeroed placeholder) is a
-**local test input, not committed evidence** — the committed recipe state intentionally
-fail-closes `plan` until the real digest is measured (see NOT_RUN).
+**local test input, not committed evidence**. The zeroed fixture digest is deliberately not the
+real artifact pin. The official AppImage has since been downloaded and measured read-only;
+the exact digest and its non-publisher-signature semantics are recorded in the current
+"Official Linux AppImage provenance" section above. A future authorized E3 must re-download
+the artifact and verify it against that measured digest before building.
 
-## NOT_RUN (no unexecuted gate counts as PASS)
+## Historical NOT_RUN disclosures and current E3 requirements (no unexecuted gate counts as PASS)
 
 | item | why | route |
 |---|---|---|
-| official ZCode AppImage download + digest pin | requires network fetch of the real artifact (publisher publishes **no sidecar checksum**; the digest is a measured transport fact recorded into the recipe at download time) | authorized E3 records `zcode.sha256` + byte size into the recipe JSON and re-runs `plan`/`verify-artifact` |
-| qcow2 build (chroot install, compress, size ceiling) | requires a Linux build host with qemu-img/guestfish | same authorized E3; `plan` output is the frozen command list |
-| ImportImage / fresh boot / secret-scan on real cloud | paid cloud effects are outside LOCAL_BUILDER authority | separately authorized E3; boot must be a distinct instance, `SECRET_ABSENT` scan per Q04 shape |
+| official ZCode AppImage re-fetch + digest verification | official URL, size and measured digest are already recorded above; no publisher sidecar checksum covers this Linux artifact | authorized E3 re-downloads the exact official URL, requires SHA256 `49d007647b831ee5220ee34d097e038fb89a2df2c686b97aa3b6b02e7d0a0ba2`, records byte size and supplies the value as `zcode.sha256`; mismatch stops the build. This is a transport pin, not a publisher signature |
+| qcow2 build (chroot install, compress, size ceiling) | requires a Linux build host with qemu-img/guestfish | separately authorized E3; `plan` output is the frozen command list |
+| ImportImage / fresh boot / secret-scan on real cloud | real cloud/provider mutation is not authorized by the source or provenance work | separately authorized E3; boot must be a distinct instance, `SECRET_ABSENT` scan per Q04 shape |
 | live `collect` + `attribute` on the real image | requires the above | evidence dir → `attribute` must return `consistent_small` **before** any `NodeImageRevision` registration (`assertConsistentSmall` gate) |
 | old image cleanup | #634 forbids deleting `runx-agent-zcode-min-3.14.3-r1` until the replacement passes acceptance | separate authorization only |
 
 ## E3 runbook (when authorized)
 
 ```sh
-# 1. pin the artifact digest (replace the zeroed placeholder in the recipe JSON)
+# 1. re-fetch and verify the official artifact against the previously measured transport pin
 curl -fsSLo ZCode.AppImage 'https://cdn-zcode.z.ai/zcode/electron/releases/3.16.3/linux-x64/ZCode-3.16.3-linux-x64.AppImage'
-sha256sum ZCode.AppImage   # → recipe .zcode.sha256, then: node scripts/image/agent-zcode-build.mjs plan --recipe <recipe.json>
+printf '%s  %s\n' '49d007647b831ee5220ee34d097e038fb89a2df2c686b97aa3b6b02e7d0a0ba2' ZCode.AppImage | sha256sum -c -
+# Supply that exact measured digest as recipe.zcode.sha256; a mismatch is a hard stop.
+node scripts/image/agent-zcode-build.mjs plan --recipe <recipe.json>
 node scripts/image/agent-zcode-build.mjs verify-artifact --recipe <recipe.json> --file ZCode.AppImage
 # 2. execute plan.steps (fetch → build-rootfs → secret-hygiene → compress) on the Linux build host
 # 3. import + boot + collect + attribute (plan.steps[6..7]); attribution verdict MUST be consistent_small
 node scripts/image/agent-zcode-provenance.mjs attribute --evidence <dir> [--unit-price-per-gib-month <p>]
 ```
 
-Evidence dir contract: `image.json`, `snapshot.json`, `disk.json` (optional), `meta.json`
-from `collect`; `guest-report.json` from `parse-df`; `attribution.json` written by
-`attribute`. No credentials are ever written or printed.
+Evidence dir contract: pass a new empty directory to `collect`; it writes `image.json`, `snapshots.json`, `disk.json` (optional for ImportImage, required for CreateImage), and a `meta.json` collection binding. `parse-df` writes `guest-report.json`; `attribute` verifies the collection binding before writing `attribution.json`. No credentials are ever written or printed.
