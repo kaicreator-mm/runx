@@ -1,14 +1,14 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, UsersFeed, TokenFeed, WoodpeckerStatus, SshKeyFeed } from "./api.js";
 import { renderUiForm } from "./form.js";
 import { projectEnvironments } from "./environment-projection.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations";
+type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/ssh-keys";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "集成状态",
+  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "集成状态", "/ssh-keys": "SSH 公钥",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -202,6 +202,76 @@ async function environments(main:HTMLElement,executionView:boolean):Promise<void
       renderTable(cols,rows));
   });
 }
+async function sshKeys(main:HTMLElement):Promise<void> {
+  main.append(node("h1","SSH 公钥管理"));
+  const panel=node("section");main.append(panel);
+  await requireData<SshKeyFeed>(panel,api.sshKeys,result=>{
+    if(!Array.isArray(result.keys)||!result.schema?.revision)throw Error("invalid_ssh_keys");
+    const admin=session?.principal.role==="admin";
+    const wrap=node("div",undefined,"table-wrap"),table=node("table");
+    const header=node("tr");
+    for(const title of ["名称","来源","默认","公钥预览","操作"])header.append(node("th",title));
+    const thead=node("thead");thead.append(header);
+    const tbody=node("tbody");
+    for(const key of result.keys){
+      const tr=node("tr");
+      for(const value of [key.name,key.source==="env"?"环境变量（只读）":"手工添加",
+        key.isDefault?"默认":"—",key.publicKeyPreview+"…"])tr.append(node("td",value));
+      const actions=node("td");
+      if(admin) {
+        if(!key.isDefault) {
+          const setDefault=node("button","设为默认");setDefault.className="secondary";
+          setDefault.addEventListener("click",()=>{
+            setDefault.disabled=true;
+            void api.setDefaultSshKey(key.name,session!.csrfToken!).then(async()=>{
+              main.replaceChildren();await sshKeys(main);
+            }).catch(()=>{
+              setDefault.disabled=false;
+              panel.prepend(node("p","设置结果未确认，请重新读取公钥列表。","error"));
+            });
+          });
+          actions.append(setDefault);
+        }
+        if(key.source==="manual") {
+          const remove=node("button","删除");remove.className="secondary";
+          remove.addEventListener("click",()=>{
+            if(!window.confirm("确认删除公钥 "+key.name+"？"))return;
+            remove.disabled=true;
+            void api.deleteSshKey(key.name,session!.csrfToken!).then(async()=>{
+              main.replaceChildren();await sshKeys(main);
+            }).catch(()=>{
+              remove.disabled=false;
+              panel.prepend(node("p","删除结果未确认，请重新读取公钥列表。","error"));
+            });
+          });
+          actions.append(remove);
+        }
+      }
+      tr.append(actions);tbody.append(tr);
+    }
+    table.append(thead,tbody);wrap.append(table);
+    panel.replaceChildren(node("p","仅管理 SSH 公钥，不读取私钥或访问本地文件。","muted"),wrap);
+    if(!admin){
+      panel.append(node("p","当前账号为只读，只有管理员可以修改公钥。","muted"));return;
+    }
+    const feedback=node("p");feedback.setAttribute("role","status");
+    const form=renderUiForm({id:"ssh_public_key",title:"添加 SSH 公钥",fields:result.schema.fields},
+      "添加公钥",async values=>{
+        try {
+          await api.addSshKey({_csrf:session!.csrfToken!,revision:result.schema.revision,
+            name:values.name??"",publicKey:values.publicKey??"",
+            makeDefault:values.makeDefault==="true"});
+          main.replaceChildren();await sshKeys(main);
+        }catch(e){
+          feedback.className="error";
+          feedback.textContent=e instanceof ApiFailure?
+            "操作被拒绝（"+e.code+"），请核对公钥配置。":"结果未确认，请重新读取实际公钥列表。";
+        }
+      },{makeDefault:"false"});
+    const add=node("div",undefined,"panel");
+    add.append(node("h2","添加公钥"),form,feedback);panel.append(add);
+  });
+}
 async function integrations(main:HTMLElement):Promise<void> {
   main.append(node("h1","集成与自动扩缩容"));
   const panel=node("section");main.append(panel);
@@ -316,6 +386,7 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/executions")await environments(main,true);
   else if(safeRoute==="/resources")await resources(main);
   else if(safeRoute==="/settings")await settings(main);
+  else if(safeRoute==="/ssh-keys")await sshKeys(main);
   else if(safeRoute==="/audit")await audit(main);
   else if(safeRoute==="/users")await users(main);
   else if(safeRoute==="/tokens")await tokens(main);

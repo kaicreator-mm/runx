@@ -36,6 +36,14 @@ export interface TokenRow {id:number;name:string;role:AdminRole;createdAt:string
 export interface TokenFeed {ok:true;tokens:TokenRow[];schema:{revision:string;fields:readonly {
   name:string;label:string;kind:"text"|"select";required?:boolean;options?:readonly {value:string;label:string}[];
 }[]}}
+export interface SshKeyRow {
+  name:string;source:"manual"|"env";isDefault:boolean;publicKeyPreview:string;
+}
+export interface SshKeyFeed {
+  ok:true;keys:SshKeyRow[];
+  schema:{revision:string;fields:readonly {name:string;label:string;
+    kind:"text"|"checkbox";required?:boolean}[]};
+}
 export interface WoodpeckerStatus {ok:true;configured:"yes"|"no"|"unknown";scalerRunning:boolean|null;leaseStatus:"unknown"}
 export interface AuditFeed { ok:true; entries:{at:string;actor:string;action:string;target:string;detail:string}[] }
 export interface Summary { jobs_total: number; by_state: Record<string, number>; at: string }
@@ -75,6 +83,13 @@ export const api = {
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),
   capabilities: () => requestJson<CapabilityFeed>("/api/v2/admin/capabilities"),
   woodpeckerStatus: () => requestJson<WoodpeckerStatus>("/api/v2/admin/woodpecker/status"),
+  sshKeys: () => requestJson<SshKeyFeed>("/api/v2/admin/ssh-keys"),
+  addSshKey: (body:{_csrf:string;revision:string;name:string;publicKey:string;makeDefault:boolean})=>
+    requestJson<{ok:true}>("/api/v2/admin/ssh-keys",{method:"POST",body}),
+  setDefaultSshKey: (name:string,csrf:string)=>
+    requestJson<{ok:true}>("/api/v2/admin/ssh-keys/default",{method:"POST",body:{_csrf:csrf,name}}),
+  deleteSshKey: (name:string,csrf:string)=>
+    requestJson<{ok:true}>("/api/v2/admin/ssh-keys/delete",{method:"POST",body:{_csrf:csrf,name}}),
   tokens: () => requestJson<TokenFeed>("/api/v2/admin/tokens"),
   createToken: (body:{_csrf:string;revision:string;name:string;role:string}) =>
     requestJson<{ok:true;token:string}>("/api/v2/admin/tokens",{method:"POST",body}),
