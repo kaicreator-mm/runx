@@ -123,28 +123,33 @@ prove that every mapped snapshot was collected.
 | CLI regression (touch surface + adjacency) | `pnpm --filter @ecf/cli test` (vitest) | 219 passed / 0 failed / 21 skipped, EXIT=0 |
 | plan command over the real-pins fixture | `node scripts/image/agent-zcode-build.mjs plan --recipe <fixture>` | 8 steps, `import_disk_gib=5`, zcode appimage 3.16.3 |
 
-The fixture recipe used for the `plan` check (real committed pins from the I001 chain:
+The fixture recipe used for the historical `plan` check (real committed pins from the I001 chain:
 Alpine 3.21.0 nocloud UEFI sha512 `260cce52…`, publisher key `F26ADFAD…`, Node 24.21.0
 sha256 `34ab095a…`; ZCode AppImage 3.16.3 URL pinned, sha256 zeroed placeholder) is a
-**local test input, not committed evidence** — the committed recipe state intentionally
-fail-closes `plan` until the real digest is measured (see NOT_RUN).
+**local test input, not committed evidence**. The zeroed fixture digest is deliberately not the
+real artifact pin. The official AppImage has since been downloaded and measured read-only;
+the exact digest and its non-publisher-signature semantics are recorded in the current
+"Official Linux AppImage provenance" section above. A future authorized E3 must re-download
+the artifact and verify it against that measured digest before building.
 
 ## Historical NOT_RUN disclosures and current E3 requirements (no unexecuted gate counts as PASS)
 
 | item | why | route |
 |---|---|---|
-| official ZCode AppImage download + digest pin | requires network fetch of the real artifact (publisher publishes **no sidecar checksum**; the digest is a measured transport fact recorded into the recipe at download time) | authorized E3 records `zcode.sha256` + byte size into the recipe JSON and re-runs `plan`/`verify-artifact` |
-| qcow2 build (chroot install, compress, size ceiling) | requires a Linux build host with qemu-img/guestfish | same authorized E3; `plan` output is the frozen command list |
-| ImportImage / fresh boot / secret-scan on real cloud | paid cloud effects are outside LOCAL_BUILDER authority | separately authorized E3; boot must be a distinct instance, `SECRET_ABSENT` scan per Q04 shape |
+| official ZCode AppImage re-fetch + digest verification | official URL, size and measured digest are already recorded above; no publisher sidecar checksum covers this Linux artifact | authorized E3 re-downloads the exact official URL, requires SHA256 `49d007647b831ee5220ee34d097e038fb89a2df2c686b97aa3b6b02e7d0a0ba2`, records byte size and supplies the value as `zcode.sha256`; mismatch stops the build. This is a transport pin, not a publisher signature |
+| qcow2 build (chroot install, compress, size ceiling) | requires a Linux build host with qemu-img/guestfish | separately authorized E3; `plan` output is the frozen command list |
+| ImportImage / fresh boot / secret-scan on real cloud | real cloud/provider mutation is not authorized by the source or provenance work | separately authorized E3; boot must be a distinct instance, `SECRET_ABSENT` scan per Q04 shape |
 | live `collect` + `attribute` on the real image | requires the above | evidence dir → `attribute` must return `consistent_small` **before** any `NodeImageRevision` registration (`assertConsistentSmall` gate) |
 | old image cleanup | #634 forbids deleting `runx-agent-zcode-min-3.14.3-r1` until the replacement passes acceptance | separate authorization only |
 
 ## E3 runbook (when authorized)
 
 ```sh
-# 1. pin the artifact digest (replace the zeroed placeholder in the recipe JSON)
+# 1. re-fetch and verify the official artifact against the previously measured transport pin
 curl -fsSLo ZCode.AppImage 'https://cdn-zcode.z.ai/zcode/electron/releases/3.16.3/linux-x64/ZCode-3.16.3-linux-x64.AppImage'
-sha256sum ZCode.AppImage   # → recipe .zcode.sha256, then: node scripts/image/agent-zcode-build.mjs plan --recipe <recipe.json>
+printf '%s  %s\\n' '49d007647b831ee5220ee34d097e038fb89a2df2c686b97aa3b6b02e7d0a0ba2' ZCode.AppImage | sha256sum -c -
+# Supply that exact measured digest as recipe.zcode.sha256; a mismatch is a hard stop.
+node scripts/image/agent-zcode-build.mjs plan --recipe <recipe.json>
 node scripts/image/agent-zcode-build.mjs verify-artifact --recipe <recipe.json> --file ZCode.AppImage
 # 2. execute plan.steps (fetch → build-rootfs → secret-hygiene → compress) on the Linux build host
 # 3. import + boot + collect + attribute (plan.steps[6..7]); attribution verdict MUST be consistent_small
