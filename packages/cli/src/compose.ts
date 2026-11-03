@@ -462,7 +462,7 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     ...(effectiveCell != null
       ? { workerLaunchPlanFactory: (leaseId: string) => effectiveCell.forNewLease(leaseId) }
       : {}),
-    ...(domain != null ? { v06DeploymentDomain: domain } : {})
+    ...(domain != null ? { v06DeploymentDomain: domain } : {}),
     ...(domain != null && opts.v06QualifiedBuildHost != null ? { v06QualifiedBuildHost: opts.v06QualifiedBuildHost } : {}),
     ...(config.v06.ingress.enabled && config.v06.ingress.approvedCellIngressIdentityRef != null
       ? { v06CellIngressIdentity: config.v06.ingress.approvedCellIngressIdentityRef }

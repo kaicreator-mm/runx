@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CellProfileSchema, buildWorkerLaunchPlan, LaunchSpecSchema } from "@ecf/contracts";
-import type { AgentStatusEvent, AgentTokenPayload, HeartbeatRequest, Provider } from "@ecf/contracts";
+import type { AgentStatusEvent, AgentTokenPayload, HeartbeatRequest, CellNetworkProvider, Provider } from "@ecf/contracts";
 import { AllocationManager } from "../src/allocation.ts";
 import { defineConfig } from "../src/config.ts";
 import { LeaseManager } from "../src/leases.ts";
@@ -240,12 +240,13 @@ describe("C02-A durable WorkerLaunchPlan restart replay", () => {
       }],
     });
     const originalFactory = (leaseId: string) => buildWorkerLaunchPlan({ profile, leaseId });
-    const reconciler = {
+    const reconcilerCapability = {
       name: "aliyun",
       reconcileCellSecurityGroupIngress: vi.fn(async () => ({
         marker: "ecf-cell-proxy:cell-restart", authorize: [], revoke: [],
       })),
-    } as unknown as Provider;
+    };
+    const reconciler = reconcilerCapability as unknown as Provider & CellNetworkProvider;
     const config = defineConfig({
       deployment: "alloc-restart-test", homeRegion: "cn-home", dbPath: path,
       agentSecret: "alloc-restart-secret",
@@ -285,7 +286,7 @@ describe("C02-A durable WorkerLaunchPlan restart replay", () => {
       const result = await leases2.resumeAcquire(created.lease_id, launchFor(makeOffer()));
       expect(result.status).toBe("acquired");
       expect(changedFactory).not.toHaveBeenCalled();
-      expect(reconciler.reconcileCellSecurityGroupIngress).toHaveBeenCalledWith(expect.objectContaining({
+      expect(reconcilerCapability.reconcileCellSecurityGroupIngress).toHaveBeenCalledWith(expect.objectContaining({
         cellId: "cell-restart",
         securityGroupId: "sg-restart",
         plan: expect.objectContaining({

@@ -12,7 +12,7 @@ branch: task/v0.6.3-c02-cell-plan-r1
 expected_base_sha: 78e465ba4b823c6b8af8e9a40187c0b3e7419b8a
 pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
 agent_freedom: F1_BOUNDED_IMPLEMENTATION
-dispatch_state: READY
+dispatch_state: CLAIMED
 task_pack_ref: https://github.com/kaicreator-mm/runx/issues/779
 owner_authorization_refs:
   - "kaicreator-mm/runx#652@6613242086"
@@ -60,4 +60,4 @@ validation:
   - "Test write-ahead-before-provider, restart/config-change replay, corruption, legacy no-Cell and migration behavior."
   - "Independent exact-SHA review required."
 effects: deterministic source/fake tests only; no live cloud/provider/SG/SSH/Host, paid API or production operations
-claim_status: NOT_CLAIMED
+claim_status: CLAIMED
