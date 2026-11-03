@@ -118,11 +118,18 @@ export type {
 // prior import (including the ones below) resolving identically.
 import { registerAuthRoutes } from "./routes/auth-routes.ts";
 import { registerV06Route } from "./routes/v06-routes.ts";
+import { registerAdminWebJsonRoutes } from "./routes/admin-web-json.ts";
+import { registerAdminWebPoolRoutes } from "./routes/admin-web-pool.ts";
+import { registerAdminWebJobDetailRoutes } from "./routes/admin-web-jobs.ts";
+import { registerAdminWebImageRoutes } from "./routes/admin-web-images.ts";
+import { registerAdminWebCiRoutes } from "./routes/admin-web-ci.ts";
+import { registerAdminWebSshRoutes } from "./routes/admin-web-ssh.ts";
 import { registerJobSubmitRoute, registerJobCancelRoute, registerLeaseOperationRoutes } from "./routes/workloads-routes.ts";
 import { registerImageRoutes } from "./routes/images-routes.ts";
 import { registerNodeRoutes } from "./routes/nodes-routes.ts";
 import { registerDiagnosticsRoutes } from "./routes/diagnostics-routes.ts";
-import { registerSettingsRoutes, readSubmitDefaults } from "./routes/settings-routes.ts";
+import { registerSettingsRoutes } from "./routes/settings-routes.ts";
+import { readSubmitDefaults } from "./services/submit-defaults.ts";
 import { registerMarketRoutes } from "./routes/market-routes.ts";
 import { registerWoodpeckerRoutes } from "./routes/woodpecker-routes.ts";
 import { registerIamRoutes } from "./routes/iam-routes.ts";
@@ -155,6 +162,13 @@ export const AdminServerConfigSchema = z.object({
   storageRoot: z.string().default("/var/lib/ecf/storage"),
   bootstrapPassword: z.string().nullish(),
   autoRefreshSeconds: z.number().int().positive().default(15),
+  /**
+   * SEP02-03-BASE (#759): explicit opt-in for the successor Admin-Web JSON
+   * gateway routes (/api/v2/admin/**). Default false keeps the frozen legacy
+   * verb+path inventory byte-identical; the standalone server enables it via
+   * ECF_ADMIN_WEB_JSON=1.
+   */
+  enableAdminWebJsonRoutes: z.boolean().default(false),
 });
 
 export function createAdminServer(
@@ -188,7 +202,7 @@ export function createAdminServer(
   // zero CP/worker side effects; a CP outage fails closed (never a
   // fake-empty success).
   const policy = createAdminAuthPolicy(store);
-  const { requireRole, tenantFilter, csrfField, page403, audit } = policy;
+  const { requireRole, requireJsonRole, tenantFilter, csrfField, page403, audit } = policy;
   const cp = new CpClient(config.controlPlaneUrl, { adminToken: config.controlPlaneAdminToken });
   // CQ05A (#566): least-authority read-only registrar context over finite
   // bound CP reads — the raw CpClient/AdminStore/runtime and every mutation
@@ -204,7 +218,7 @@ export function createAdminServer(
     const auth = requireRole(minRole)(request, reply);
     return auth === undefined ? undefined : { role: auth.user.role, tenant: auth.user.tenant };
   });
-  const app = Fastify({ logger: false });
+  const app = Fastify({ logger: false, ...(config.enableAdminWebJsonRoutes ? { trustProxy: ["127.0.0.1", "::1", "::ffff:127.0.0.1"] } : {}) });
   // 审计页固定在导航里（pages.ts 的 NAV 为只读共享层，经 extraNav 追加到末尾）。
   const extraNav: { href: string; label: string; key: string }[] = [{ href: "/audit", label: "审计", key: "audit" }];
   if (runtime.selfTest) extraNav.push({ href: "/selftest", label: "自检", key: "selftest" });
@@ -239,6 +253,7 @@ export function createAdminServer(
     runtime,
     cp,
     requireRole,
+    requireJsonRole,
     tenantFilter,
     canOperate,
     page,
@@ -253,7 +268,7 @@ export function createAdminServer(
   // observable verb/URL/status surface regardless.
 
   // auth routes (login/logout + T01 guard/redirect corrections)
-  registerAuthRoutes(app, { store, bootstrapCreated: bootstrap.created });
+  registerAuthRoutes(app, { store, bootstrapCreated: bootstrap.created, enableAdminWebJsonRoutes: config.enableAdminWebJsonRoutes });
 
   // v0.6 truthful projection (X01)
   registerV06Route(app, ctx);
@@ -406,6 +421,26 @@ export function createAdminServer(
 
   app.get("/api/v1/summary", createReadSummaryHandler(operationReads));
 
+  // SEP02: JSON-only boundary for the standalone Admin-Web frontend.
+  // SEP02-03-BASE (#759) reconciliation: registration is an EXPLICIT opt-in
+  // (`enableAdminWebJsonRoutes`, or ECF_ADMIN_WEB_JSON=1 for the standalone
+  // server). The default composition keeps the frozen legacy route inventory
+  // byte-identical; the successor JSON delta is disclosed by
+  // test/admin-web-route-freeze-delta.test.ts. SSR removal occurs only at the
+  // SEP05 cutover task.
+  if (config.enableAdminWebJsonRoutes) {
+    // The frozen market preview route is registered exactly once by
+    // registerMarketRoutes(app, ctx) above. Keep this opt-in block limited
+    // to the successor JSON API registrars.
+
+    registerAdminWebJsonRoutes(app, ctx);
+    registerAdminWebPoolRoutes(app, ctx);
+    registerAdminWebJobDetailRoutes(app, ctx);
+    registerAdminWebImageRoutes(app, ctx);
+    registerAdminWebCiRoutes(app, ctx);
+    registerAdminWebSshRoutes(app, ctx);
+  }
+
   // W01 U02 trusted origin: CP I/O occurs inside authenticated Admin,
   // caller-supplied telemetry provenance labels are never accepted as proof.
   app.get("/api/v1/console/observations", createReadConsoleObservationsHandler(operationReads));
@@ -533,6 +568,9 @@ export async function main(): Promise<void> {
     // trusted effectiveTenant through createAdminServer (CLI composition).
     reportsDir: process.env.ECF_REPORTS_DIR ?? undefined,
     bootstrapPassword: process.env.ECF_ADMIN_BOOTSTRAP_PASSWORD ?? undefined,
+    // SEP02-03-BASE (#759): successor JSON gateway is an explicit operator
+    // opt-in; the default standalone composition stays legacy-frozen.
+    enableAdminWebJsonRoutes: process.env.ECF_ADMIN_WEB_JSON === "1" ? true : undefined,
   });
   let app: FastifyInstance;
   let store: AdminStore;

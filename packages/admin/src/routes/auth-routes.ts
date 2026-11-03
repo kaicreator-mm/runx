@@ -7,7 +7,7 @@
  * the strict local-only `next` redirect validator. No other route may repeat
  * or bypass these policies.
  */
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { escAttr, layout } from "../pages.ts";
 import { AdminStore } from "../users.ts";
 import type { AdminUser } from "../users.ts";
@@ -18,6 +18,8 @@ export interface AuthRoutesContext {
   store: AdminStore;
   /** Whether `ensureBootstrapAdmin` created the initial admin for this DB. */
   bootstrapCreated: boolean;
+  /** SEP02-03-BASE (#759): successor JSON auth boundary opt-in (see AdminServerConfigSchema). */
+  enableAdminWebJsonRoutes: boolean;
 }
 
 /** T01 (#604) F-A02: only local absolute paths are a valid redirect target. */
@@ -77,41 +79,92 @@ export function registerAuthRoutes(app: FastifyInstance, ctx: AuthRoutesContext)
     );
   });
 
-  app.post("/login", async (req, reply) => {
-    const body = (req.body ?? {}) as Record<string, string>;
-    const username = body.username ?? "";
-    // F-A04: the backoff key is (client, username) — one client cannot lock
-    // out another client's valid login — plus a per-IP spray bound. During
-    // backoff the request is refused with the SAME failure page as bad
-    // credentials (no user-enumeration shortcut) and zero hash work.
-    const clientId = req.ip ?? "";
-    if (!loginGuard.isAllowed(clientId, username)) {
-      return reply.status(401).type("text/html").send(loginFailurePage());
-    }
-    // F-A04: async scrypt verification under a bounded in-flight cap and a
-    // bounded wait queue — no unbounded synchronous or queued hashing work
-    // on the event loop. Queue saturation keeps the same 401 shape and is
-    // NOT a credential failure (no backoff is recorded for it).
+  /** One LoginGuard and one authentication routine for both old and JSON clients. */
+  async function authenticateAttempt(ip: string, username: string, password: string): Promise<AdminUser | undefined> {
+    if (!loginGuard.isAllowed(ip, username)) return undefined;
     let user: AdminUser | undefined;
     try {
-      user = await loginGuard.runBounded(() => store.authenticateAsync(username, body.password ?? ""));
+      user = await loginGuard.runBounded(() => store.authenticateAsync(username, password));
     } catch (err) {
-      if (err instanceof LoginQueueSaturatedError) {
-        return reply.status(401).type("text/html").send(loginFailurePage());
-      }
+      if (err instanceof LoginQueueSaturatedError) return undefined;
       throw err;
     }
-    if (!user) {
-      loginGuard.recordFailure(clientId, username);
-      return reply.status(401).type("text/html").send(loginFailurePage());
-    }
-    loginGuard.recordSuccess(clientId, username);
+    if (user) loginGuard.recordSuccess(ip, username);
+    else loginGuard.recordFailure(ip, username);
+    return user;
+  }
+
+  const sessionCookie = (req: FastifyRequest, token: string): string =>
+    `ecf_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax;${req.protocol === "https" ? " Secure;" : ""} Max-Age=${8 * 3600}`;
+
+  app.post("/login", async (req, reply) => {
+    const body = (req.body ?? {}) as Record<string, string>;
+    const user = await authenticateAttempt(req.ip ?? "", body.username ?? "", body.password ?? "");
+    if (!user) return reply.status(401).type("text/html").send(loginFailurePage());
     const session = store.createSession(user.id);
-    showBootstrapHint = false; // never show the bootstrap password again
-    void reply.header("set-cookie", `ecf_session=${encodeURIComponent(session.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${8 * 3600}`);
-    const next = safeLocalNextPath(body.next);
-    return reply.redirect(next);
+    showBootstrapHint = false;
+    void reply.header("set-cookie", sessionCookie(req, session.token));
+    return reply.redirect(safeLocalNextPath(body.next));
   });
+
+  // SEP02-03-BASE (#759) reconciliation: the successor JSON auth boundary is
+  // registered only behind the same explicit opt-in as the other Admin-Web
+  // JSON routes; the default composition keeps the frozen legacy inventory
+  // byte-identical.
+  if (ctx.enableAdminWebJsonRoutes) {
+    /**
+     * Admin-Web JSON login: exactly the same bounded hash, failed-attempt backoff
+     * and session creation as the old HTML login. Never returns credentials.
+     * Same-origin proxy must preserve Host and Origin.
+     */
+    app.post("/api/v2/admin/login", async (req, reply) => {
+      void reply.header("cache-control", "no-store");
+      const origin = req.headers.origin;
+      // Browser JSON login is same-origin only. A missing Origin is not
+      // treated as permission to create a session cross-site.
+      let parsedOrigin: URL | undefined;
+      try { if (typeof origin === "string") parsedOrigin = new URL(origin); } catch { /* fail closed below */ }
+      let expectedOrigin: string | undefined;
+      try {
+        if (typeof req.headers.host === "string" && req.headers.host.length > 0) {
+          expectedOrigin = new URL(`${req.protocol}://${req.headers.host}`).origin;
+        }
+      } catch { /* malformed Host fails closed below */ }
+      if (!parsedOrigin || !expectedOrigin || parsedOrigin.origin !== expectedOrigin) {
+        return reply.status(403).send({ ok: false, error: { code: "origin_forbidden" } });
+      }
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const username = typeof body.username === "string" ? body.username : "";
+      const password = typeof body.password === "string" ? body.password : "";
+      // Login is authenticated by the same bounded LoginGuard, never by
+      // browser-provided role, tenant, user ID or a self-declared session.
+      if (Object.keys(body).some(k => k !== "username" && k !== "password") ||
+          username.length > 128 || password.length > 1024) {
+        return reply.status(400).send({ ok: false, error: { code: "invalid_request" } });
+      }
+      const user = await authenticateAttempt(req.ip ?? "", username, password);
+      if (!user) {
+        return reply.status(401).send({ ok: false, error: { code: "invalid_credentials" } });
+      }
+      const session = store.createSession(user.id);
+      showBootstrapHint = false;
+      void reply.header("set-cookie", sessionCookie(req, session.token));
+      return reply.send({ ok: true });
+    });
+
+    app.post("/api/v2/admin/logout", async (req, reply) => {
+      void reply.header("cache-control", "no-store");
+      const token = parseCookies(req)["ecf_session"];
+      const session = token ? store.getSession(token) : undefined;
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      if (!session || body["_csrf"] !== session.csrf) {
+        return reply.status(403).send({ ok: false, error: { code: "csrf_forbidden" } });
+      }
+      store.deleteSession(token!);
+      void reply.header("set-cookie", "ecf_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0");
+      return reply.send({ ok: true });
+    });
+  }
 
   app.post("/logout", async (req, reply) => {
     const token = parseCookies(req)["ecf_session"];

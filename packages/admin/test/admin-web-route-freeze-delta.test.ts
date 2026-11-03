@@ -1,0 +1,189 @@
+/**
+ * Diagnostic successor route freeze oracle.
+ * Reads the Owner-amended 98-route T09 legacy inventory directly; CQ05A/B
+ * historical hashes and their route identity evidence remain unchanged.
+ * Emits exact added and removed verb+URL sets for the single-UI migration.
+ */
+import { readFileSync,mkdtempSync,rmSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { describe,expect,it } from "vitest";
+import type { FastifyInstance } from "fastify";
+import { createAdminServer } from "../src/server.ts";
+import type { AdminRuntime } from "../src/server-types.ts";
+
+// The Owner-approved #759 amendment adds the Product/L2-frozen
+// POST /market/poller/preview route to T09's expected inventory. Read the
+// complete 98-route oracle directly; do not synthesize a second copy here.
+
+const DOCUMENTED_JSON_ROUTES=[
+  "GET /api/v2/admin/audit",
+  "GET /api/v2/admin/bootstrap",
+  "GET /api/v2/admin/capabilities",
+  "GET /api/v2/admin/images",
+  "GET /api/v2/admin/jobs",
+  "GET /api/v2/admin/leases",
+  "GET /api/v2/admin/settings/defaults",
+  "GET /api/v2/admin/ssh-keys",
+  "GET /api/v2/admin/summary",
+  "GET /api/v2/admin/tokens",
+  "GET /api/v2/admin/woodpecker/settings",
+  "GET /api/v2/admin/woodpecker/status",
+  "POST /api/v2/admin/images/register",
+  "POST /api/v2/admin/login",
+  "POST /api/v2/admin/logout",
+  "POST /api/v2/admin/settings/defaults",
+  "POST /api/v2/admin/ssh-keys",
+  "POST /api/v2/admin/ssh-keys/default",
+  "POST /api/v2/admin/ssh-keys/delete",
+  "POST /api/v2/admin/tokens",
+  "POST /api/v2/admin/tokens/:id/revoke",
+  "POST /api/v2/admin/woodpecker/scaler/start",
+  "POST /api/v2/admin/woodpecker/scaler/stop",
+  "POST /api/v2/admin/woodpecker/settings",
+  "GET /api/v2/admin/jobs/:id",
+  "GET /api/v2/admin/jobs/:id/logs",
+  "POST /api/v2/admin/jobs/:id/cancel",
+  "GET /api/v2/admin/pool",
+  "POST /api/v2/admin/pool/register",
+].sort();
+
+function oldFrozenRoutes():string[] {
+  const text=readFileSync(fileURLToPath(new URL("./route-inventory.test.ts",import.meta.url)),"utf8");
+  const scope=text.split("const EXPECTED_ROUTE_INVENTORY: string[] = [")[1]?.split("\n];")[0];
+  if(!scope)throw Error("missing_t09_freeze");
+  const entries=[...scope.matchAll(/^\s*"(GET|POST|PUT|DELETE) ([^"]+)"/gm)]
+    .map(m=>m[1]+" "+m[2]).sort();
+  // Owner-approved T09 amendment: the literal itself is now the complete
+  // Product/L2 98-route contract, including POST /market/poller/preview.
+  if(entries.length!==98||new Set(entries).size!==entries.length)
+    throw Error("unexpected_t09_freeze_count_or_duplicates");
+  return entries;
+}
+function registeredRoutes(app:FastifyInstance):string[] {
+  const tree=(app as unknown as {printRoutes(o:{commonPrefix:boolean}):string}).printRoutes({commonPrefix:false});
+  const rows:string[]=[];
+  const stack:string[]=[];
+  for(const rawLine of tree.split("\n")) {
+    const line=rawLine.replace(/\r$/,"");
+    if(!line.trim())continue;
+    const marker=line.search(/[├└]/);
+    if(marker<0)continue;
+    const level=marker/4;
+    const rest=line.slice(marker+4);
+    const match=/^(\S+) \(([^)]*)\)$/.exec(rest);
+    if(!match)throw Error("unparsed_route_tree");
+    stack.length=level;
+    stack.push(match[1]!);
+    const joined=stack.join("").replace(/\/{2,}/g,"/");
+    const path=joined.startsWith("/")?joined:"/"+joined;
+    for(const verb of match[2]!.split(", ")){
+      if(verb!=="HEAD")rows.push(verb+" "+path);
+    }
+  }
+  return rows.sort();
+}
+
+describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
+  it("discloses every missing legacy route and every new JSON route; denies silent retirement",async()=>{
+    const dir=mkdtempSync(join(tmpdir(),"runx-admin-route-delta-"));
+    // Match the T09 frozen route-inventory harness: /v06 is deliberately
+    // registered only when runtime.v06Projection is supplied. This is a
+    // test-only capability stub; it does not authorize production /v06 use.
+    const v06Stub={
+      generatedAt:"2026-10-25T00:00:00.000Z",tenants:[],
+      capabilities:{scope:"all",notes:""},
+    } as never;
+    const {app,store}=createAdminServer({
+      dbPath:join(dir,"admin.sqlite"),bootstrapPassword:"t09-migration-test-password",
+      enableAdminWebJsonRoutes:true,
+    },{v06Projection:()=>v06Stub});
+    try {
+      const old=oldFrozenRoutes();
+      const actual=registeredRoutes(app);
+      const actualSet=new Set(actual);
+      const oldSet=new Set(old);
+      const missingLegacy=old.filter(x=>!actualSet.has(x));
+      const added=actual.filter(x=>!oldSet.has(x));
+      const unexpectedAdded=added.filter(x=>!DOCUMENTED_JSON_ROUTES.includes(x));
+      const missingSuccessor=DOCUMENTED_JSON_ROUTES.filter(x=>!actualSet.has(x));
+      console.log("ADMIN_ROUTE_FREEZE_SET_DELTA="+JSON.stringify({
+        frozenLegacyCount:old.length,actualCount:actual.length,
+        missingLegacy,added,unexpectedAdded,missingSuccessor,
+      }));
+      expect(actualSet.size,"duplicate Fastify method/paths").toBe(actual.length);
+      expect(missingLegacy,"legacy route disappearance requires an explicit SEP05 cutover decision").toEqual([]);
+      expect(unexpectedAdded,"unreviewed route outside the documented successor allowlist").toEqual([]);
+      expect(missingSuccessor,"missing documented JSON Admin route").toEqual([]);
+    }finally {
+      await app.close();store.close();rmSync(dir,{recursive:true,force:true});
+    }
+  });
+
+  it("restores the frozen market preview route with session CSRF and no poller mutation",async()=>{
+    const dir=mkdtempSync(join(tmpdir(),"runx-market-preview-"));
+    let pollerStartCalls=0;
+    const runtime: AdminRuntime = {
+      marketPoller: {
+        status: () => ({
+          running:false,intervalMs:300_000,runs:0,lastRunAt:null,lastError:null,
+          durationMs:null,regions:[],history:[],
+        }),
+        start: () => { pollerStartCalls++; },
+        stop: () => {},
+        pollNow: async () => {},
+      },
+    };
+    const {app,store}=createAdminServer({
+      dbPath:join(dir,"admin.sqlite"),
+      bootstrapPassword:"market-preview-test-password",
+      enableAdminWebJsonRoutes:true,
+    },runtime);
+    try{
+      await app.ready();
+      const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
+        headers:{origin:"http://localhost:80"},
+        payload:{username:"admin",password:"market-preview-test-password"}});
+      expect(login.statusCode).toBe(200);
+      const cookie=String(login.headers["set-cookie"]).split(";")[0]!;
+      const boot=await app.inject({method:"GET",url:"/api/v2/admin/bootstrap",headers:{cookie}});
+      const csrf=boot.json().csrfToken as string;
+      const noCsrf=await app.inject({method:"POST",url:"/market/poller/preview",
+        headers:{cookie},payload:{_form_revision:"market-interval-ui-v2-r1",interval_mode:"custom"}});
+      expect(noCsrf.statusCode).toBe(403);
+      const preview=await app.inject({method:"POST",url:"/market/poller/preview",
+        headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
+          interval_mode:"custom",interval_seconds:"600"}});
+      expect(preview.statusCode).toBe(302);
+      expect(preview.headers.location).toBe("/market?form_mode=custom&form_interval=600");
+      const previewPage=await app.inject({method:"GET",url:String(preview.headers.location),headers:{cookie}});
+      expect(previewPage.statusCode).toBe(200);
+      expect(previewPage.body).toContain("计划预览（尚未保存或启动）：自定义模式，每 600 秒");
+      expect(previewPage.body).toContain('value="600"');
+      const recommended=await app.inject({method:"POST",url:"/market/poller/preview",
+        headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
+          interval_mode:"recommended"}});
+      expect(recommended.statusCode).toBe(302);
+      expect(recommended.headers.location).toBe("/market?form_mode=recommended&form_interval=300");
+      const recommendedPage=await app.inject({method:"GET",url:String(recommended.headers.location),headers:{cookie}});
+      expect(recommendedPage.statusCode).toBe(200);
+      expect(recommendedPage.body).toContain("计划预览（尚未保存或启动）：推荐模式，每 300 秒");
+      expect(recommendedPage.body).toContain('value="300"');
+      const invalidBounds=await app.inject({method:"POST",url:"/market/poller/preview",
+        headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
+          interval_mode:"custom",interval_seconds:"29"}});
+      expect(invalidBounds.statusCode).toBe(302);
+      expect(String(invalidBounds.headers.location)).toContain("/market?err=");
+      const forged=await app.inject({method:"POST",url:"/market/poller/preview",
+        headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
+          interval_mode:"custom",interval_seconds:"600",tenant:"foreign"}});
+      expect(forged.statusCode).toBe(302);
+      expect(String(forged.headers.location)).toContain("/market?err=");
+      expect(store.getSetting("marketPoller")).toBeNull();
+      expect(pollerStartCalls).toBe(0);
+    }finally{
+      await app.close();store.close();rmSync(dir,{recursive:true,force:true});
+    }
+  });
+});

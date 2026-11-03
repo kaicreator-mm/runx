@@ -259,6 +259,7 @@ const EXPECTED_ROUTE_INVENTORY: string[] = [
   "POST /login",
   "POST /logout",
   "POST /market/poller/now",
+  "POST /market/poller/preview",
   "POST /market/poller/start",
   "POST /market/poller/stop",
   "POST /nodes/:id/stop",

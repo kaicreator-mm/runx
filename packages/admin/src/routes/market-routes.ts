@@ -58,11 +58,25 @@ export const registerMarketRoutes: AdminRouteRegistrar = (app, ctx) => {
       sparkline((spotSeries.get(`${r.provider}|${r.region}`) ?? []).slice(-50)),
     ]);
     const isAdmin = auth.user.role === "admin";
+    const previewMode = q.form_mode;
+    const previewRaw = q.form_interval;
+    const previewSeconds = typeof previewRaw === "string" && /^(?:0|[1-9][0-9]*)$/.test(previewRaw)
+      ? Number(previewRaw)
+      : Number.NaN;
+    const preview = isAdmin && Number.isSafeInteger(previewSeconds) &&
+      previewSeconds >= 30 && previewSeconds <= 86400 &&
+      ((previewMode === "recommended" && previewSeconds === 300) || previewMode === "custom")
+      ? { mode: previewMode, seconds: previewSeconds }
+      : undefined;
+    const previewNotice = preview
+      ? `<div class="flash ok" role="status">计划预览（尚未保存或启动）：${preview.mode === "recommended" ? "推荐模式" : "自定义模式"}，每 ${preview.seconds} 秒。</div>`
+      : "";
+    const selectedInterval = preview?.seconds ?? Math.round((saved.intervalSeconds ?? st.intervalMs / 1000));
     const controls = isAdmin
       ? `<div class="form-row">
           <form method="post" action="/market/poller/start" class="inline">
             ${csrfField(auth)}
-            轮询间隔 <input name="interval_seconds" type="number" min="30" max="86400" value="${Math.round((saved.intervalSeconds ?? st.intervalMs / 1000))}" required style="width:90px"> 秒
+            轮询间隔 <input name="interval_seconds" type="number" min="30" max="86400" value="${selectedInterval}" required style="width:90px"> 秒
             <button type="submit">${st.running ? "应用并重启轮询" : "启动轮询"}</button>
           </form>
           ${
@@ -78,7 +92,7 @@ export const registerMarketRoutes: AdminRouteRegistrar = (app, ctx) => {
         auth,
         "报价",
         "market",
-        `<h1>报价（云市场行情）</h1>${errFlash(q.err)}${flash("ok", q.ok)}
+        `<h1>报价（云市场行情）</h1>${errFlash(q.err)}${flash("ok", q.ok)}${previewNotice}
         <p class="muted">定时轮询各厂商各区域的实例报价（与调度器同源的市场数据）。间隔可调（30 秒 - 24 小时），最小 30 秒以免触发云厂商限流。</p>
         <div class="cards">
           ${card("状态", st.running ? "轮询中" : "已停止")}
@@ -94,6 +108,44 @@ export const registerMarketRoutes: AdminRouteRegistrar = (app, ctx) => {
         st.running,
       ),
     );
+  });
+
+  // Product/L2 frozen legacy preview route. It validates the dynamic form
+  // contract and redirects with a normalized preview only; it never starts
+  // the poller, persists settings, or writes audit state.
+  app.post("/market/poller/preview", async (req, reply) => {
+    const auth = requireRole("admin")(req, reply);
+    if (!auth) return reply;
+    // Preview is an interactive SSR form action, not a bearer-token API.
+    if (auth.via !== "session") {
+      return reply.status(403).send({ error: { code: "forbidden", message: "interactive session required" } });
+    }
+    const raw = req.body;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      return reply.redirect("/market?err=" + encodeURIComponent("轮询计划无效，请刷新并重新填写"));
+    }
+    const body = raw as Record<string, unknown>;
+    const allowed = new Set(["_csrf", "_form_revision", "interval_mode", "interval_seconds"]);
+    if (Object.keys(body).some((key) => !allowed.has(key))) {
+      return reply.redirect("/market?err=" + encodeURIComponent("轮询计划包含未知字段，请刷新并重新填写"));
+    }
+    if (body["_form_revision"] !== "market-interval-ui-v2-r1") {
+      return reply.redirect("/market?err=" + encodeURIComponent("轮询表单已过期，请刷新并重新填写"));
+    }
+    const mode = body["interval_mode"];
+    let seconds: number;
+    if (mode === "recommended" && !("interval_seconds" in body)) {
+      seconds = 300;
+    } else if (mode === "custom" && typeof body["interval_seconds"] === "string" &&
+      /^(?:0|[1-9][0-9]*)$/.test(body["interval_seconds"])) {
+      seconds = Number(body["interval_seconds"]);
+      if (!Number.isSafeInteger(seconds) || seconds < 30 || seconds > 86400) {
+        return reply.redirect("/market?err=" + encodeURIComponent("自定义轮询间隔必须为 30–86400 秒的整数"));
+      }
+    } else {
+      return reply.redirect("/market?err=" + encodeURIComponent("轮询计划无效，请刷新并重新填写"));
+    }
+    return reply.redirect("/market?form_mode=" + mode + "&form_interval=" + seconds);
   });
 
   app.post("/market/poller/start", async (req, reply) => {
