@@ -27,6 +27,16 @@ import type {
 } from "./records.ts";
 import { RuntimeRevisionStoreError } from "./errors.ts";
 type Row = Record<string, unknown>;
+
+function freezeLeasePlan<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const nested of Object.values(value as Record<string, unknown>)) {
+      freezeLeasePlan(nested);
+    }
+    Object.freeze(value);
+  }
+  return value;
+}
 export function str(row: Row, col: string): string {
   const v = row[col];
   if (typeof v !== "string") throw new EcfError("internal", `column ${col} is not a string`);
@@ -118,7 +128,7 @@ export function rowToLease(row: Row): LeaseRecord {
       throw new EcfError("internal", "Cell lease is missing its durable WorkerLaunchPlan snapshot metadata");
     }
     try {
-      workerLaunchPlan = WorkerLaunchPlanSchema.parse(rawPlan);
+      workerLaunchPlan = freezeLeasePlan(WorkerLaunchPlanSchema.parse(rawPlan));
     } catch {
       throw new EcfError("internal", "Cell lease WorkerLaunchPlan snapshot violates its schema");
     }

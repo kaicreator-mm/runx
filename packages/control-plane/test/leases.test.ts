@@ -439,6 +439,8 @@ describe("C02-A trusted Cell plan persistence and pre-acquire capability gate", 
     expect(created.cell_config_revision).toBe(created.worker_launch_plan?.configRevision);
     expect(created.worker_launch_plan_revision).toBe(created.worker_launch_plan?.planRevision);
     expect(created.worker_launch_plan_digest).toBe(created.worker_launch_plan?.planRevision);
+    expect(Object.isFrozen(created.worker_launch_plan)).toBe(true);
+    expect(Object.isFrozen(created.worker_launch_plan?.topology)).toBe(true);
     expect(store.getLease(created.lease_id)?.worker_launch_plan).toEqual(created.worker_launch_plan);
     engine.onAcquire.push((lease) => {
       events.push("provider-acquire");

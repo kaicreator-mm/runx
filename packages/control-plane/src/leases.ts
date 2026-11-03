@@ -61,6 +61,16 @@ export interface CreateLeaseInput {
   purpose?: string;
 }
 
+function freezeWorkerLaunchPlan<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const nested of Object.values(value as Record<string, unknown>)) {
+      freezeWorkerLaunchPlan(nested);
+    }
+    Object.freeze(value);
+  }
+  return value;
+}
+
 export interface LeaseManagerConfig {
   deployment: string;
   leaseTtlSeconds?: number;
@@ -122,7 +132,10 @@ export class LeaseManager {
     const leaseId = newId("lease");
     const workerLaunchPlan = this.workerLaunchPlanFactory == null
       ? null
-      : parseWorkerLaunchPlanSnapshot(this.workerLaunchPlanFactory(leaseId), leaseId);
+      : freezeWorkerLaunchPlan(parseWorkerLaunchPlanSnapshot(this.workerLaunchPlanFactory(leaseId), leaseId));
+    if (workerLaunchPlan != null && workerLaunchPlan.backend !== input.provider) {
+      throw new EcfError("validation", "trusted Cell plan backend conflicts with the selected lease provider");
+    }
     const requestedRegion = input.region ?? input.offer?.region ?? null;
     const requestedZone = input.zone ?? (input.offer?.zone || null);
     if (workerLaunchPlan != null &&
@@ -209,7 +222,8 @@ export class LeaseManager {
       throw new EcfError("validation", "Cell proxy plan provider does not match the write-ahead lease");
     }
     const matches = this.providers.filter((provider) => provider.name === lease.provider);
-    if (matches.length !== 1 || !isCellNetworkProvider(matches[0])) {
+    const cellNetworkProvider = matches[0];
+    if (matches.length !== 1 || cellNetworkProvider == null || !isCellNetworkProvider(cellNetworkProvider)) {
       throw new EcfError("validation", "proxy-enabled Cell requires exactly one provider with CellNetworkProvider capability");
     }
     const regionId = plan.topology.region;
@@ -218,7 +232,7 @@ export class LeaseManager {
     if (!regionId || !vpcId || !securityGroupId) {
       throw new EcfError("validation", "proxy-enabled Cell snapshot is missing region/VPC/security-group identity");
     }
-    const diff = await matches[0].reconcileCellSecurityGroupIngress({
+    const diff = await cellNetworkProvider.reconcileCellSecurityGroupIngress({
       regionId,
       vpcId,
       deployment: lease.deployment,
