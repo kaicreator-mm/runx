@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAdminServer } from "../src/server.ts";
 import { createAdminAuthPolicy } from "../src/auth-policy.ts";
 import { registerEnvironmentsV2Routes } from "../src/api-v2/environments/registrar.ts";
+import type { ApplicationInvokeRequest, ApplicationInvokeResponse } from "../src/application-api.ts";
 
 const API_VERSION = "0.4.0-api001-r1";
 const FIXED_EXCLUSIONS = [
@@ -42,9 +43,7 @@ interface Harness {
 }
 
 async function startHarness(
-  script: (request: { operationKey: string; method: string; path: string; body?: string }) =>
-    | { status: number; body: unknown }
-    | Promise<{ status: number; body: unknown }>,
+  script: (request: ApplicationInvokeRequest) => ApplicationInvokeResponse | Promise<ApplicationInvokeResponse>,
 ): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "runx-env-v2-"));
   const { app, store } = createAdminServer({
@@ -53,10 +52,8 @@ async function startHarness(
     enableAdminWebJsonRoutes: true,
     effectiveTenant: "default",
   });
-  const invoke = vi.fn(async (request: { operationKey: string; method: string; path: string; body?: string }) => {
-    const scripted = await script(request);
-    return scripted;
-  });
+  const invoke = vi.fn(async (request: ApplicationInvokeRequest): Promise<ApplicationInvokeResponse> =>
+    script(request));
   registerEnvironmentsV2Routes(app, createAdminAuthPolicy(store), { authority: { invoke } });
   await app.ready();
   const login = await app.inject({
@@ -119,11 +116,14 @@ describe("SEP04-B environments v2: schema, list/detail reads and route uniquenes
 
   it("projects only tenant-owned environments; foreign, malformed and partial authority data fails closed", async () => {
     let listPayload: unknown = { api_version: API_VERSION, environments: [makeEnvView("env-1")] };
-    const h = await startHarness(async ({ path }) => {
+    const fallback = async ({ path }: ApplicationInvokeRequest): Promise<ApplicationInvokeResponse> => {
       if (path === "/api/v1/environments") return { status: 200, body: { ok: true, result: listPayload } };
       if (path === "/api/v1/environments/env-1") return { status: 200, body: { ok: true, result: { api_version: API_VERSION, environment: (listPayload as { environments: unknown[] }).environments[0] } } };
       return { status: 503, body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } } };
-    });
+    };
+    // Mutable override slot so individual assertions can re-script the authority.
+    let override: ((request: ApplicationInvokeRequest) => Promise<ApplicationInvokeResponse>) | null = null;
+    const h = await startHarness(async (request) => (override ? override(request) : fallback(request)));
     const { app, invoke, cookie } = h;
     try {
       const list = await app.inject({ method: "GET", url: "/api/v2/admin/environments", headers: { cookie } });
@@ -156,11 +156,9 @@ describe("SEP04-B environments v2: schema, list/detail reads and route uniquenes
 
       // Detail with mismatched env id is not projected.
       const detailPayload: unknown = { api_version: API_VERSION, environment: makeEnvView("env-other") };
-      const origInvoke = invoke.getMockImplementation()!;
-      invoke.mockImplementation(async (request: { path: string }) => {
-        if (request.path === "/api/v1/environments/env-1") return { status: 200, body: { ok: true, result: detailPayload } };
-        return origInvoke(request);
-      });
+      override = async (request) => request.path === "/api/v1/environments/env-1"
+        ? { status: 200, body: { ok: true, result: detailPayload } }
+        : fallback(request);
       const mismatched = await app.inject({ method: "GET", url: "/api/v2/admin/environments/env-1", headers: { cookie } });
       expect(mismatched.statusCode).toBe(503);
       expect(mismatched.json().error.code).toBe("object_mismatch");
@@ -173,9 +171,9 @@ describe("SEP04-B environments v2: schema, list/detail reads and route uniquenes
       dbPath: join(dir, "admin.sqlite"), bootstrapPassword: "env-v2-password",
     });
     try {
-      const noop = { invoke: async () => ({ status: 503, body: { ok: false as const, error: { code: "unavailable", message: "x", operation_id: null, retryable: false } } }) };
-      registerEnvironmentsV2Routes(app, createAdminAuthPolicy(store), noop);
-      expect(() => registerEnvironmentsV2Routes(app, createAdminAuthPolicy(store), noop)).toThrow();
+      const noop = { invoke: async (): Promise<ApplicationInvokeResponse> => ({ status: 503, body: { ok: false, error: { code: "unavailable", message: "x", operation_id: null, retryable: false } } }) };
+      registerEnvironmentsV2Routes(app, createAdminAuthPolicy(store), { authority: noop });
+      expect(() => registerEnvironmentsV2Routes(app, createAdminAuthPolicy(store), { authority: noop })).toThrow();
     } finally { store.close(); await app.close(); rmSync(dir, { recursive: true, force: true }); }
   });
 });

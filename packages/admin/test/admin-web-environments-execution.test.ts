@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createAdminServer } from "../src/server.ts";
 import { createAdminAuthPolicy } from "../src/auth-policy.ts";
 import { registerEnvironmentsV2Routes } from "../src/api-v2/environments/registrar.ts";
+import type { ApplicationInvokeRequest, ApplicationInvokeResponse } from "../src/application-api.ts";
 
 const API_VERSION = "0.4.0-api001-r1";
 
@@ -55,7 +56,7 @@ interface Harness {
 }
 
 async function startHarness(
-  script: (request: AuthorityRequest) => unknown,
+  script: (request: ApplicationInvokeRequest) => ApplicationInvokeResponse | Promise<ApplicationInvokeResponse>,
 ): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "runx-env-v2-mut-"));
   const { app, store } = createAdminServer({
@@ -65,7 +66,8 @@ async function startHarness(
     effectiveTenant: "default",
   });
   store.createUser("viewer-1", "viewer-password", "viewer", "default");
-  const invoke = vi.fn(async (request: AuthorityRequest) => script(request));
+  const invoke = vi.fn(async (request: ApplicationInvokeRequest): Promise<ApplicationInvokeResponse> =>
+    script(request));
   registerEnvironmentsV2Routes(app, createAdminAuthPolicy(store), { authority: { invoke } });
   await app.ready();
   const login = async (username: string, password: string) => {
@@ -181,13 +183,13 @@ describe("SEP04-B environments v2: create/execute mutations, idempotency and CSR
         operation: { op_id: "op-exec-1", kind: "EXECUTE" },
         outcome: { state: "accepted", terminal: false },
       });
-      const body = JSON.parse((invoke.mock.calls[0][0] as AuthorityRequest).body ?? "{}");
+      const body = JSON.parse((invoke.mock.calls[0]![0] as AuthorityRequest).body ?? "{}");
       expect(body).toMatchObject({
         api_version: API_VERSION, env_id: "env-1",
         expected_generation: 1, expected_state_version: 2,
         spec: { command: ["echo", "hello"], timeout_seconds: 60, side_effects: "none", workdir: "/workspace" },
       });
-      expect((invoke.mock.calls[0][0] as AuthorityRequest).operationKey).toBe("environment:execute");
+      expect((invoke.mock.calls[0]![0] as AuthorityRequest).operationKey).toBe("environment:execute");
 
       // Stale fence surfaces as a typed conflict from the authority, zero invented success.
       invoke.mockImplementationOnce(async () => ({
@@ -245,7 +247,7 @@ describe("SEP04-B environments v2: lifecycle mutations with destructive confirma
       const save = await app.inject({ method: "POST", url: "/api/v2/admin/environments/env-1/save", headers: { cookie }, payload: { ...base, action: "save" } });
       expect(save.statusCode).toBe(202);
       expect(save.json()).toMatchObject({ operation: { kind: "SAVE" }, outcome: { state: "accepted" } });
-      const saveBody = JSON.parse((invoke.mock.calls[0][0] as AuthorityRequest).body ?? "{}");
+      const saveBody = JSON.parse((invoke.mock.calls[0]![0] as AuthorityRequest).body ?? "{}");
       expect(saveBody).toMatchObject({ action: "save", env_id: "env-1", expected_generation: 1 });
 
       const resume = await app.inject({ method: "POST", url: "/api/v2/admin/environments/env-1/resume", headers: { cookie }, payload: { ...base, action: "resume_current" } });
@@ -271,7 +273,7 @@ describe("SEP04-B environments v2: lifecycle mutations with destructive confirma
         payload: { ...base, action: "save_then_release", confirm: true },
       });
       expect(release.statusCode).toBe(202);
-      expect(JSON.parse((invoke.mock.calls[2][0] as AuthorityRequest).body ?? "{}").action).toBe("save_then_release");
+      expect(JSON.parse((invoke.mock.calls[2]![0] as AuthorityRequest).body ?? "{}").action).toBe("save_then_release");
 
       // Authority conflict (stale fence) surfaces as 409, never as success.
       const del = await app.inject({
