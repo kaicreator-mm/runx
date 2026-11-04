@@ -3,6 +3,7 @@
 # Manual exact-SHA gate: do not run on push before the required local preflight.
 when:
   - event: manual
+    branch: "web/v0.6.3-sep0203-base-web-r4-market-route-reconcile"
 
 steps:
   - name: json-web-boundary
