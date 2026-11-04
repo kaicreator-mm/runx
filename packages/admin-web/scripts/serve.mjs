@@ -78,7 +78,7 @@ const compatibilityPostPaths = new Set([
   "/market/poller/preview", "/market/poller/start", "/market/poller/stop", "/market/poller/now",
   "/nodes/start", "/selftest", "/images/build", "/images/bake-full",
 ]);
-const compatibilityNodeStop = /^\\/nodes\\/(?!\\.{1,2}\\/)[A-Za-z0-9_.:-]{1,128}\\/stop$/;
+const compatibilityNodeStop = /^\/nodes\/(?!\.{1,2}\/)[A-Za-z0-9_.:-]{1,128}\/stop$/;
 
 createServer(async (req,res)=>{
   let url;
