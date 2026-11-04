@@ -585,54 +585,54 @@ export function createAdminServer(
   // Transitional SSR UI is retained only for the legacy mode. When the
   // Admin-Web shell is enabled, this entire router is omitted from composition.
   if (!config.enableAdminWebShell) {
-  // ---- UX001 Environment Management UI (S4 SECOND holder, #129) -----------
-  // Additive registration only, through the shared ui/ seam: the legacy routes
-  // and the API002 block above are untouched. UX002 (S4 third holder) later
-  // registers with exactly one additional createUiRouter().use(...) call here.
-  // Nav: the registered modules' entries append through the EXISTING extraNav
-  // plumbing (same mechanism as 审计/自检) so every page — legacy and UI —
-  // renders the identical nav; the shared pages.ts NAV_GROUPS stay untouched.
-  // Data path (binding Q1-A): every UI read/mutation goes through the real
-  // API002 route stack via app.inject with the page request's session cookie
-  // (and Authorization) forwarded; forwarded mutations carry the page request's
-  // _csrf. UI code never imports domain services or the CP client.
-  const uiParseJson = (raw: string | Buffer | null): unknown => {
-    if (raw == null) return undefined;
-    try {
-      return JSON.parse(typeof raw === "string" ? raw : raw.toString("utf8"));
-    } catch {
-      return undefined;
-    }
-  };
-  const uiRouter = createUiRouter();
-  uiRouter.use(environmentUiModule());
-  // UX002 (S4 third holder, #130): the ONE additive registration call through
-  // the UX001 ui/ seam — execution form, execution view (escaped + bounded
-  // output), execution history with diagnostics. Legacy routes, the API002
-  // block and the UX001 module above stay untouched.
-  uiRouter.use(executionUiModule());
-  // W01 is the only production mount of the merged U03 leaf. Keep the
-  // legacy /jobs/new and /environments routes unchanged.
-  uiRouter.use(workloadCreateUiModule());
-  uiRouter.registerAll({
-    app,
-    page,
-    requireRole,
-    csrfField,
-    api: (auth, pageRequest) => (method, url, body) => {
-      const headers: Record<string, string> = { "content-type": "application/json" };
-      const cookieHeader = pageRequest.headers.cookie;
-      if (typeof cookieHeader === "string" && cookieHeader !== "") headers.cookie = cookieHeader;
-      const authorizationHeader = pageRequest.headers.authorization;
-      if (typeof authorizationHeader === "string" && authorizationHeader !== "") headers.authorization = authorizationHeader;
-      const payload =
-        method === "POST" ? JSON.stringify({ ...(body ?? {}), _csrf: auth.via === "session" ? auth.csrf : "" }) : undefined;
-      return app
-        .inject({ method, url, payload, headers })
-        .then((res) => ({ status: res.statusCode, body: uiParseJson(res.body) }));
-    },
-  });
-  for (const link of uiRouter.navLinks()) extraNav.push(link);
+    // ---- UX001 Environment Management UI (S4 SECOND holder, #129) -----------
+    // Additive registration only, through the shared ui/ seam: the legacy routes
+    // and the API002 block above are untouched. UX002 (S4 third holder) later
+    // registers with exactly one additional createUiRouter().use(...) call here.
+    // Nav: the registered modules' entries append through the EXISTING extraNav
+    // plumbing (same mechanism as 审计/自检) so every page — legacy and UI —
+    // renders the identical nav; the shared pages.ts NAV_GROUPS stay untouched.
+    // Data path (binding Q1-A): every UI read/mutation goes through the real
+    // API002 route stack via app.inject with the page request's session cookie
+    // (and Authorization) forwarded; forwarded mutations carry the page request's
+    // _csrf. UI code never imports domain services or the CP client.
+    const uiParseJson = (raw: string | Buffer | null): unknown => {
+      if (raw == null) return undefined;
+      try {
+        return JSON.parse(typeof raw === "string" ? raw : raw.toString("utf8"));
+      } catch {
+        return undefined;
+      }
+    };
+    const uiRouter = createUiRouter();
+    uiRouter.use(environmentUiModule());
+    // UX002 (S4 third holder, #130): the ONE additive registration call through
+    // the UX001 ui/ seam — execution form, execution view (escaped + bounded
+    // output), execution history with diagnostics. Legacy routes, the API002
+    // block and the UX001 module above stay untouched.
+    uiRouter.use(executionUiModule());
+    // W01 is the only production mount of the merged U03 leaf. Keep the
+    // legacy /jobs/new and /environments routes unchanged.
+    uiRouter.use(workloadCreateUiModule());
+    uiRouter.registerAll({
+      app,
+      page,
+      requireRole,
+      csrfField,
+      api: (auth, pageRequest) => (method, url, body) => {
+        const headers: Record<string, string> = { "content-type": "application/json" };
+        const cookieHeader = pageRequest.headers.cookie;
+        if (typeof cookieHeader === "string" && cookieHeader !== "") headers.cookie = cookieHeader;
+        const authorizationHeader = pageRequest.headers.authorization;
+        if (typeof authorizationHeader === "string" && authorizationHeader !== "") headers.authorization = authorizationHeader;
+        const payload =
+          method === "POST" ? JSON.stringify({ ...(body ?? {}), _csrf: auth.via === "session" ? auth.csrf : "" }) : undefined;
+        return app
+          .inject({ method, url, payload, headers })
+          .then((res) => ({ status: res.statusCode, body: uiParseJson(res.body) }));
+      },
+    });
+    for (const link of uiRouter.navLinks()) extraNav.push(link);
   }
   return { app, store, config, readContext };
 }
