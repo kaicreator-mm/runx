@@ -2,7 +2,32 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { FastifyInstance } from "fastify";
 import { createAdminServer } from "../src/server.ts";
+
+function registeredRoutes(app: FastifyInstance): string[] {
+  const tree = app.printRoutes({ commonPrefix: false });
+  const rows: string[] = [];
+  const stack: string[] = [];
+  for (const rawLine of tree.split("\n")) {
+    const line = rawLine.replace(/\r$/, "");
+    if (line.trim() === "") continue;
+    const marker = line.search(/[├└]/);
+    if (marker < 0) continue;
+    const level = marker / 4;
+    const rest = line.slice(marker + 4);
+    const match = /^(\S+) \(([^)]*)\)$/.exec(rest);
+    if (!match) throw new Error("unparsed route tree line: " + JSON.stringify(rawLine));
+    stack.length = level;
+    stack.push(match[1] as string);
+    const joined = stack.join("").replace(/\/{2,}/g, "/");
+    const routePath = joined.startsWith("/") ? joined : "/" + joined;
+    for (const method of (match[2] as string).split(", ")) {
+      if (method !== "HEAD") rows.push(method + " " + routePath);
+    }
+  }
+  return rows.sort();
+}
 
 describe("Admin-Web production shell composition", () => {
   it("serves the SPA for browser routes and leaves JSON/API authority with existing registrars", async () => {
@@ -21,6 +46,27 @@ describe("Admin-Web production shell composition", () => {
     });
     await app.ready();
     try {
+      const routes = registeredRoutes(app);
+      for (const route of [
+        "GET /", "GET /login", "GET /account", "GET /jobs", "GET /jobs/new",
+        "GET /jobs/:id", "GET /leases", "GET /images", "GET /images/:id",
+        "GET /instances/:id", "GET /network", "GET /storage", "GET /topo",
+        "GET /settings", "GET /woodpecker", "GET /users", "GET /tokens",
+        "GET /reports", "GET /reports/:file", "GET /audit", "GET /v06",
+      ]) expect(routes, route).not.toContain(route);
+      for (const route of [
+        "GET /market", "GET /nodes", "GET /selftest",
+        "GET /api/v1/me", "GET /api/v1/summary",
+        "GET /api/v2/admin/bootstrap",
+        "POST /images/build", "POST /images/bake-full",
+        "POST /market/poller/preview", "POST /market/poller/start",
+        "POST /market/poller/stop", "POST /market/poller/now",
+        "POST /nodes/start", "POST /nodes/:id/stop", "POST /selftest",
+        "POST /jobs", "POST /jobs/:id/cancel",
+        "POST /leases/:id/release", "POST /users",
+        "POST /tokens/:id/revoke", "POST /account/password",
+      ]) expect(routes, route).toContain(route);
+
       const login = await app.inject({
         method: "POST", url: "/api/v2/admin/login",
         headers: { origin: "http://localhost:80" },
