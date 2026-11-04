@@ -155,8 +155,11 @@ export const api = {
   leases: () => requestJson<LeaseFeed>("/api/v2/admin/leases"),
   environments: () => requestJson<EnvironmentFeed>("/api/v1/environments"),
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),
-  runtimeRevision: (id:string) => requestJson<unknown>(
-    "/api/v1/runtime-revisions/"+encodeURIComponent(id).replace(/\\./g,"%2E")),
+  runtimeRevision: (id:string) => {
+    if (id === "." || id === "..") return Promise.reject(new ApiFailure(400, "invalid_revision_id"));
+    return requestJson<unknown>(
+      "/api/v1/runtime-revisions/"+encodeURIComponent(id).replace(/\./g,"%2E"));
+  },
   createJobFromRevision: (body:Record<string,unknown>) =>
     requestJson<{ok:true;result:JobFromRevisionResult}>("/api/v1/jobs/from-revision",{method:"POST",body}),
   jobDetail: (id:string) => requestJson<JobDetailFeed>(
