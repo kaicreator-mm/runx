@@ -213,7 +213,7 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
       const build = await runtime.nodeImages.buildFromInstance({ provider, region, instance_id: instanceId, name });
       audit(auth, "image.build", name, `从 ${build.provider}/${build.region} 实例 ${instanceId} 构建开机镜像`);
       return reply.redirect(
-        "/images?ok=" + encodeURIComponent(`构建已发起（${build.provider}/${build.region}，镜像 ${build.image_id ?? "创建中"}）——云侧约需几分钟，点击“刷新镜像状态”查看进度`),
+        "/images?ok=" + encodeURIComponent(`构建已发起（${build.provider}/${build.region}，镜像 ${build.image_id ?? "创建中"}）——任务可能需要几分钟，点击“刷新镜像状态”查看进度`),
       );
     } catch (err) {
       return reply.redirect("/images?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
@@ -251,7 +251,7 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
         waitSeconds: waitMinutes * 60,
       });
       audit(auth, "image.bakeFull", name, `一键构建（${provider}/${region}，等待 ${waitMinutes} 分钟）`);
-      return reply.redirect("/images?ok=" + encodeURIComponent(`一键构建已发起（${build.id}）：开临时实例 → 执行脚本 → 固化镜像，全程 10-40 分钟，点击“刷新镜像状态”查看进度`));
+      return reply.redirect("/images?ok=" + encodeURIComponent(`一键构建已发起（${build.id}）：开临时实例 → 执行脚本 → 固化镜像，点击“刷新镜像状态”查看进度`));
     } catch (err) {
       return reply.redirect("/images?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
     }
