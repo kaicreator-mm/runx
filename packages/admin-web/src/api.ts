@@ -1,6 +1,7 @@
 /**
- * Admin-Web HTTP client: ONLY same-origin /api/**, session cookies, JSON.
- * Fail closed on redirects/HTML/unknown transport; never talk directly to CP.
+ * Admin-Web HTTP client: same-origin JSON only. The bounded legacy compatibility
+ * paths are existing admin actions with the same session/CSRF/audit authority;
+ * all other requests remain restricted to /api/**. Never talk directly to CP.
  */
 export type AdminRole = "viewer" | "operator" | "admin";
 export interface Bootstrap {
@@ -33,6 +34,23 @@ export interface ImageRevision {
   revision_id:string;created_at:string;build_source:string;
   images:{provider:string;region:string;image_id:string}[];
 }
+export interface MarketPollerStatus {
+  running:boolean;intervalMs:number;runs:number;durationMs:number|null;
+  lastRunAt:string|null;lastError:string|null;
+  regions:{provider:string;region:string;offers:number;error?:string|null}[];
+}
+export interface MarketPollerFeed {
+  ok:true;available:boolean;status:MarketPollerStatus|null;
+  savedIntervalSeconds:number|null;observedAt:string;
+}
+export interface LocalNodeRow {
+  node_id:string;running:boolean;cpu:number;memory_gib:number;arch:string;started_at:string|null;
+}
+export interface LocalNodesFeed {ok:true;available:boolean;nodes:LocalNodeRow[]|null}
+export interface SelfTestFeed {ok:true;available:boolean}
+export interface SelfTestCheck {pass:boolean;name:string;detail:string}
+export interface SelfTestResult {ok:true;pass:boolean;checks:SelfTestCheck[]}
+
 export interface ImageBuild {
   id:string;provider:string;region:string;name:string;state:string;
   image_id:string|null;error:string|null;
@@ -105,7 +123,14 @@ export class ApiFailure extends Error {
 export async function requestJson<T>(
   path: string, options?: { method?: "GET" | "POST"; body?: Record<string, unknown> },
 ): Promise<T> {
-  if (!/^\/api\/(?:v1|v2)\/[a-zA-Z0-9/_?=&%~-]*$/.test(path) || path.includes("//")) {
+  const compatibilityPaths = new Set([
+    "/market", "/market/poller/preview", "/market/poller/start",
+    "/market/poller/stop", "/market/poller/now",
+    "/nodes", "/nodes/start", "/selftest",
+  ]);
+  const compatibilityNodeStop = /^\/nodes\/(?!\.{1,2}$)[A-Za-z0-9_.:-]{1,128}\/stop$/.test(path);
+  const apiPath = /^\/api\/(?:v1|v2)\/[a-zA-Z0-9/_?=&%~-]*$/.test(path);
+  if ((!apiPath && !compatibilityPaths.has(path) && !compatibilityNodeStop) || path.includes("//")) {
     throw new ApiFailure(400, "invalid_api_path");
   }
   const res = await fetch(path, {
@@ -142,6 +167,29 @@ export function adminUserActionPath(name: string, action: "status" | "password")
   return "/api/v2/admin/users/~" + encodeURIComponent(name) + "/" + action;
 }
 export const api = {
+  marketStatus: () => requestJson<MarketPollerFeed>("/market"),
+  marketPreview: (body:{_csrf:string;_form_revision:string;interval_mode:"recommended"|"custom";interval_seconds?:string}) =>
+    requestJson<{ok:true;mode:string;intervalSeconds:number}>("/market/poller/preview",{method:"POST",body}),
+  marketStart: (csrf:string,intervalSeconds:string) =>
+    requestJson<{ok:true;accepted:true;intervalSeconds:number}>("/market/poller/start",
+      {method:"POST",body:{_csrf:csrf,interval_seconds:intervalSeconds}}),
+  marketStop: (csrf:string) =>
+    requestJson<{ok:true;accepted:true}>("/market/poller/stop",{method:"POST",body:{_csrf:csrf}}),
+  marketNow: (csrf:string) =>
+    requestJson<{ok:true;accepted:true}>("/market/poller/now",{method:"POST",body:{_csrf:csrf}}),
+  localNodes: () => requestJson<LocalNodesFeed>("/nodes"),
+  startLocalNode: (body:{_csrf:string;node_id:string;cpu:number;memory_gib:number;arch:string}) =>
+    requestJson<{ok:true;accepted:true;node:LocalNodeRow}>("/nodes/start",{method:"POST",body}),
+  stopLocalNode: (id:string,csrf:string) => {
+    if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(id) || id === "." || id === "..") {
+      return Promise.reject(new ApiFailure(400,"invalid_local_node_id"));
+    }
+    return requestJson<{ok:true;accepted:true;nodeId:string}>(
+      "/nodes/"+encodeURIComponent(id)+"/stop",{method:"POST",body:{_csrf:csrf}});
+  },
+  selfTestStatus: () => requestJson<SelfTestFeed>("/selftest"),
+  runSelfTest: (csrf:string) =>
+    requestJson<SelfTestResult>("/selftest",{method:"POST",body:{_csrf:csrf}}),
   bootstrap: () => requestJson<Bootstrap>("/api/v2/admin/bootstrap"),
   summary: () => requestJson<Summary>("/api/v2/admin/summary"),
   images: () => requestJson<ImagesFeed>("/api/v2/admin/images"),
