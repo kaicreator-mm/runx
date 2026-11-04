@@ -1,0 +1,201 @@
+# SEP01 R1 — Frozen Task Pack Set (v0.6.3 Admin-Web)
+
+Pack set identity: Admin-Web SEP01 R1 / Task Pack set R1. Each section is a distinct immutable Task Pack; Task Issues reference the exact section in this comment. Live execution DAG remains GitHub-native Issue Dependencies, not this planning table.
+
+## Task Pack — SEP02-03-BASE / #759 — foundation
+
+- Version / integration target: v0.6.3 / version/v0.6.3
+- Frozen planning baseline: 5b451d0b162b58548b37f034f6fcede7a7a5e20a
+- Authority: #725 Owner freeze comment 6569657153; SEP01 R1 matrix #725 comment 6569401168; UX research #725 comment 6569412738; Web-first ownership #696 comment 6556893153; ADS 4.18.0 pin 2c395c55569fe2edf3f4135f12d3d069e526d0b7 (PR #639 / R2 #641).
+- Profiles: profiles/languages/typescript.md at the pinned ADS revision.
+- Project override: .dev-standard/PROJECT_OVERRIDES.md — A1_MANUAL_PROTOCOL; GitHub-native manual single-writer admission; Node>=24; self-hosted Woodpecker; no GitHub Actions.
+- Review / validation: required independent exact-SHA Review; concern-scoped validation; Node>=24 AST/syntax + backend/frontend typecheck preflight EXIT=0 before any CI; focused negatives + package tests/build; self-hosted Woodpecker exact-SHA SUCCESS. Unexecuted gates remain NOT_RUN.
+- Execution: Web Builder after a current JIT Execution Pack and accepted DISPATCH_CLAIMED; one active writer per protected scope. Local Agent is reserved for final real browser/host E3 only.
+- Task Learning: TASK_LEARNING=NONE_MATERIAL unless durable, source-bound reusable evidence is actually produced.
+- Dependencies: none (root task).
+- Goal: qualify and integrate the standalone Admin-Web shell, JSON gateway and already staged base page families as one current, exact-source foundation for SEP04.
+- Candidate inputs (not PASS and not permission): PR #727 head ed90d7e67aac4baa6c5b29aad4a93f096b65ae03; PR #738 head f624e0e11b074202449c825e50f13ed669a11057; combined PR #753 head 9695a340f7083100c8195935dd36e96773567efc. Reconcile/rebase against the frozen baseline; no historical test/CI result transfers.
+- Allowed write set (exact union of the three staged candidate diffs):
+- .woodpecker/v063-admin-parity-verify.yaml
+- .woodpecker/v063-admin-split-verify.yaml
+- package.json
+- packages/admin-web/README.md
+- packages/admin-web/package.json
+- packages/admin-web/public/app.css
+- packages/admin-web/public/index.html
+- packages/admin-web/scripts/build.mjs
+- packages/admin-web/scripts/serve.mjs
+- packages/admin-web/src/api.ts
+- packages/admin-web/src/environment-projection.ts
+- packages/admin-web/src/form.ts
+- packages/admin-web/src/main.ts
+- packages/admin-web/src/search.ts
+- packages/admin-web/test/boundary.test.ts
+- packages/admin-web/test/environment-projection.test.ts
+- packages/admin-web/test/job-details.test.ts
+- packages/admin-web/test/pool.test.ts
+- packages/admin-web/test/search.test.ts
+- packages/admin-web/test/standalone.test.ts
+- packages/admin-web/tsconfig.build.json
+- packages/admin-web/tsconfig.json
+- packages/admin-web/vitest.config.ts
+- packages/admin/src/auth-policy.ts
+- packages/admin/src/routes/admin-web-ci.ts
+- packages/admin/src/routes/admin-web-images.ts
+- packages/admin/src/routes/admin-web-jobs.ts
+- packages/admin/src/routes/admin-web-json.ts
+- packages/admin/src/routes/admin-web-pool.ts
+- packages/admin/src/routes/admin-web-ssh.ts
+- packages/admin/src/routes/auth-routes.ts
+- packages/admin/src/routes/settings-routes.ts
+- packages/admin/src/server-context.ts
+- packages/admin/src/server.ts
+- packages/admin/src/services/lease-projection.ts
+- packages/admin/src/services/submit-defaults.ts
+- packages/admin/test/admin-web-ci.test.ts
+- packages/admin/test/admin-web-images.test.ts
+- packages/admin/test/admin-web-jobs.test.ts
+- packages/admin/test/admin-web-json.test.ts
+- packages/admin/test/admin-web-pool.test.ts
+- packages/admin/test/admin-web-resources.test.ts
+- packages/admin/test/admin-web-route-freeze-delta.test.ts
+- packages/admin/test/admin-web-ssh.test.ts
+- pnpm-lock.yaml
+- scripts/check-admin-web-syntax.mjs
+- Acceptance: (1) standalone packages/admin-web builds independently with no SSR import or direct CP/secret authority; (2) same-origin JSON gateway retains existing AdminStore, LoginGuard, session, RBAC, CSRF, tenant and CP authority; JSON failures never redirect to HTML; (3) base overview/jobs/capabilities/settings/audit/resources/environments/executions/tokens/integrations/images/SSH plus jobs detail/log/cancel, pool and bounded search are real routes or truthfully disabled; (4) unknown/outage is never fabricated as zero/healthy; (5) 98 legacy verb+path behavioral inventory remains unchanged and successor JSON delta is explicit; (6) no old SSR deletion; (7) final candidate is a single PR targeting version/v0.6.3 with exact-SHA evidence.
+- Required evidence: AST/syntax preflight; backend and frontend typecheck; focused JSON/security/route/search/job/pool/image/CI/SSH tests; full Admin-Web frontend/backend tests; build; self-hosted Woodpecker parity pipeline on exact SHA; independent Review. Historical T09 exact-set failure must be reconciled without weakening frozen behavior/security assertions.
+- Forbidden: modifying unrelated CP/provider/domain sources; changing main; production deployment; live cloud/Host effects; paid APIs/models; GitHub Actions; SSR removal; relaxing auth/tenant/CSRF/secret boundaries.
+- Write-set note: this root task owns shared shell/composition paths only until DONE. All SEP04 feature tasks are blocked by #759; no overlapping active Builder is permitted.
+- Review policy: required. Validation scope: integration. Validation owner: Builder authors deterministic evidence; independent Validator/Reviewer verifies exact SHA; Woodpecker is CI owner.
+- L3: not-required — SEP01 R1 + this Task Pack freeze the bounded UI/API contract; any new architecture/security semantic decision routes to Owner/Product/L2.
+- Agent freedom: F1_BOUNDED_IMPLEMENTATION. JIT branch: true. Execution Pack: JIT.
+---
+## Task Pack — SEP04-A / #728 — resources and leases
+
+- Version / integration target: v0.6.3 / version/v0.6.3
+- Frozen planning baseline: 5b451d0b162b58548b37f034f6fcede7a7a5e20a
+- Authority: #725 Owner freeze comment 6569657153; SEP01 R1 matrix #725 comment 6569401168; UX research #725 comment 6569412738; Web-first ownership #696 comment 6556893153; ADS 4.18.0 pin 2c395c55569fe2edf3f4135f12d3d069e526d0b7 (PR #639 / R2 #641).
+- Profiles: profiles/languages/typescript.md at the pinned ADS revision.
+- Project override: .dev-standard/PROJECT_OVERRIDES.md — A1_MANUAL_PROTOCOL; GitHub-native manual single-writer admission; Node>=24; self-hosted Woodpecker; no GitHub Actions.
+- Review / validation: required independent exact-SHA Review; concern-scoped validation; Node>=24 AST/syntax + backend/frontend typecheck preflight EXIT=0 before any CI; focused negatives + package tests/build; self-hosted Woodpecker exact-SHA SUCCESS. Unexecuted gates remain NOT_RUN.
+- Execution: Web Builder after a current JIT Execution Pack and accepted DISPATCH_CLAIMED; one active writer per protected scope. Local Agent is reserved for final real browser/host E3 only.
+- Task Learning: TASK_LEARNING=NONE_MATERIAL unless durable, source-bound reusable evidence is actually produced.
+- Dependencies: SEP02-03-BASE (#759).
+- Goal: implement tenant-pinned resource/lease/node/network/storage/topology JSON APIs and corresponding standalone Admin-Web resource screens; preserve truthful unknown/outage states.
+- Allowed write set: packages/admin/src/api-v2/resources/**; packages/admin-web/src/screens/resources/**; packages/admin/test/admin-web-resources*.test.ts; packages/admin-web/test/resources*.test.ts.
+- Acceptance: resource inventory and detail are object-oriented; every read and mutation is server-side role/tenant/object-owner checked; lease release and SSH/WebSSH actions have explicit confirmation, bounded authority and audit; node start/stop is not confused with Cell worker lifecycle; network/storage/topology only display authoritative evidence; image build/bake only appears when backed by real API and explicit action authority; unknown or partial feeds never render healthy/zero; malformed/foreign/CSRF/stale/unauthorized requests have zero side effect.
+- Required evidence: backend/frontend syntax and typecheck preflight; focused resource/lease/node/SSH/network/storage tests; security negatives; Admin-Web package tests/build; exact-SHA Woodpecker; independent Review. No real cloud/SSH/Host operation in deterministic tests.
+- Forbidden: server.ts, api.ts, main.ts, serve.mjs, shared navigation, central auth/CP composition, other task paths, legacy SSR deletion, direct browser CP calls, secret reflection, production/cloud effects.
+- Review policy: required. Validation scope: concern. Validation owner: Builder + independent Validator/Reviewer; CI by Woodpecker.
+- L3: not-required — no new authority or API contract beyond SEP01; contradictions route to Owner. Agent freedom: F1_BOUNDED_IMPLEMENTATION. JIT branch: true. Execution Pack: JIT.
+---
+## Task Pack — SEP04-B / #729 — environments and executions
+
+- Version / integration target: v0.6.3 / version/v0.6.3
+- Frozen planning baseline: 5b451d0b162b58548b37f034f6fcede7a7a5e20a
+- Authority: #725 Owner freeze comment 6569657153; SEP01 R1 matrix #725 comment 6569401168; UX research #725 comment 6569412738; Web-first ownership #696 comment 6556893153; ADS 4.18.0 pin 2c395c55569fe2edf3f4135f12d3d069e526d0b7 (PR #639 / R2 #641).
+- Profiles: profiles/languages/typescript.md at the pinned ADS revision.
+- Project override: .dev-standard/PROJECT_OVERRIDES.md — A1_MANUAL_PROTOCOL; GitHub-native manual single-writer admission; Node>=24; self-hosted Woodpecker; no GitHub Actions.
+- Review / validation: required independent exact-SHA Review; concern-scoped validation; Node>=24 AST/syntax + backend/frontend typecheck preflight EXIT=0 before any CI; focused negatives + package tests/build; self-hosted Woodpecker exact-SHA SUCCESS. Unexecuted gates remain NOT_RUN.
+- Execution: Web Builder after a current JIT Execution Pack and accepted DISPATCH_CLAIMED; one active writer per protected scope. Local Agent is reserved for final real browser/host E3 only.
+- Task Learning: TASK_LEARNING=NONE_MATERIAL unless durable, source-bound reusable evidence is actually produced.
+- Dependencies: SEP02-03-BASE (#759).
+- Goal: migrate environment and execution lifecycle to typed JSON APIs and dynamic Admin-Web forms while preserving API002 authority, READY/revision/generation fences and true asynchronous operation states.
+- Allowed write set: packages/admin/src/api-v2/environments/**; packages/admin-web/src/screens/environments/**; packages/admin/test/admin-web-environments*.test.ts; packages/admin-web/test/environments*.test.ts.
+- Acceptance: create/build/save/release/resume/delete/execute flows use authoritative server contracts; READY/runtime revision, tenant/object ownership, generation/revision and idempotency are checked server-side; forms are schema/capability-driven with review/impact confirmation; accepted/queued/running/succeeded/failed/cancelled remain distinct; operation IDs, logs and artifacts have provenance and safe access; ambiguous operations are never shown as successful; destructive actions require explicit confirmation; replay/duplicate/foreign/stale/CSRF negatives have zero unauthorized effect.
+- Required evidence: Node>=24 syntax/AST + typecheck preflight; focused API002, lifecycle, idempotency, async-state and artifact tests; package suites/build; exact-SHA Woodpecker; independent Review. No production runtime or cloud execution in deterministic tests.
+- Forbidden: central composition files, resource/integration/identity modules, direct CP authority in browser, bypass of API002, fake READY/terminal state, SSR deletion, cloud/prod/Host effects.
+- Review policy: required. Validation scope: concern. Validation owner: Builder + independent Validator/Reviewer; CI by Woodpecker.
+- L3: not-required — bounded by existing API002 and frozen SEP01 contract. Agent freedom: F1_BOUNDED_IMPLEMENTATION. JIT branch: true. Execution Pack: JIT.
+---
+## Task Pack — SEP04-C / #730 — identity and admin
+
+- Version / integration target: v0.6.3 / version/v0.6.3
+- Frozen planning baseline: 5b451d0b162b58548b37f034f6fcede7a7a5e20a
+- Authority: #725 Owner freeze comment 6569657153; SEP01 R1 matrix #725 comment 6569401168; UX research #725 comment 6569412738; Web-first ownership #696 comment 6556893153; ADS 4.18.0 pin 2c395c55569fe2edf3f4135f12d3d069e526d0b7 (PR #639 / R2 #641).
+- Profiles: profiles/languages/typescript.md at the pinned ADS revision.
+- Project override: .dev-standard/PROJECT_OVERRIDES.md — A1_MANUAL_PROTOCOL; GitHub-native manual single-writer admission; Node>=24; self-hosted Woodpecker; no GitHub Actions.
+- Review / validation: required independent exact-SHA Review; concern-scoped validation; Node>=24 AST/syntax + backend/frontend typecheck preflight EXIT=0 before any CI; focused negatives + package tests/build; self-hosted Woodpecker exact-SHA SUCCESS. Unexecuted gates remain NOT_RUN.
+- Execution: Web Builder after a current JIT Execution Pack and accepted DISPATCH_CLAIMED; one active writer per protected scope. Local Agent is reserved for final real browser/host E3 only.
+- Task Learning: TASK_LEARNING=NONE_MATERIAL unless durable, source-bound reusable evidence is actually produced.
+- Dependencies: SEP02-03-BASE (#759).
+- Goal: complete standalone identity/admin parity with one auth owner, server-enforced RBAC/CSRF/tenant, write-only secrets, audit and safe session invalidation.
+- Allowed write set — preserve the Owner-approved #730 amendment exactly:
+- packages/admin/src/api-v2/identity/**
+- packages/admin/src/routes/admin-web-identity.ts
+- packages/admin/src/server.ts (central identity route registration only)
+- packages/admin-web/src/screens/identity/**
+- packages/admin-web/src/api.ts (typed same-origin identity methods only)
+- packages/admin-web/src/main.ts (identity screen/navigation/deep-link integration only)
+- packages/admin-web/scripts/serve.mjs (static /account deep-link allowlist only)
+- packages/admin/test/admin-web-identity.test.ts
+- packages/admin/test/admin-web-route-freeze-delta.test.ts
+- packages/admin-web/test/identity.test.ts
+- packages/admin-web/test/search.test.ts (only /search + /account allowlist assertion)
+- .woodpecker/v063-admin-parity-verify.yaml (only add the focused identity test to the existing pipeline)
+- Acceptance: complete the current PR #757 candidate only after #759 is integrated and this Task's own current JIT Claim is accepted; preserve exact Owner-amended write set; repair the P2 username mismatch to canonical [A-Za-z0-9_.-]{2,48} and test two-character valid plus one/49-character invalid boundaries; preserve CSRF, foreign-tenant 404, self-operation 403, stale-state 409, password reset/session invalidation, audit and no-secret-echo behavior; update route-delta inventory without weakening 98 legacy oracles.
+- Candidate input only: PR #757 staged head bb16a33a780ef82a7997be583f181c59bdb261ec; local PRECI evidence is historical input only, no Woodpecker check on that SHA, P2 outstanding.
+- Forbidden: any path not listed above; any other Task's paths; no broad edits to server.ts, api.ts, main.ts, or CI beyond explicitly approved identity-only hunks; no SSR deletion, version/main write, deployment, real Host effect or paid API.
+- Review policy: required. Validation scope: concern. Validation owner: Builder + independent Validator/Reviewer; CI by Woodpecker.
+- L3: not-required — identity authority is frozen by existing AdminStore/session/RBAC contracts; any semantic change routes to Owner. Agent freedom: F1_BOUNDED_IMPLEMENTATION. JIT branch: true. Execution Pack: JIT.
+---
+## Task Pack — SEP04-D / #731 — integrations and diagnostics
+
+- Version / integration target: v0.6.3 / version/v0.6.3
+- Frozen planning baseline: 5b451d0b162b58548b37f034f6fcede7a7a5e20a
+- Authority: #725 Owner freeze comment 6569657153; SEP01 R1 matrix #725 comment 6569401168; UX research #725 comment 6569412738; Web-first ownership #696 comment 6556893153; ADS 4.18.0 pin 2c395c55569fe2edf3f4135f12d3d069e526d0b7 (PR #639 / R2 #641).
+- Profiles: profiles/languages/typescript.md at the pinned ADS revision.
+- Project override: .dev-standard/PROJECT_OVERRIDES.md — A1_MANUAL_PROTOCOL; GitHub-native manual single-writer admission; Node>=24; self-hosted Woodpecker; no GitHub Actions.
+- Review / validation: required independent exact-SHA Review; concern-scoped validation; Node>=24 AST/syntax + backend/frontend typecheck preflight EXIT=0 before any CI; focused negatives + package tests/build; self-hosted Woodpecker exact-SHA SUCCESS. Unexecuted gates remain NOT_RUN.
+- Execution: Web Builder after a current JIT Execution Pack and accepted DISPATCH_CLAIMED; one active writer per protected scope. Local Agent is reserved for final real browser/host E3 only.
+- Task Learning: TASK_LEARNING=NONE_MATERIAL unless durable, source-bound reusable evidence is actually produced.
+- Dependencies: SEP02-03-BASE (#759).
+- Goal: complete standalone integrations/diagnostics parity for Woodpecker, MCP, audit, reports and verification using only authoritative backend capability and status.
+- Allowed write set: packages/admin/src/api-v2/integrations/**; packages/admin-web/src/screens/integrations/**; packages/admin/test/admin-web-integrations*.test.ts; packages/admin-web/test/integrations*.test.ts.
+- Acceptance: Woodpecker settings/scaler controls are server-role-gated, audited, confirmed and preserve secrets as write-only; MCP capability/status is read from authoritative registered sources and never fabricated; audit/report/verification is read-only unless an explicitly authorized diagnostic action exists; report paths and rendered content are traversal/XSS safe; provenance/freshness is visible; no secret is reflected; unknown/unavailable is not healthy/zero; malformed/foreign/CSRF/role/secret-leak negatives produce zero unauthorized effect.
+- Required evidence: Node>=24 preflight; focused backend/frontend tests for Woodpecker/MCP/audit/report/verification; security negatives and secret scans; package build/test; exact-SHA Woodpecker; independent Review. No live scaler/cloud/MCP production action in deterministic tests.
+- Forbidden: central composition files, identity/resources/environments paths, direct CP/provider authority from browser, secret reflection, SSR deletion, GitHub Actions, paid API, production/cloud/Host effects.
+- Review policy: required. Validation scope: concern. Validation owner: Builder + independent Validator/Reviewer; CI by Woodpecker.
+- L3: not-required — frozen SEP01 authority boundary is sufficient; semantic changes route to Owner. Agent freedom: F1_BOUNDED_IMPLEMENTATION. JIT branch: true. Execution Pack: JIT.
+---
+## Task Pack — SEP04-I / #760 — central integration writer
+
+- Version / integration target: v0.6.3 / version/v0.6.3
+- Frozen planning baseline: 5b451d0b162b58548b37f034f6fcede7a7a5e20a
+- Authority: #725 Owner freeze comment 6569657153; SEP01 R1 matrix #725 comment 6569401168; UX research #725 comment 6569412738; Web-first ownership #696 comment 6556893153; ADS 4.18.0 pin 2c395c55569fe2edf3f4135f12d3d069e526d0b7 (PR #639 / R2 #641).
+- Profiles: profiles/languages/typescript.md at the pinned ADS revision.
+- Project override: .dev-standard/PROJECT_OVERRIDES.md — A1_MANUAL_PROTOCOL; GitHub-native manual single-writer admission; Node>=24; self-hosted Woodpecker; no GitHub Actions.
+- Review / validation: required independent exact-SHA Review; concern-scoped validation; Node>=24 AST/syntax + backend/frontend typecheck preflight EXIT=0 before any CI; focused negatives + package tests/build; self-hosted Woodpecker exact-SHA SUCCESS. Unexecuted gates remain NOT_RUN.
+- Execution: Web Builder after a current JIT Execution Pack and accepted DISPATCH_CLAIMED; one active writer per protected scope. Local Agent is reserved for final real browser/host E3 only.
+- Task Learning: TASK_LEARNING=NONE_MATERIAL unless durable, source-bound reusable evidence is actually produced.
+- Dependencies: SEP04-A (#728), SEP04-B (#729), SEP04-C (#730), SEP04-D (#731).
+- Goal: one serial integration writer composes implemented domain registrars/screens into the standalone Admin-Web shell and self-hosted CI without re-implementing domain logic.
+- Allowed write set: packages/admin/src/server.ts (registrar composition only); packages/admin-web/src/api.ts (typed method aggregation only); packages/admin-web/src/main.ts (router/navigation/page composition only); packages/admin-web/scripts/serve.mjs (static deep-link allowlist only); .woodpecker/v063-admin-parity-verify.yaml (test/build/preflight list only); packages/admin/test/admin-web-route-freeze-delta.test.ts (successor route inventory only); packages/admin/test/admin-web-integration.test.ts; packages/admin-web/test/navigation.test.ts.
+- Single-writer rule: MUST NOT start until #730 is DONE and its claim is terminal/released; after that it is the sole active writer for all listed shared composition files. No feature Task may edit these paths.
+- Acceptance: all #728–#731 API registrars and screens are reachable through one router and one backend composition; no duplicate auth/CP owner; every nav/deep link maps to a real screen or truthful disabled state; JSON API never falls through to HTML; exact successor route inventory reconciles all 98 legacy routes plus current successor routes; CI includes all feature test suites and syntax/typecheck preflight before tests.
+- Required evidence: Node>=24 syntax/AST + both typechecks before CI; route parity and security negatives; complete package tests/build; self-hosted Woodpecker exact-SHA SUCCESS; independent Review.
+- Forbidden: domain business logic in central files; changes to feature modules outside integration hunks; SSR deletion (reserved to #732); main/version deployment or real Host effects.
+- Review policy: required. Validation scope: integration. Validation owner: Builder + independent Validator/Reviewer; CI by Woodpecker.
+- L3: not-required — integration only, no new domain semantics. Agent freedom: F1_BOUNDED_IMPLEMENTATION. JIT branch: true. Execution Pack: JIT.
+---
+## Task Pack — SEP05 / #732 — atomic single-UI cutover
+
+- Version / integration target: v0.6.3 / version/v0.6.3
+- Frozen planning baseline: 5b451d0b162b58548b37f034f6fcede7a7a5e20a
+- Authority: #725 Owner freeze comment 6569657153; SEP01 R1 matrix #725 comment 6569401168; UX research #725 comment 6569412738; Web-first ownership #696 comment 6556893153; ADS 4.18.0 pin 2c395c55569fe2edf3f4135f12d3d069e526d0b7 (PR #639 / R2 #641).
+- Profiles: profiles/languages/typescript.md at the pinned ADS revision.
+- Project override: .dev-standard/PROJECT_OVERRIDES.md — A1_MANUAL_PROTOCOL; GitHub-native manual single-writer admission; Node>=24; self-hosted Woodpecker; no GitHub Actions.
+- Review / validation: required independent exact-SHA Review; concern-scoped validation; Node>=24 AST/syntax + backend/frontend typecheck preflight EXIT=0 before any CI; focused negatives + package tests/build; self-hosted Woodpecker exact-SHA SUCCESS. Unexecuted gates remain NOT_RUN.
+- Execution: Web Builder after a current JIT Execution Pack and accepted DISPATCH_CLAIMED; one active writer per protected scope. Local Agent is reserved for final real browser/host E3 only.
+- Task Learning: TASK_LEARNING=NONE_MATERIAL unless durable, source-bound reusable evidence is actually produced.
+- Dependencies: SEP04-I (#760).
+- Goal: one controlled cutover so browser routes serve only standalone Admin-Web and old Fastify SSR presentation is removed without deleting required JSON/public APIs or security behavior.
+- Allowed write set: packages/admin/src/pages.ts; packages/admin/src/ui/**; packages/admin/src/routes/** (SSR presentation routes only; preserve required JSON/API registrars); packages/admin-web/**; packages/admin/test/**; .woodpecker/v063-admin-parity-verify.yaml; packages/admin/src/server.ts (cutover composition only).
+- Acceptance: every one of 98 legacy routes is classified and mapped to a new UI screen, preserved public JSON API, compatibility API with sunset, or explicit Owner-approved retirement; root/login/deep links serve only Admin-Web; /api/** stays JSON-only and never SPA-fallbacks; obsolete SSR page/template/CSS/JS registrations are removed; auth/session/LoginGuard/RBAC/CSRF/tenant/CP/audit/secret/idempotency and behavioral/security negatives remain; no two Admin UIs are simultaneously exposed; final route delta and no-orphan-link checks are exact.
+- Required evidence: Node>=24 preflight before CI; full backend/frontend tests and build; all 98 legacy behavioral/security oracles reconciled (never weaken tests to make green); self-hosted Woodpecker exact-SHA SUCCESS; independent exact-SHA Review; then one final local real-browser/host E3 handoff. No deployment or release qualification is implied.
+- Forbidden: deleting JSON/public APIs or security owners; weakening route/security tests; GitHub Actions; main merge; production deployment; unapproved host/cloud effects; any premature SSR deletion before all dependency tasks are DONE.
+- Review policy: required. Validation scope: integration. Validation owner: Builder + independent Validator/Reviewer; final local E3 is a separate Validator role.
+- L3: not-required — cutover is bounded by frozen route matrix and explicit retirement decisions; any unclassified route blocks. Agent freedom: F1_BOUNDED_IMPLEMENTATION. JIT branch: true. Execution Pack: JIT.
+---
+## Global out-of-scope
+No main writes or merges, no production deployment, no early SSR removal, no GitHub Actions, no paid models/API, no live cloud/provider/SSH/scaler/Host effects in deterministic work, no direct browser CP credentials or new authority owner. All source tasks target version/v0.6.3; Web-first owns source/tests/Woodpecker, local Agent only final real browser/host E3.

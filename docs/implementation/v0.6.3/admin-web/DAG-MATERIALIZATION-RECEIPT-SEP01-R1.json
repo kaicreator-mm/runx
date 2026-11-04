@@ -1,0 +1,159 @@
+{
+  "record_type": "DAG_MATERIALIZATION_RECEIPT",
+  "mutation_id": "runx-v063-admin-web-sep01-r1-add-dependency-edges-20261102",
+  "repository": "kaicreator-mm/runx",
+  "version": "v0.6.3",
+  "frozen_baseline_sha": "5b451d0b162b58548b37f034f6fcede7a7a5e20a",
+  "task_pack_blob": "7bab1ad79293d65ed9b82c3023dcced43d3f4d14",
+  "task_dag_blob": "72fbe41dfea00868ac7917426818eb43e87480c3",
+  "pre_mutation_record": "docs/implementation/v0.6.3/admin-web/DAG-MUTATION-SEP01-R1.json@bb9e44593872b634c80ff801d52567b0ec143422",
+  "owner_approval": "https://github.com/kaicreator-mm/runx/issues/725#issuecomment-6569657153",
+  "observed_on": "2026-11-02",
+  "readback_method": "GitHub REST GET /issues/{issue_number}/dependencies/blocked_by and /dependencies/blocking",
+  "expected_edge_count": 9,
+  "actual_edge_count": 9,
+  "missing_edges": [],
+  "extra_edges": [],
+  "cycles_detected": false,
+  "edges": [
+    {
+      "blocked_issue": 728,
+      "blocked_by": 759,
+      "forward_readback": "present",
+      "reverse_readback": "present"
+    },
+    {
+      "blocked_issue": 729,
+      "blocked_by": 759,
+      "forward_readback": "present",
+      "reverse_readback": "present"
+    },
+    {
+      "blocked_issue": 730,
+      "blocked_by": 759,
+      "forward_readback": "present",
+      "reverse_readback": "present"
+    },
+    {
+      "blocked_issue": 731,
+      "blocked_by": 759,
+      "forward_readback": "present",
+      "reverse_readback": "present"
+    },
+    {
+      "blocked_issue": 760,
+      "blocked_by": 728,
+      "forward_readback": "present",
+      "reverse_readback": "present"
+    },
+    {
+      "blocked_issue": 760,
+      "blocked_by": 729,
+      "forward_readback": "present",
+      "reverse_readback": "present"
+    },
+    {
+      "blocked_issue": 760,
+      "blocked_by": 730,
+      "forward_readback": "present",
+      "reverse_readback": "present"
+    },
+    {
+      "blocked_issue": 760,
+      "blocked_by": 731,
+      "forward_readback": "present",
+      "reverse_readback": "present"
+    },
+    {
+      "blocked_issue": 732,
+      "blocked_by": 760,
+      "forward_readback": "present",
+      "reverse_readback": "present"
+    }
+  ],
+  "node_readbacks": {
+    "728": {
+      "blocked_by": [
+        759
+      ],
+      "blocking": [
+        760
+      ]
+    },
+    "729": {
+      "blocked_by": [
+        759
+      ],
+      "blocking": [
+        760
+      ]
+    },
+    "730": {
+      "blocked_by": [
+        759
+      ],
+      "blocking": [
+        760
+      ]
+    },
+    "731": {
+      "blocked_by": [
+        759
+      ],
+      "blocking": [
+        760
+      ]
+    },
+    "732": {
+      "blocked_by": [
+        760
+      ],
+      "blocking": []
+    },
+    "759": {
+      "blocked_by": [],
+      "blocking": [
+        728,
+        729,
+        730,
+        731
+      ]
+    },
+    "760": {
+      "blocked_by": [
+        728,
+        729,
+        730,
+        731
+      ],
+      "blocking": [
+        732
+      ]
+    }
+  },
+  "claim_status": {
+    "728": "NOT_CLAIMED; WAITING_FOR_759_DONE",
+    "729": "NOT_CLAIMED; WAITING_FOR_759_DONE",
+    "730": "NOT_CLAIMED; WAITING_FOR_759_DONE; PR_757_WRITE_SET_PRESERVED",
+    "731": "NOT_CLAIMED; WAITING_FOR_759_DONE",
+    "732": "NOT_CLAIMED; WAITING_FOR_760_DONE",
+    "759": "DISPATCH_R1_SUPERSEDED; PACK_INVALID; NO_ACCEPTED_CLAIM; NO_SOURCE_MUTATION",
+    "760": "NOT_CLAIMED; WAITING_FOR_728_729_730_731_DONE"
+  },
+  "validation_scope": "Native GitHub Issue Dependency topology only; not product implementation, Review, Validation, CI, E3 or Release evidence.",
+  "verified_by": "ChatGPT Web Controller via GitHub connector readback; not an independent reviewer.",
+  "notes": "The earlier pre-mutation DAG record remains unchanged and correctly records the empty pre-state. This receipt records the post-mutation state. The r1 dispatch attempt was superseded and its pack marked PACK_INVALID; no accepted Claim or source mutation exists. No source code was changed and no task was made READY by this receipt.",
+  "dispatch_attempts": [
+    {
+      "dispatch_id": "runx-v063-SEP0203-BASE-builder-r1",
+      "pack_branch": "task/v0.6.3-sep02-03-base-r1",
+      "pack_head": "a2bae04b20f0d97304c64ae456691066f6e39fcb",
+      "result": "SUPERSEDED",
+      "supersede_event": "https://github.com/kaicreator-mm/runx/issues/759#issuecomment-6570608612",
+      "pack_invalid_event": "https://github.com/kaicreator-mm/runx/issues/759#issuecomment-6570609554",
+      "prior_invalid_state_event": "https://github.com/kaicreator-mm/runx/issues/759#issuecomment-6570411284",
+      "accepted_claim": false,
+      "source_mutation": false
+    }
+  ]
+}

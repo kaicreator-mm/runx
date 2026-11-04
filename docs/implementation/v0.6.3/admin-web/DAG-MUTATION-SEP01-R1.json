@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "mutation_id": "runx-v063-admin-web-sep01-r1-add-dependency-edges-20261102",
+  "mutation_class": "ADD_DEPENDENCY",
+  "requested_by": "ChatGPT Web Controller, acting under Owner authorization recorded at kaicreator-mm/runx#725 comment 6569657153",
+  "approved_by": "Project Owner approval in conversation on 2026-11-02, durably recorded at kaicreator-mm/runx#725 comment 6569657153",
+  "reason": "Materialize the Owner-frozen SEP01 R1 Task DAG as GitHub-native Issue Dependencies while preserving the common SEP02/03 foundation, four parallel SEP04 lanes, one serial central integration writer, and final SEP05 cutover.",
+  "affected_task_refs": [
+    "https://github.com/kaicreator-mm/runx/issues/759",
+    "https://github.com/kaicreator-mm/runx/issues/728",
+    "https://github.com/kaicreator-mm/runx/issues/729",
+    "https://github.com/kaicreator-mm/runx/issues/730",
+    "https://github.com/kaicreator-mm/runx/issues/731",
+    "https://github.com/kaicreator-mm/runx/issues/760",
+    "https://github.com/kaicreator-mm/runx/issues/732"
+  ],
+  "old_topology_ref": "https://github.com/kaicreator-mm/runx/issues/725#issuecomment-6569718591 (seven native blocked_by readbacks were empty; mutation not yet applied)",
+  "new_topology_ref": "https://github.com/kaicreator-mm/runx/blob/07bea2ed83a688e44a8e6adf854c4a334bbe164b/docs/implementation/v0.6.3/admin-web/TASK-DAG-R1.md (blob 72fbe41dfea00868ac7917426818eb43e87480c3)",
+  "old_edges": [],
+  "new_edges": [
+    "#728 blocked_by #759",
+    "#729 blocked_by #759",
+    "#730 blocked_by #759",
+    "#731 blocked_by #759",
+    "#760 blocked_by #728",
+    "#760 blocked_by #729",
+    "#760 blocked_by #730",
+    "#760 blocked_by #731",
+    "#732 blocked_by #760"
+  ],
+  "scope_impact": "Adds exactly nine native dependency edges and no new product scope. #759 is the shared standalone shell/JSON foundation; #728/#729/#730/#731 are parallel feature lanes after #759; #760 is the sole central integration writer after all four lanes and after #730 releases its exclusive claim; #732 is the final cutover after #760. #730 retains its exact Owner-approved PR #757 write set. No feature task may write central composition files.",
+  "release_impact": "No merge to main, no production deployment, no release qualification, no early SSR deletion, and no live cloud/provider/SSH/Host effects. All work remains version/v0.6.3 scoped.",
+  "task_pack_impact_refs": [
+    "https://github.com/kaicreator-mm/runx/issues/725#issuecomment-6569708413#SEP02-03-BASE",
+    "https://github.com/kaicreator-mm/runx/issues/725#issuecomment-6569708413#SEP04-A",
+    "https://github.com/kaicreator-mm/runx/issues/725#issuecomment-6569708413#SEP04-B",
+    "https://github.com/kaicreator-mm/runx/issues/725#issuecomment-6569708413#SEP04-C",
+    "https://github.com/kaicreator-mm/runx/issues/725#issuecomment-6569708413#SEP04-D",
+    "https://github.com/kaicreator-mm/runx/issues/725#issuecomment-6569708413#SEP04-I",
+    "https://github.com/kaicreator-mm/runx/issues/725#issuecomment-6569708413#SEP05"
+  ],
+  "review_impact": "Planning documentation PR #761 remains Draft and requires independent exact-SHA review. Each implementation PR requires independent exact-SHA Review; no review PASS is implied by this record. Any Task Pack/DAG drift requires re-review before mutation.",
+  "validation_impact_ref": "https://github.com/kaicreator-mm/runx/issues/725#issuecomment-6569718591; native blocked_by mutation/readback is pending; no source, test, CI or E3 result is claimed.",
+  "created_at": "2026-11-02T13:44:00+08:00",
+  "notes_ref": "Owner approval #725@6569657153; Task Pack set #725@6569708413; DAG plan #725@6569718591; documentation PR #761."
+}
