@@ -1,0 +1,174 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createAdminServer } from "../src/server.ts";
+
+const leases = {
+  leases: [
+    {
+      lease_id: "lease-owned", state: "Active", provider: "aliyun",
+      resource_class: "ecs", resource_id: "i-owned", region: "ap-southeast-1",
+      tenant: "default",
+    },
+    {
+      lease_id: "lease-foreign", state: "Active", provider: "aliyun",
+      resource_class: "ecs", resource_id: "i-foreign", region: "ap-southeast-1",
+      tenant: "tenant-other",
+    },
+  ],
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+async function startHarness() {
+  const dir = mkdtempSync(join(tmpdir(), "runx-legacy-image-actions-"));
+  const cpFetch = vi.fn(async (input: string | URL | Request) => {
+    if (String(input).endsWith("/v1/leases")) {
+      return new Response(JSON.stringify(leases), {
+        status: 200, headers: { "content-type": "application/json" },
+      });
+    }
+    return new Response(JSON.stringify({ error: { code: "not_found" } }), {
+      status: 404, headers: { "content-type": "application/json" },
+    });
+  });
+  vi.stubGlobal("fetch", cpFetch);
+
+  const buildFromInstance = vi.fn(async (input: {
+    provider: string; region: string; instance_id: string; name: string;
+  }) => ({ ...input, image_id: "img-created" }));
+  const bakeFull = vi.fn(async (input: {
+    provider: string; region: string; zone?: string; name: string;
+    script?: string; waitSeconds: number;
+  }) => ({ id: "bake-created", ...input }));
+  const nodeImages = {
+    revisions: () => [],
+    activeRevisionId: () => null,
+    builds: () => [],
+    register: vi.fn(),
+    buildFromInstance,
+    bakeFull,
+  };
+  const { app, store } = createAdminServer({
+    dbPath: join(dir, "admin.sqlite"),
+    bootstrapPassword: "test-password",
+    effectiveTenant: "default",
+    enableAdminWebJsonRoutes: true,
+  }, {
+    nodeImages,
+    providers: [{ name: "aliyun", real: true }],
+  } as never);
+  await app.ready();
+  const login = await app.inject({
+    method: "POST", url: "/api/v2/admin/login",
+    headers: { origin: "http://localhost:80" },
+    payload: { username: "admin", password: "test-password" },
+  });
+  const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
+  const bootstrap = await app.inject({
+    method: "GET", url: "/api/v2/admin/bootstrap", headers: { cookie },
+  });
+  return {
+    app, store, dir, cookie, csrf: bootstrap.json().csrfToken as string,
+    buildFromInstance, bakeFull, cpFetch,
+    close: async () => {
+      store.close();
+      await app.close();
+      rmSync(dir, { recursive: true, force: true });
+    },
+  };
+}
+
+describe("legacy image build/bake compatibility actions", () => {
+  it("requires session CSRF and an active lease owned by the effective tenant before image build", async () => {
+    const h = await startHarness();
+    try {
+      const noCsrf = await h.app.inject({
+        method: "POST", url: "/images/build",
+        headers: { cookie: h.cookie, origin: "http://localhost:80" },
+        payload: { instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" },
+      });
+      expect(noCsrf.statusCode).toBe(403);
+      expect(h.buildFromInstance).not.toHaveBeenCalled();
+
+      const foreign = await h.app.inject({
+        method: "POST", url: "/images/build",
+        headers: { cookie: h.cookie, origin: "http://localhost:80" },
+        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-foreign", name: "ni-test" },
+      });
+      expect(foreign.statusCode).toBe(302);
+      expect(String(foreign.headers.location)).toContain("err=");
+      expect(h.buildFromInstance).not.toHaveBeenCalled();
+
+      const malformed = await h.app.inject({
+        method: "POST", url: "/images/build",
+        headers: { cookie: h.cookie, origin: "http://localhost:80" },
+        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-owned|extra", name: "ni-test" },
+      });
+      expect(malformed.statusCode).toBe(302);
+      expect(h.buildFromInstance).not.toHaveBeenCalled();
+
+      const accepted = await h.app.inject({
+        method: "POST", url: "/images/build",
+        headers: { cookie: h.cookie, origin: "http://localhost:80" },
+        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" },
+      });
+      expect(accepted.statusCode).toBe(302);
+      expect(String(accepted.headers.location)).toContain("ok=");
+      expect(h.buildFromInstance).toHaveBeenCalledTimes(1);
+      expect(h.buildFromInstance).toHaveBeenCalledWith({
+        provider: "aliyun", region: "ap-southeast-1", instance_id: "i-owned", name: "ni-test",
+      });
+      expect(h.store.listAudit().map((entry) => entry.action)).toContain("image.build");
+    } finally {
+      await h.close();
+    }
+  });
+
+  it("rejects malformed bake parameters before the provider runtime and audits only accepted work", async () => {
+    const h = await startHarness();
+    try {
+      const headers = { cookie: h.cookie, origin: "http://localhost:80" };
+      const noCsrf = await h.app.inject({
+        method: "POST", url: "/images/bake-full", headers,
+        payload: { provider: "aliyun", region: "ap-southeast-1", name: "ni-test", wait_minutes: "5" },
+      });
+      expect(noCsrf.statusCode).toBe(403);
+      expect(h.bakeFull).not.toHaveBeenCalled();
+
+      const fractional = await h.app.inject({
+        method: "POST", url: "/images/bake-full", headers,
+        payload: { _csrf: h.csrf, provider: "aliyun", region: "ap-southeast-1",
+          name: "ni-test", wait_minutes: "2.5" },
+      });
+      expect(fractional.statusCode).toBe(302);
+      expect(h.bakeFull).not.toHaveBeenCalled();
+
+      const unconfigured = await h.app.inject({
+        method: "POST", url: "/images/bake-full", headers,
+        payload: { _csrf: h.csrf, provider: "other", region: "ap-southeast-1",
+          name: "ni-test", wait_minutes: "5" },
+      });
+      expect(unconfigured.statusCode).toBe(302);
+      expect(h.bakeFull).not.toHaveBeenCalled();
+
+      const accepted = await h.app.inject({
+        method: "POST", url: "/images/bake-full", headers,
+        payload: { _csrf: h.csrf, provider: "aliyun", region: "ap-southeast-1",
+          zone: "ap-southeast-1a", name: "ni-test", script: "echo safe-fixture",
+          wait_minutes: "5" },
+      });
+      expect(accepted.statusCode).toBe(302);
+      expect(String(accepted.headers.location)).toContain("ok=");
+      expect(h.bakeFull).toHaveBeenCalledTimes(1);
+      expect(h.bakeFull).toHaveBeenCalledWith({
+        provider: "aliyun", region: "ap-southeast-1", zone: "ap-southeast-1a",
+        name: "ni-test", script: "echo safe-fixture", waitSeconds: 300,
+      });
+      expect(h.store.listAudit().map((entry) => entry.action)).toContain("image.bakeFull");
+    } finally {
+      await h.close();
+    }
+  });
+});
