@@ -31,6 +31,9 @@ describe("Admin-Web legacy deep-link mapping", () => {
   it("rejects unsafe or malformed dynamic segments and leaves unknown paths unmapped", () => {
     expect(mapLegacyAdminPath("/jobs/%2e%2e")).toBeNull();
     expect(mapLegacyAdminPath("/images/%2Fetc")).toBeNull();
+    expect(mapLegacyAdminPath("/environments/%2e%2e/executions/exec-1")).toBeNull();
+    expect(mapLegacyAdminPath("/environments/env-1/operations/%2Fetc")).toBeNull();
+    expect(mapLegacyAdminPath("/environments/builds/%2e%2e")).toBeNull();
     expect(mapLegacyAdminPath("/unknown")).toBeNull();
     expect(mapLegacyAdminPath("/jobs")).toBeNull();
   });
