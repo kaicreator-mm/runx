@@ -131,6 +131,17 @@ describe("legacy image build/bake compatibility actions", () => {
       expect(malformed.statusCode).toBe(302);
       expect(h.buildFromInstance).not.toHaveBeenCalled();
 
+      h.buildFromInstance.mockRejectedValueOnce(new Error("provider token image-build-secret"));
+      const uncertainBuild = await h.app.inject({
+        method: "POST", url: "/images/build",
+        headers: { cookie: h.cookie, origin: "http://localhost:80" },
+        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" },
+      });
+      expect(uncertainBuild.statusCode).toBe(302);
+      expect(String(uncertainBuild.headers.location)).not.toContain("image-build-secret");
+      expect(String(uncertainBuild.headers.location)).toContain("构建结果未确认");
+      expect(h.buildFromInstance).toHaveBeenCalledTimes(1);
+
       const accepted = await h.app.inject({
         method: "POST", url: "/images/build",
         headers: { cookie: h.cookie, origin: "http://localhost:80" },
@@ -182,6 +193,17 @@ describe("legacy image build/bake compatibility actions", () => {
       });
       expect(unconfigured.statusCode).toBe(302);
       expect(h.bakeFull).not.toHaveBeenCalled();
+
+      h.bakeFull.mockRejectedValueOnce(new Error("provider token image-bake-secret"));
+      const uncertainBake = await h.app.inject({
+        method: "POST", url: "/images/bake-full", headers,
+        payload: { _csrf: h.csrf, provider: "aliyun", region: "ap-southeast-1",
+          name: "ni-test", wait_minutes: "5" },
+      });
+      expect(uncertainBake.statusCode).toBe(302);
+      expect(String(uncertainBake.headers.location)).not.toContain("image-bake-secret");
+      expect(String(uncertainBake.headers.location)).toContain("一键构建结果未确认");
+      expect(h.bakeFull).toHaveBeenCalledTimes(1);
 
       const accepted = await h.app.inject({
         method: "POST", url: "/images/bake-full", headers,
