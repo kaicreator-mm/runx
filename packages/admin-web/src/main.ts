@@ -424,7 +424,10 @@ async function images(main:HTMLElement):Promise<void> {
     panel.append(buildPanel);
     void listResourceLeasesForImageBuild().then(leases=>{
       const candidates=leases.filter(lease=>
-        lease.resourceId!==null && ["Bound","Active"].includes(lease.state));
+        typeof lease.resourceId==="string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(lease.resourceId) &&
+        typeof lease.provider==="string" && /^[a-z][a-z0-9_-]{0,63}$/.test(lease.provider) &&
+        (lease.region===null || (typeof lease.region==="string" && !lease.region.includes("|"))) &&
+        ["Bound","Active"].includes(lease.state));
       buildPanel.replaceChildren(node("h2","从运行实例构建镜像"),
         node("p","把当前租户的运行实例制作为新的 Node Image；云侧操作为异步任务。","muted"));
       const form=node("form");form.method="post";form.action="/images/build";form.className="form-grid";
@@ -554,7 +557,10 @@ async function resources(main:HTMLElement):Promise<void> {
   main.append(node("p","租约、固定池节点与拓扑均来自服务端权威 JSON 投影；未知数据不会被显示为零或健康。","muted"));
   const principal={role:session!.principal.role,csrfToken:session!.csrfToken!};
   const selectedInstance=new URLSearchParams(window.location.search).get("instance");
-  if(selectedInstance!==null)main.append(node("p","旧实例详情链接已映射到资源视图；目标实例："+selectedInstance+"。","muted"));
+  const validInstance=selectedInstance!==null && selectedInstance!=="." && selectedInstance!==".." &&
+    /^[A-Za-z0-9_.:-]{1,128}$/.test(selectedInstance);
+  if(selectedInstance!==null&&!validInstance)
+    main.append(node("p","实例 ID 无效；未执行任何操作。","error"));
   const leases=node("section",undefined,"panel");
   leases.append(node("h2","租约与安全操作"));
   const nodes=node("section",undefined,"panel");
@@ -562,7 +568,7 @@ async function resources(main:HTMLElement):Promise<void> {
   const topology=node("section",undefined,"panel");
   topology.append(node("h2","资源拓扑与网络/存储证据"));
   main.append(leases,nodes,topology);
-  await new ResourceLeasesScreen({principal}).render(leases);
+  await new ResourceLeasesScreen({principal,selectedResourceId:validInstance?selectedInstance:null}).render(leases);
   await new ResourceNodesScreen({principal}).render(nodes);
   await new ResourceTopologyScreen({principal}).render(topology);
 }
