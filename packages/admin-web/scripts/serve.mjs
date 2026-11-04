@@ -26,6 +26,16 @@ const staticTypes = {
   "/search.js": "text/javascript; charset=utf-8",
   "/app.css": "text/css; charset=utf-8",
   "/index.html": "text/html; charset=utf-8",
+  "/screens/resources/screens.js": "text/javascript; charset=utf-8",
+  "/screens/environments/mod.js": "text/javascript; charset=utf-8",
+  "/screens/environments/client/mod.js": "text/javascript; charset=utf-8",
+  "/screens/environments/projection/mod.js": "text/javascript; charset=utf-8",
+  "/screens/environments/plans/mod.js": "text/javascript; charset=utf-8",
+  "/screens/environments/pages/mod.js": "text/javascript; charset=utf-8",
+  "/screens/integrations/mcp.js": "text/javascript; charset=utf-8",
+  "/screens/integrations/reports.js": "text/javascript; charset=utf-8",
+  "/screens/integrations/verification.js": "text/javascript; charset=utf-8",
+  "/screens/identity/create-user.js": "text/javascript; charset=utf-8",
 };
 const csp = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 function jsonError(res, status, code) {
@@ -68,7 +78,7 @@ createServer(async (req,res)=>{
   }
   if (req.method !== "GET" && req.method !== "HEAD"){jsonError(res,405,"method_not_allowed");return;}
   const path=Object.hasOwn(staticTypes,url.pathname) ? url.pathname :
-    ["/","/jobs","/capabilities","/settings","/audit","/resources","/environments","/executions","/tokens","/integrations","/images","/ssh-keys","/pool","/search","/account"].includes(url.pathname) ? "/index.html" : null;
+    ["/","/jobs","/capabilities","/settings","/audit","/resources","/environments","/executions","/tokens","/integrations","/images","/ssh-keys","/pool","/search","/account","/users"].includes(url.pathname) ? "/index.html" : null;
   if (!path){jsonError(res,404,"not_found");return;}
   try {
     const data=await readFile(join(dist,path.slice(1)));
