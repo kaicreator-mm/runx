@@ -37,11 +37,11 @@ async function startHarness() {
 
   const buildFromInstance = vi.fn(async (input: {
     provider: string; region: string; instance_id: string; name: string;
-  }) => ({ ...input, image_id: "img-created" }));
+  }) => ({ ...input, image_id: "img-created", state: "creating" as const, error: null }));
   const bakeFull = vi.fn(async (input: {
     provider: string; region: string; zone?: string; name: string;
     script?: string; waitSeconds: number;
-  }) => ({ id: "bake-created", ...input }));
+  }) => ({ id: "bake-created", ...input, state: "creating" as const, error: null }));
   const register = vi.fn(() => ({
     revision_id: "rev-created", created_at: "2026-11-05T00:00:00.000Z",
     build_source: "register", notes: "", images: [],
