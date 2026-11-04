@@ -29,5 +29,7 @@ describe("Admin-Web image build and bake controls",()=>{
     expect(main).toContain('当前租户的实例候选列表不可用；状态未知，已禁用构建操作。');
     expect(main).toContain('if(!feed.providers.length)');
     expect(main).toContain('item.real?item.name+"（真实云）":item.name+"（模拟）"');
+    expect(main).toContain('selectedProvider?.real===false');
+    expect(main).toContain('模拟厂商只运行模拟流程');
   });
 });
