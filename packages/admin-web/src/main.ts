@@ -857,7 +857,8 @@ async function renderMarketPanel(main:HTMLElement):Promise<void> {
       row.append(node("td",region.provider),node("td",region.region),node("td",String(region.offers)));
       const offers=node("td");
       for(const offer of (Array.isArray(region.top)?region.top.slice(0,3):[])){
-        const link=node("a",`${offer.instance_type} · ${offer.vcpu}C/${offer.memory_gib}G · ${offer.price_per_hour} ${offer.currency}/h${offer.billing==="spot"?" · Spot":""}`);
+        const interruption=offer.billing==="spot"?` · 中断率 ${offer.interruption_rate??"?"}`:" · 按量";
+        const link=node("a",`${offer.instance_type} · ${offer.vcpu}C/${offer.memory_gib}G · ${offer.price_per_hour} ${offer.currency}/h${interruption}`);
         link.href=`/jobs/new?cpu=${encodeURIComponent(String(offer.vcpu))}&mem=${encodeURIComponent(String(offer.memory_gib))}&regions=${encodeURIComponent(region.region)}`;
         offers.append(link,node("br"));
       }
@@ -866,6 +867,12 @@ async function renderMarketPanel(main:HTMLElement):Promise<void> {
     }
     regionTable.append(regionHead,regionBody);
     panel.append(regionTable);
+    const historyRows=(status.history??[]).slice(-10).reverse().flatMap(point=>
+      point.regions.map(region=>[point.at,region.provider,region.region,
+        typeof region.min_spot==="number"&&Number.isFinite(region.min_spot)?region.min_spot.toFixed(4):"—"]));
+    panel.append(node("h3","Spot 价格历史（最近 10 轮）"));
+    if(historyRows.length)panel.append(renderTable(["时间","云厂商","区域","最低 Spot 价"],historyRows));
+    else panel.append(node("p","暂无历史报价记录。","muted"));
     if(query.get("ok"))panel.append(node("p",query.get("ok")!,"status-healthy"));
     if(query.get("err"))panel.append(node("p",query.get("err")!,"error"));
     if(session?.principal.role!=="admin"||!hasWriteSession()){
