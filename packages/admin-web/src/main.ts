@@ -1,7 +1,7 @@
 import { api, ApiFailure } from "./api.js";
 import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed, UsersFeed, IdentityForms } from "./api.js";
 import type { IdentityScreenHost } from "./screens/identity/types.js";
-import { ResourceLeasesScreen, ResourceNodesScreen, ResourceTopologyScreen } from "./screens/resources/screens.js";
+import { ResourceLeasesScreen, ResourceNodesScreen, ResourceTopologyScreen, listResourceLeasesForImageBuild } from "./screens/resources/screens.js";
 import { renderEnvironmentsScreen, renderEnvironmentDetail, renderBuildDetail } from "./screens/environments/mod.js";
 import type { ScreenSession as EnvironmentScreenSession } from "./screens/environments/mod.js";
 import { renderMcpScreen } from "./screens/integrations/mcp.js";
@@ -376,28 +376,116 @@ async function images(main:HTMLElement):Promise<void> {
   await requireData<ImagesFeed>(panel,api.images,feed=>{
     if (!Array.isArray(feed.revisions)||!Array.isArray(feed.builds)||
       !Array.isArray(feed.providers)||!feed.schema?.revision)throw Error("invalid_images");
+    const query=new URLSearchParams(window.location.search);
+    const okMessage=query.get("ok");
+    const errorMessage=query.get("err");
+    const selectedRevision=query.get("revision");
     const note=node("p",
       `租户：${feed.tenant} · 当前激活修订：${feed.activeRevisionId??"未设置"} · 观测时间：${feed.observedAt}`,"muted");
-    const selectedRevision=new URLSearchParams(window.location.search).get("revision");
-    if(selectedRevision!==null){
-      const found=feed.revisions.some(rev=>rev.revision_id===selectedRevision);
-      note.textContent+=found?" · 已定位修订："+selectedRevision:" · 目标修订不可见或不存在："+selectedRevision;
-    }
     const rows=feed.revisions.flatMap(rev=>rev.images.map(image=>[
       rev.revision_id,image.provider,image.region,image.image_id,rev.created_at,
     ]));
-    panel.replaceChildren(note,renderTable(
-      ["修订","云厂商","区域","镜像 ID","创建时间"],rows));
-    const buildPanel=node("div",undefined,"panel");
-    buildPanel.append(node("h2","镜像构建历史"),
-      renderTable(["任务","云厂商","区域","名称","状态"],
-        feed.builds.map(b=>[b.id,b.provider,b.region,b.name,b.state])));
-    panel.append(buildPanel);
-    if(session?.principal.role!=="admin"){
-      panel.append(node("p","当前账户只有读取权限。","muted"));return;
+    const content:HTMLElement[]=[];
+    if(okMessage)content.push(node("p",okMessage,"status-healthy"));
+    if(errorMessage)content.push(node("p",errorMessage,"error"));
+    content.push(note,renderTable(["修订","云厂商","区域","镜像 ID","创建时间"],rows));
+    panel.replaceChildren(...content);
+    if(selectedRevision!==null){
+      const selected=feed.revisions.find(rev=>rev.revision_id===selectedRevision);
+      if(selected){
+        const detail=node("section",undefined,"panel");
+        detail.append(node("h2",`镜像修订 ${selected.revision_id}`),
+          node("p",`来源：${selected.build_source} · 创建于：${selected.created_at}`,"muted"),
+          renderTable(["云厂商","区域","镜像 ID"],
+            selected.images.map(image=>[image.provider,image.region,image.image_id])));
+        panel.append(detail);
+      }else{
+        panel.append(node("p","目标修订不可见或不存在："+selectedRevision,"error"));
+      }
     }
+    const buildHistory=node("section",undefined,"panel");
+    buildHistory.append(node("h2","镜像构建历史"),
+      renderTable(["任务","云厂商","区域","名称","状态"],
+        feed.builds.map(build=>[build.id,build.provider,build.region,build.name,build.state])));
+    panel.append(buildHistory);
+    if(session?.principal.role!=="admin"){
+      panel.append(node("p","当前账户只有读取权限。","muted"));
+      return;
+    }
+
+    const csrf=(form:HTMLFormElement):void=>{
+      const input=node("input");input.type="hidden";input.name="_csrf";
+      input.value=session!.csrfToken!;form.append(input);
+    };
+    const buildPanel=node("section",undefined,"panel");
+    buildPanel.append(node("h2","从运行实例构建镜像"),
+      node("p","仅允许选择当前租户的 Bound/Active 实例；服务端仍会在云操作前重新验证租约归属。","muted"),
+      node("p","正在读取可用实例…","muted"));
+    panel.append(buildPanel);
+    void listResourceLeasesForImageBuild().then(leases=>{
+      const candidates=leases.filter(lease=>
+        lease.resourceId!==null && ["Bound","Active"].includes(lease.state));
+      buildPanel.replaceChildren(node("h2","从运行实例构建镜像"),
+        node("p","把当前租户的运行实例制作为新的 Node Image；云侧操作为异步任务。","muted"));
+      const form=node("form");form.method="post";form.action="/images/build";form.className="form-grid";
+      csrf(form);
+      const instance=node("select");instance.name="instance";instance.required=true;
+      instance.add(new Option(candidates.length===0?"（没有可用运行实例）":"选择运行中的实例",""));
+      for(const lease of candidates){
+        instance.add(new Option(
+          `${lease.provider} · ${lease.region??"未知区域"} · ${lease.resourceId}`,
+          `${lease.provider}|${lease.region??""}|${lease.resourceId}`));
+      }
+      instance.disabled=candidates.length===0;
+      const name=node("input");name.name="name";name.required=true;
+      name.maxLength=128;name.value="ni-"+new Date().toISOString().slice(0,10).replaceAll("-","");
+      const submit=node("button","开始构建");submit.type="submit";submit.disabled=candidates.length===0;
+      const label1=node("label",undefined,"form-field");label1.append(node("span","运行实例"),instance);
+      const label2=node("label",undefined,"form-field");label2.append(node("span","镜像名称"),name);
+      form.append(label1,label2,submit);
+      form.addEventListener("submit",event=>{
+        if(!window.confirm("确认从所选运行实例创建云镜像？此操作会产生云侧费用。"))event.preventDefault();
+      });
+      buildPanel.append(form);
+      if(candidates.length===0)buildPanel.append(node("p","当前租户没有可用运行实例；构建操作已禁用。","muted"));
+    }).catch(()=>{
+      buildPanel.replaceChildren(node("h2","从运行实例构建镜像"),
+        node("p","当前租户的实例候选列表不可用；状态未知，已禁用构建操作。","error"));
+    });
+
+    const bakePanel=node("section",undefined,"panel");
+    bakePanel.append(node("h2","一键构建新镜像"));
+    if(feed.providers.length===0){
+      bakePanel.append(node("p","没有可验证的云厂商配置；一键构建不可用。","error"));
+    }else{
+      bakePanel.append(node("p","启动临时实例、执行定制脚本并固化为镜像；确认后会产生云侧费用。","muted"));
+      const form=node("form");form.method="post";form.action="/images/bake-full";form.className="form-grid";
+      csrf(form);
+      const provider=node("select");provider.name="provider";provider.required=true;
+      for(const item of feed.providers)provider.add(new Option(item.name,item.name));
+      const region=node("input");region.name="region";region.required=true;region.value="ap-southeast-1";
+      const zone=node("input");zone.name="zone";zone.placeholder="可选，例如 ap-southeast-1d";
+      const name=node("input");name.name="name";name.required=true;name.maxLength=128;
+      name.value="ni-"+new Date().toISOString().slice(0,10).replaceAll("-","");
+      const script=node("textarea");script.name="script";script.rows=4;
+      script.value="# 例：apk add --no-cache gcompat curl\n# 在临时实例上执行定制脚本";
+      const wait=node("input");wait.name="wait_minutes";wait.type="number";wait.min="1";wait.max="30";wait.value="5";
+      const field=(label:string,control:HTMLElement):HTMLElement=>{
+        const wrapper=node("label",undefined,"form-field");wrapper.append(node("span",label),control);return wrapper;
+      };
+      const submit=node("button","开始一键构建");submit.type="submit";
+      form.append(field("云厂商",provider),field("区域",region),field("可用区（可选）",zone),
+        field("新镜像名称",name),field("定制脚本（可选）",script),field("脚本等待分钟（1–30）",wait),submit);
+      form.addEventListener("submit",event=>{
+        if(!window.confirm("确认开通临时云实例并制作新镜像？这会产生云侧费用。"))event.preventDefault();
+      });
+      bakePanel.append(form);
+    }
+    panel.append(bakePanel);
+
     if(!feed.providers.length){
-      panel.append(node("p","当前未配置可用于镜像登记的云厂商。","error"));return;
+      panel.append(node("p","当前未配置可用于镜像登记的云厂商。","error"));
+      return;
     }
     const formPanel=node("div",undefined,"panel");
     formPanel.append(node("h2","登记已有镜像"),
