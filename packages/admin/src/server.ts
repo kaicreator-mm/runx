@@ -1,7 +1,8 @@
 /**
  * ECF Admin backend — Fastify server: login/session auth, RBAC
- * (admin/operator/viewer), tenant scoping, server-rendered pages for
- * jobs/leases/pool/woodpecker/users/tokens/verification-reports.
+ * (admin/operator/viewer), tenant scoping, Admin-Web static shell, successor
+ * JSON routes and bounded same-origin compatibility actions. Legacy SSR
+ * presentation handlers remain available only when the Admin-Web shell is off.
  *
  * T09 (#612) structural decomposition: this file is now the COMPOSITION ROOT
  * and the preserved public facade only. The former inline regions moved to
