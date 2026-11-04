@@ -87,7 +87,11 @@ async function startHarness(
   const operatorCookie = await login("operator-1", "operator-password");
   const boot = await app.inject({ method: "GET", url: "/api/v2/admin/bootstrap", headers: { cookie } });
   const csrf = boot.json().csrfToken as string;
-  return { app, store, invoke, cookie, csrf, dir, viewerCookie, operatorCookie };
+  const operatorBoot = await app.inject({
+    method: "GET", url: "/api/v2/admin/bootstrap", headers: { cookie: operatorCookie },
+  });
+  const operatorCsrf = operatorBoot.json().csrfToken as string;
+  return { app, store, invoke, cookie, csrf, dir, viewerCookie, operatorCookie, operatorCsrf };
 }
 
 async function stopHarness(h: Harness): Promise<void> {
@@ -173,10 +177,10 @@ describe("SEP04-B environments v2: create/execute mutations, idempotency and CSR
       if (path === "/api/v1/environments/env-1/execute") return { status: 200, body: { ok: true, result: makeAccepted("env-1", "EXECUTE", "op-exec-1") } };
       return unavailable;
     });
-    const { app, invoke, operatorCookie, csrf } = h;
+    const { app, invoke, operatorCookie, operatorCsrf } = h;
     try {
       const okPayload = {
-        _csrf: csrf, revision: "environment-execute-json-v1",
+        _csrf: operatorCsrf, revision: "environment-execute-json-v1",
         expected_generation: 1, expected_state_version: 2,
         command: "echo\nhello", timeout_seconds: 60, side_effects: "none", workdir: "/workspace",
       };
