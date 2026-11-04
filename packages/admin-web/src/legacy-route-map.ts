@@ -30,19 +30,25 @@ export function mapLegacyAdminPath(pathname: string): string | null {
   const execution = /^\/environments\/([^/]+)\/executions(?:\/([^/]+))?$/.exec(pathname);
   if (execution) {
     const envId = segment(execution[1]);
-    if (envId === null || (execution[2] !== undefined && segment(execution[2]) === null)) return null;
-    return "/executions?id=" + encodeURIComponent(envId);
+    const executionId = execution[2] === undefined ? null : segment(execution[2]);
+    if (envId === null || (execution[2] !== undefined && executionId === null)) return null;
+    return "/executions?id=" + encodeURIComponent(envId) +
+      (executionId === null ? "" : "&execution=" + encodeURIComponent(executionId));
   }
 
   const operation = /^\/environments\/([^/]+)\/operations\/([^/]+)$/.exec(pathname);
   if (operation) {
     const envId = segment(operation[1]);
-    return envId === null || segment(operation[2]) === null
-      ? null : "/environments?id=" + encodeURIComponent(envId);
+    const operationId = segment(operation[2]);
+    return envId === null || operationId === null
+      ? null : "/environments?id=" + encodeURIComponent(envId) + "&operation=" + encodeURIComponent(operationId);
   }
 
   const build = /^\/environments\/builds\/([^/]+)$/.exec(pathname);
-  if (build) return segment(build[1]) === null ? null : "/environments";
+  if (build) {
+    const buildId = segment(build[1]);
+    return buildId === null ? null : "/environments?build=" + encodeURIComponent(buildId);
+  }
 
   const environment = /^\/environments\/([^/]+)$/.exec(pathname);
   if (environment) {
