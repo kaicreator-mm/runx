@@ -506,7 +506,12 @@ export function registerEnvironmentsV2Routes(
       path: `/api/v1/environments/${encodeURIComponent(envId)}/executions/${encodeURIComponent(executionId)}/logs`,
     });
     if (!forwarded.ok) return forwarded.reply;
-    const projected = projectExecutionLogs(forwarded.result, envId, executionId);
+    const projected = projectExecutionLogs(
+      forwarded.result,
+      envId,
+      executionId,
+      auth.user.role === "viewer",
+    );
     if (!projected.ok) return sendTypedError(reply, 503, projected.code);
     return reply.send({ ok: true, ...projected.value, observedAt: new Date().toISOString() });
   });
