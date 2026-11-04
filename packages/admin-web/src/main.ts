@@ -162,9 +162,11 @@ async function overview(main:HTMLElement):Promise<void> {
 }
 async function jobs(main:HTMLElement):Promise<void> {
   main.append(node("h1","任务列表"));
-  const create=node("button","基于已验证修订创建任务");create.className="secondary";
-  create.addEventListener("click",()=>{window.history.pushState(null,"","/jobs/new");void renderRoute();});
-  main.append(create);
+  if(session?.principal.role!=="viewer"){
+    const create=node("button","基于已验证修订创建任务");create.className="secondary";
+    create.addEventListener("click",()=>{window.history.pushState(null,"","/jobs/new");void renderRoute();});
+    main.append(create);
+  }
   const select=node("select");select.setAttribute("aria-label","按任务状态筛选");
   select.append(new Option("全部状态",""));
   for(const s of ["Queued","Placing","Acquiring","Preparing","Running","Collecting","Completed","Failed","Interrupted","Cancelled"])select.add(new Option(s,s));
