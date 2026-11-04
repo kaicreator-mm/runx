@@ -843,7 +843,6 @@ async function renderMarketPanel(main:HTMLElement):Promise<void> {
       region.provider,region.region,String(region.offers),region.error??"—",
     ]):[];
     panel.append(renderTable(["云厂商","区域","报价数","错误"],regionRows));
-    const query=new URLSearchParams(window.location.search);
     if(query.get("ok"))panel.append(node("p",query.get("ok")!,"status-healthy"));
     if(query.get("err"))panel.append(node("p",query.get("err")!,"error"));
     if(session?.principal.role!=="admin"||!hasWriteSession()){
