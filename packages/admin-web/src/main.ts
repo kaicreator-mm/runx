@@ -207,6 +207,16 @@ async function jobCreate(main:HTMLElement):Promise<void> {
     if(min!==undefined)input.min=min;if(max!==undefined)input.max=max;if(step!==undefined)input.step=step;
     input.required=true;label.append(input);form.append(label);return input;
   };
+  const marketQuery=new URLSearchParams(window.location.search);
+  const marketCpu=Number(marketQuery.get("cpu"));
+  const marketMemory=Number(marketQuery.get("mem"));
+  const marketRegion=marketQuery.get("regions");
+  const safeMarketCpu=Number.isSafeInteger(marketCpu)&&marketCpu>=1&&marketCpu<=128;
+  const safeMarketMemory=Number.isFinite(marketMemory)&&marketMemory>=0.5&&marketMemory<=512;
+  const safeMarketRegion=marketRegion!==null&&/^[A-Za-z0-9-]{1,64}$/.test(marketRegion);
+  if(safeMarketCpu||safeMarketMemory||safeMarketRegion){
+    main.append(node("p",`市场报价预填：${safeMarketCpu?marketCpu+" vCPU":"默认 CPU"} / ${safeMarketMemory?marketMemory+" GiB":"默认内存"}；区域建议 ${safeMarketRegion?marketRegion:"未识别"} 仅供参考，实际镜像与区域由已验证 RuntimeRevision 和调度器决定。`,"muted"));
+  }
   const revisionId=makeField("RuntimeRevision ID","text","");
   revisionId.maxLength=256;revisionId.autocomplete="off";
   const idempotency=makeField("幂等键（失败重试保持不变）","text","ui-workload-"+window.crypto.randomUUID());
@@ -214,8 +224,8 @@ async function jobCreate(main:HTMLElement):Promise<void> {
   const rotate=node("button","生成新的幂等键");rotate.type="button";rotate.className="secondary";
   rotate.addEventListener("click",()=>{idempotency.value="ui-workload-"+window.crypto.randomUUID();});
   form.append(rotate);
-  const cpu=makeField("vCPU","number","1","1","128","1");
-  const memory=makeField("内存 GiB","number","2","0.5","512","0.5");
+  const cpu=makeField("vCPU","number",safeMarketCpu?String(marketCpu):"1","1","128","1");
+  const memory=makeField("内存 GiB","number",safeMarketMemory?String(marketMemory):"2","0.5","512","0.5");
   const maxSeconds=makeField("最长运行秒数","number","600","1","86400","1");
   const timeoutSeconds=makeField("命令超时秒数","number","600","1","86400","1");
   const argvLabel=node("label",undefined,"form-field");argvLabel.append(node("span","执行参数（每行一个 argv token；不执行 shell 拼接）"));
@@ -839,10 +849,23 @@ async function renderMarketPanel(main:HTMLElement):Promise<void> {
       metric("上次时间",status.lastRunAt??"未知"));
     panel.append(cards);
     if(status.lastError)panel.append(node("p",`上次轮询错误：${status.lastError}`,"error"));
-    const regionRows=Array.isArray(status.regions)?status.regions.map(region=>[
-      region.provider,region.region,String(region.offers),region.error??"—",
-    ]):[];
-    panel.append(renderTable(["云厂商","区域","报价数","错误"],regionRows));
+    const regionTable=node("table"),regionHead=node("thead"),regionHeadRow=node("tr"),regionBody=node("tbody");
+    for(const label of ["云厂商","区域","报价数","报价建议（可预填任务规格）","错误"])regionHeadRow.append(node("th",label));
+    regionHead.append(regionHeadRow);
+    if(Array.isArray(status.regions))for(const region of status.regions){
+      const row=node("tr");
+      row.append(node("td",region.provider),node("td",region.region),node("td",String(region.offers)));
+      const offers=node("td");
+      for(const offer of (Array.isArray(region.top)?region.top.slice(0,3):[])){
+        const link=node("a",`${offer.instance_type} · ${offer.vcpu}C/${offer.memory_gib}G · ${offer.price_per_hour} ${offer.currency}/h${offer.billing==="spot"?" · Spot":""}`);
+        link.href=`/jobs/new?cpu=${encodeURIComponent(String(offer.vcpu))}&mem=${encodeURIComponent(String(offer.memory_gib))}&regions=${encodeURIComponent(region.region)}`;
+        offers.append(link,node("br"));
+      }
+      if(!offers.childNodes.length)offers.append(node("span","暂无可用报价","muted"));
+      row.append(offers,node("td",region.error??"—"));regionBody.append(row);
+    }
+    regionTable.append(regionHead,regionBody);
+    panel.append(regionTable);
     if(query.get("ok"))panel.append(node("p",query.get("ok")!,"status-healthy"));
     if(query.get("err"))panel.append(node("p",query.get("err")!,"error"));
     if(session?.principal.role!=="admin"||!hasWriteSession()){
