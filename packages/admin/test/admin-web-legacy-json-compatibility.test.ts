@@ -109,6 +109,12 @@ describe("bounded legacy JSON compatibility controls", () => {
       expect(preview.statusCode).toBe(200);
       expect(preview.json()).toMatchObject({ ok: true, mode: "custom", intervalSeconds: 60 });
       expect(startMarket).not.toHaveBeenCalled();
+      const fractionalStart = await server.app.inject({
+        method: "POST", url: "/market/poller/start", headers,
+        payload: { _csrf: server.csrf, interval_seconds: "60.5" },
+      });
+      expect(fractionalStart.statusCode).toBe(422);
+      expect(startMarket).not.toHaveBeenCalled();
 
       const start = await server.app.inject({
         method: "POST", url: "/market/poller/start", headers,
