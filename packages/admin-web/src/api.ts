@@ -128,7 +128,7 @@ export async function requestJson<T>(
     "/market/poller/stop", "/market/poller/now",
     "/nodes", "/nodes/start", "/selftest",
   ]);
-  const compatibilityNodeStop = /^\/nodes\/(?!\.{1,2}$)[A-Za-z0-9_.:-]{1,128}\/stop$/.test(path);
+  const compatibilityNodeStop = /^\/nodes\/(?!\.{1,2}\/)[A-Za-z0-9_.:-]{1,128}\/stop$/.test(path);
   const apiPath = /^\/api\/(?:v1|v2)\/[a-zA-Z0-9/_?=&%~-]*$/.test(path);
   if ((!apiPath && !compatibilityPaths.has(path) && !compatibilityNodeStop) || path.includes("//")) {
     throw new ApiFailure(400, "invalid_api_path");
