@@ -9,7 +9,6 @@ import { EcfError } from "@ecf/contracts";
 import { esc, flash, pill, refreshButton, table } from "../pages.ts";
 import { asArray, cpError, leaseTenant } from "../views.ts";
 import type { AdminRouteRegistrar, JobLike, LeaseLike } from "../server-context.ts";
-import type { SelfTestCheck } from "../server-types.ts";
 
 export const registerDiagnosticsRoutes: AdminRouteRegistrar = (app, ctx) => {
   const { runtime, cp, requireRole, tenantFilter, page, csrfField } = ctx;
