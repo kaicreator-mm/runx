@@ -185,7 +185,7 @@ export const api = {
       return Promise.reject(new ApiFailure(400,"invalid_local_node_id"));
     }
     return requestJson<{ok:true;accepted:true;nodeId:string}>(
-      "/nodes/"+encodeURIComponent(id)+"/stop",{method:"POST",body:{_csrf:csrf}});
+      "/nodes/"+id+"/stop",{method:"POST",body:{_csrf:csrf}});
   },
   selfTestStatus: () => requestJson<SelfTestFeed>("/selftest"),
   runSelfTest: (csrf:string) =>
