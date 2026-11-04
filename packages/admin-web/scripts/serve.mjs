@@ -1,7 +1,7 @@
 /**
  * Development/validation server for the NEW Admin-Web only.
- * One same-origin entry: static frontend + /api/** reverse proxy.
- * Never forwards to legacy SSR routes or CP directly.
+ * One same-origin entry: static frontend + /api/** plus a narrow compatibility
+ * action proxy. Never forwards to legacy SSR presentation routes or CP directly.
  * Production must use a separate trusted TLS-terminated reverse proxy; this
  * local HTTP validation server is not a production TLS edge.
  */
