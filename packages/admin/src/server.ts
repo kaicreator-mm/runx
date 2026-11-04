@@ -336,16 +336,54 @@ export function createAdminServer(
     audit,
   };
 
+  // In the single-UI composition, do not even register legacy SSR GET handlers.
+  // Keep only the three same-origin JSON compatibility reads still consumed by
+  // Admin-Web. All /api/** routes and every legacy POST action remain registered.
+  const legacyJsonGetPaths = new Set(["/market", "/nodes", "/selftest"]);
+  const legacyRouteApp: FastifyInstance = config.enableAdminWebShell
+    ? new Proxy(app, {
+      get(target, property) {
+        if (property === "get") {
+          const registerGet = target.get.bind(target) as unknown as (...args: unknown[]) => unknown;
+          return (...args: unknown[]) => {
+            const routePath = args[0];
+            if (typeof routePath !== "string" || routePath.startsWith("/api/") ||
+                legacyJsonGetPaths.has(routePath)) return registerGet(...args);
+            return target;
+          };
+        }
+        if (property === "route") {
+          const registerRoute = target.route.bind(target) as unknown as
+            (options: Record<string, unknown>) => unknown;
+          return (options: Record<string, unknown>) => {
+            const routePath = typeof options.url === "string" ? options.url :
+              typeof options.path === "string" ? options.path : "";
+            const methods = Array.isArray(options.method) ? options.method : [options.method];
+            const hasGet = methods.some((method) => String(method).toUpperCase() === "GET");
+            if (!hasGet || routePath.startsWith("/api/") || legacyJsonGetPaths.has(routePath)) {
+              return registerRoute(options);
+            }
+            const remaining = methods.filter((method) => String(method).toUpperCase() !== "GET");
+            if (remaining.length === 0) return target;
+            return registerRoute({ ...options, method: remaining.length === 1 ? remaining[0] : remaining });
+          };
+        }
+        const value = Reflect.get(target, property, target) as unknown;
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    })
+    : app;
+
   // ---- composition: registrars in the legacy registration order ---------------
   // Fastify's find-my-way router resolves by method+path specificity, not by
   // registration order; the route-inventory identity test (T09) locks the
   // observable verb/URL/status surface regardless.
 
   // auth routes (login/logout + T01 guard/redirect corrections)
-  registerAuthRoutes(app, { store, bootstrapCreated: bootstrap.created, enableAdminWebJsonRoutes: config.enableAdminWebJsonRoutes });
+  registerAuthRoutes(legacyRouteApp, { store, bootstrapCreated: bootstrap.created, enableAdminWebJsonRoutes: config.enableAdminWebJsonRoutes });
 
   // v0.6 truthful projection (X01)
-  registerV06Route(app, ctx);
+  registerV06Route(legacyRouteApp, ctx);
 
   // ---- dashboard -------------------------------------------------------------
 
@@ -373,8 +411,8 @@ export function createAdminServer(
     embedded: () => Boolean(runtime.embedded),
     page: (auth: AuthCtx, title: string, active: string, body: string, refresh?: boolean) => page(auth, title, active, body, refresh),
   };
-  app.get("/", createReadOverviewHandler(overviewReads));
-  app.get("/search", createReadSearchHandler(overviewReads));
+  legacyRouteApp.get("/", createReadOverviewHandler(overviewReads));
+  legacyRouteApp.get("/search", createReadSearchHandler(overviewReads));
 
   // ---- jobs ------------------------------------------------------------------
 
@@ -406,7 +444,7 @@ export function createAdminServer(
     jobSteps: (state) => jobSteps(state),
   };
   // CQ05B: GET /jobs read logic lives in the bounded workloads registrar.
-  app.get("/jobs", createReadJobsHandler(
+  legacyRouteApp.get("/jobs", createReadJobsHandler(
     { listJobs: (params) => cp.listJobs(params) },
     {
       requireViewer: (req, reply) => requireRole("viewer")(req, reply),
@@ -421,27 +459,27 @@ export function createAdminServer(
   ));
 
   // CQ05B: exact GET-only handler relocated; adjacent POST mutations remain server-owned.
-  app.get("/jobs/new", createReadNewJobHandler(workloadReads));
+  legacyRouteApp.get("/jobs/new", createReadNewJobHandler(workloadReads));
 
   // legacy POST /jobs (verbatim, registrar-owned; legacy position preserved)
-  registerJobSubmitRoute(app, ctx);
+  registerJobSubmitRoute(legacyRouteApp, ctx);
 
   // CQ05B: exact GET-only handler relocated; adjacent POST mutations remain server-owned.
-  app.get("/jobs/:id", createReadJobDetailHandler(workloadReads));
+  legacyRouteApp.get("/jobs/:id", createReadJobDetailHandler(workloadReads));
 
   // legacy POST /jobs/:id/cancel (verbatim, registrar-owned; legacy position preserved)
-  registerJobCancelRoute(app, ctx);
+  registerJobCancelRoute(legacyRouteApp, ctx);
 
   // CQ05B: exact GET-only handler relocated; adjacent POST mutations remain server-owned.
-  app.get("/leases", createReadLeasesHandler(workloadReads));
+  legacyRouteApp.get("/leases", createReadLeasesHandler(workloadReads));
 
   // legacy lease operations + instance detail (verbatim, registrar-owned)
-  registerLeaseOperationRoutes(app, ctx);
+  registerLeaseOperationRoutes(legacyRouteApp, ctx);
 
   // images / nodes / diagnostics domains (verbatim, registrar-owned)
-  registerImageRoutes(app, ctx);
-  registerNodeRoutes(app, ctx);
-  registerDiagnosticsRoutes(app, ctx);
+  registerImageRoutes(legacyRouteApp, ctx);
+  registerNodeRoutes(legacyRouteApp, ctx);
+  registerDiagnosticsRoutes(legacyRouteApp, ctx);
 
   // ---- 网络页（② 出口与链路）------------------------------------------------------
 
@@ -463,27 +501,27 @@ export function createAdminServer(
     listAudit: () => store.listAudit(),
     page: (auth, title, active, body, refresh) => page(auth, title, active, body, refresh),
   };
-  app.get("/network", createReadNetworkHandler(operationReads));
+  legacyRouteApp.get("/network", createReadNetworkHandler(operationReads));
 
   // ---- 存储页（⑤）：产物/日志统计 -------------------------------------------------
 
-  app.get("/storage", createReadStorageHandler(operationReads));
+  legacyRouteApp.get("/storage", createReadStorageHandler(operationReads));
 
   // settings / market / woodpecker / identity domains (verbatim, registrar-owned)
-  registerSettingsRoutes(app, ctx);
-  registerMarketRoutes(app, ctx);
-  registerWoodpeckerRoutes(app, ctx);
-  registerIamRoutes(app, ctx);
+  registerSettingsRoutes(legacyRouteApp, ctx);
+  registerMarketRoutes(legacyRouteApp, ctx);
+  registerWoodpeckerRoutes(legacyRouteApp, ctx);
+  registerIamRoutes(legacyRouteApp, ctx);
 
   // ---- verification reports -----------------------------------------------------
 
-  app.get("/reports", createReadReportsHandler(operationReads));
+  legacyRouteApp.get("/reports", createReadReportsHandler(operationReads));
 
-  app.get("/reports/:file", createReadReportFileHandler(operationReads));
+  legacyRouteApp.get("/reports/:file", createReadReportFileHandler(operationReads));
 
   // ---- 审计日志 -----------------------------------------------------------------
 
-  app.get("/audit", createReadAuditHandler(operationReads));
+  legacyRouteApp.get("/audit", createReadAuditHandler(operationReads));
 
   // ---- JSON API (token/session authed, for integrations + auto-refresh) ----------
 
