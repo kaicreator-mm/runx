@@ -280,7 +280,7 @@ export function createAdminServer(
         reply.header("content-type", asset?.contentType ?? "text/html; charset=utf-8");
         reply.header("cache-control", "no-store");
         reply.header("x-content-type-options", "nosniff");
-        reply.header("referrer-policy", "no-referrer");
+        reply.header("referrer-policy", "same-origin");
         reply.header("content-security-policy", ADMIN_WEB_CSP);
         return reply.send(body);
       } catch {
