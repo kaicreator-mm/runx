@@ -1,0 +1,45 @@
+schema: ads/execution-pack/v1
+pack_id: runx-v063-sec-env-redaction-b77ca485-r1
+task_id: SEC-ENV-REDACTION
+repository: kaicreator-mm/runx
+version: v0.6.3
+parent_issue: "#788"
+integration_target: version/v0.6.3
+base_sha: b77ca485408cd010cd5c68473eb7f6f2f73237e5
+branch: task/v0.6.3-sec-env-redaction-r1
+execution_profile: WEB_BUILDER
+execution_environment: WEB
+review_policy: independent_exact_sha_required
+claim_policy: accepted_claim_required_before_source_mutation
+allowed_changes:
+  - packages/admin/src/api-v2/environments/projection.ts
+  - packages/admin/src/api-v2/environments/registrar.ts
+  - packages/admin/test/admin-web-environments-execution.test.ts
+forbidden_changes:
+  - packages/contracts/**
+  - packages/control-plane/**
+  - packages/admin-web/**
+  - packages/admin/src/api-v2/** (except the two listed paths)
+  - main
+  - release
+  - deployment
+security_policy:
+  execution_history_and_result:
+    env: "preserve keys; replace every value with [REDACTED]"
+    command: "replace every argv element with [REDACTED]; argv may contain credentials and is not returned verbatim"
+  execution_logs:
+    viewer: "preserve entry metadata; replace every text payload with [REDACTED]"
+    operator_admin: "retain existing privileged raw-log access"
+  writes: "execution inputs remain unchanged; authorized operator can submit original env/argv"
+acceptance:
+  - "viewer history and exact-result JSON never contain env-value or argv sentinels"
+  - "viewer log JSON never contains raw log sentinels"
+  - "operator execution still forwards the exact submitted command/env unchanged"
+  - "tenant/env/execution/generation/durable-ref and no-store checks remain unchanged"
+  - "all existing focused and full Admin tests pass"
+  - "Node>=24 syntax/preflight/typecheck passes before any CI"
+effects:
+  - "source and deterministic fake tests only"
+  - "no live CP, cloud, provider, SSH, worker, host or production effects"
+ci: "not triggered by builder; controller gate after local pre-CI and independent review"
+merge: "version-only after exact-SHA review and aggregate CI"
