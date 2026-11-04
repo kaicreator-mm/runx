@@ -154,7 +154,7 @@ export const registerNodeRoutes: AdminRouteRegistrar = (app, ctx) => {
     const memoryGib = Number(body.memory_gib);
     const nodeId = typeof body.node_id === "string" ? body.node_id : "";
     if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(nodeId) || nodeId === "." || nodeId === ".." ||
-        !Number.isInteger(cpu) || cpu < 1 || !(memoryGib > 0)) {
+        !Number.isInteger(cpu) || cpu < 1 || !Number.isFinite(memoryGib) || !(memoryGib > 0)) {
       return json
         ? reply.status(422).send({ ok: false, error: { code: "invalid_local_node" } })
         : reply.redirect("/nodes?err=" + encodeURIComponent("参数无效：node_id 必填，CPU ≥1 整数，内存 >0"));
