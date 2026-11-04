@@ -36,6 +36,9 @@ describe("Admin-Web production shell composition", () => {
       expect(browserRoute.headers["content-type"]).toContain("text/html");
       expect(browserRoute.body).toContain('id="admin-web-shell"');
       expect(browserRoute.body).not.toContain("任务管理</h1>");
+      expect(browserRoute.headers["cache-control"]).toBe("no-store");
+      expect(browserRoute.headers["x-content-type-options"]).toBe("nosniff");
+      expect(browserRoute.headers["content-security-policy"]).toContain("default-src 'self'");
 
       const asset = await app.inject({
         method: "GET", url: "/main.js",
@@ -70,6 +73,13 @@ describe("Admin-Web production shell composition", () => {
       });
       expect(marketJson.statusCode).toBe(200);
       expect(marketJson.json()).toMatchObject({ ok: true, available: false, status: null });
+
+      const nodesJson = await app.inject({
+        method: "GET", url: "/nodes",
+        headers: { cookie, accept: "application/json" },
+      });
+      expect(nodesJson.statusCode).toBe(200);
+      expect(nodesJson.json()).toMatchObject({ ok: true, available: false, nodes: null });
 
       const selftestJson = await app.inject({
         method: "GET", url: "/selftest",
