@@ -90,6 +90,40 @@ async function startHarness() {
 }
 
 describe("legacy image build/bake compatibility actions", () => {
+  it("requires a configured provider and bounded image identity for legacy registration", async () => {
+    const h = await startHarness();
+    try {
+      const headers = { cookie: h.cookie, origin: "http://localhost:80" };
+      const unconfigured = await h.app.inject({
+        method: "POST", url: "/images/register", headers,
+        payload: { _csrf: h.csrf, provider: "other", region: "ap-southeast-1", image_id: "img-test" },
+      });
+      expect(unconfigured.statusCode).toBe(302);
+      expect(h.register).not.toHaveBeenCalled();
+
+      const malformed = await h.app.inject({
+        method: "POST", url: "/images/register", headers,
+        payload: { _csrf: h.csrf, provider: "aliyun", region: "../foreign", image_id: "img-test" },
+      });
+      expect(malformed.statusCode).toBe(302);
+      expect(h.register).not.toHaveBeenCalled();
+
+      const accepted = await h.app.inject({
+        method: "POST", url: "/images/register", headers,
+        payload: { _csrf: h.csrf, provider: "aliyun", region: "ap-southeast-1", image_id: "img-test" },
+      });
+      expect(accepted.statusCode).toBe(302);
+      expect(String(accepted.headers.location)).toContain("ok=");
+      expect(h.register).toHaveBeenCalledTimes(1);
+      expect(h.register).toHaveBeenCalledWith({
+        provider: "aliyun", region: "ap-southeast-1", image_id: "img-test",
+      });
+      expect(h.store.listAudit().map((entry) => entry.action)).toContain("image.register");
+    } finally {
+      await h.close();
+    }
+  });
+
   it("does not reflect provider or control-plane exception text in legacy image redirects", async () => {
     const h = await startHarness();
     try {
