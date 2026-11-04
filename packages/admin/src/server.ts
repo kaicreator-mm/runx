@@ -29,6 +29,9 @@
  */
 import Fastify from "fastify";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { AdminStore } from "./users.ts";
 import { CpClient } from "./cp-client.ts";
@@ -146,6 +149,32 @@ export { friendlyError } from "./views.ts";
 export { WoodpeckerSettingsSchema };
 export type { AuthCtx, JobLike, LeaseLike };
 
+
+const DEFAULT_ADMIN_WEB_DIST_DIR = fileURLToPath(new URL("../../admin-web/dist/", import.meta.url));
+const ADMIN_WEB_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const ADMIN_WEB_STATIC_TYPES: Readonly<Record<string, { file: string; contentType: string }>> = Object.freeze({
+  "/main.js": { file: "main.js", contentType: "text/javascript; charset=utf-8" },
+  "/api.js": { file: "api.js", contentType: "text/javascript; charset=utf-8" },
+  "/form.js": { file: "form.js", contentType: "text/javascript; charset=utf-8" },
+  "/environment-projection.js": { file: "environment-projection.js", contentType: "text/javascript; charset=utf-8" },
+  "/search.js": { file: "search.js", contentType: "text/javascript; charset=utf-8" },
+  "/legacy-route-map.js": { file: "legacy-route-map.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/jobs/create.js": { file: "screens/jobs/create.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/resources/screens.js": { file: "screens/resources/screens.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/environments/mod.js": { file: "screens/environments/mod.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/environments/client/mod.js": { file: "screens/environments/client/mod.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/environments/projection/mod.js": { file: "screens/environments/projection/mod.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/environments/plans/mod.js": { file: "screens/environments/plans/mod.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/environments/pages/mod.js": { file: "screens/environments/pages/mod.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/integrations/mcp.js": { file: "screens/integrations/mcp.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/integrations/reports.js": { file: "screens/integrations/reports.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/integrations/verification.js": { file: "screens/integrations/verification.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/identity/create-user.js": { file: "screens/identity/create-user.js", contentType: "text/javascript; charset=utf-8" },
+  "/app.css": { file: "app.css", contentType: "text/css; charset=utf-8" },
+  "/index.html": { file: "index.html", contentType: "text/html; charset=utf-8" },
+});
+const ADMIN_WEB_JSON_COMPATIBILITY_GETS = new Set(["/market", "/nodes", "/selftest"]);
+
 export const AdminServerConfigSchema = z.object({
   host: z.string().default("127.0.0.1"),
   port: z.number().int().min(0).max(65535).default(8788),
@@ -173,6 +202,10 @@ export const AdminServerConfigSchema = z.object({
    * ECF_ADMIN_WEB_JSON=1.
    */
   enableAdminWebJsonRoutes: z.boolean().default(false),
+  /** Serve the Admin-Web dist from this Fastify origin; requires JSON APIs. */
+  enableAdminWebShell: z.boolean().default(false),
+  /** Trusted build directory; never derived from a request path. */
+  adminWebDistDir: z.string().default(DEFAULT_ADMIN_WEB_DIST_DIR),
   /**
    * SEP04-I: mounts the SEP04-B environments v2 registrar. Lane-owned unit
    * tests self-register it with a mock authority on the app returned by
@@ -193,6 +226,9 @@ export function createAdminServer(
   readContext: AdminReadContext;
 } {
   const config = AdminServerConfigSchema.parse(configInput);
+  if (config.enableAdminWebShell && !config.enableAdminWebJsonRoutes) {
+    throw new Error("Admin-Web shell requires the successor JSON route set");
+  }
   const store = new AdminStore(config.dbPath);
   let bootstrap: { username: string; created: boolean };
   try {
@@ -230,6 +266,37 @@ export function createAdminServer(
     return auth === undefined ? undefined : { role: auth.user.role, tenant: auth.user.tenant };
   });
   const app = Fastify({ logger: false, ...(config.enableAdminWebJsonRoutes ? { trustProxy: ["127.0.0.1", "::1", "::ffff:127.0.0.1"] } : {}) });
+  if (config.enableAdminWebShell) {
+    // The SPA shell owns every browser GET; JSON/API requests and the three
+    // bounded legacy JSON compatibility reads still reach their existing
+    // authenticated route registrars below.
+    app.addHook("onRequest", async (request, reply) => {
+      if (request.method !== "GET") return;
+      let pathname: string;
+      try {
+        pathname = new URL(request.url, "http://localhost").pathname;
+      } catch {
+        return reply.status(400).send({ ok: false, error: { code: "invalid_url" } });
+      }
+      if (pathname.startsWith("/api/")) return;
+      const accept = typeof request.headers.accept === "string" ? request.headers.accept.toLowerCase() : "";
+      if (accept.includes("application/json") && ADMIN_WEB_JSON_COMPATIBILITY_GETS.has(pathname)) return;
+      const asset = ADMIN_WEB_STATIC_TYPES[pathname];
+      const file = asset?.file ?? "index.html";
+      try {
+        const body = await readFile(join(config.adminWebDistDir, file));
+        reply.header("content-type", asset?.contentType ?? "text/html; charset=utf-8");
+        reply.header("cache-control", "no-store");
+        reply.header("x-content-type-options", "nosniff");
+        reply.header("referrer-policy", "no-referrer");
+        reply.header("content-security-policy", ADMIN_WEB_CSP);
+        return reply.send(body);
+      } catch {
+        return reply.status(503).header("cache-control", "no-store")
+          .send({ ok: false, error: { code: "admin_web_build_missing" } });
+      }
+    });
+  }
   // 审计页固定在导航里（pages.ts 的 NAV 为只读共享层，经 extraNav 追加到末尾）。
   const extraNav: { href: string; label: string; key: string }[] = [{ href: "/audit", label: "审计", key: "audit" }];
   if (runtime.selfTest) extraNav.push({ href: "/selftest", label: "自检", key: "selftest" });
@@ -588,6 +655,8 @@ export async function main(): Promise<void> {
     // SEP02-03-BASE (#759): successor JSON gateway is an explicit operator
     // opt-in; the default standalone composition stays legacy-frozen.
     enableAdminWebJsonRoutes: process.env.ECF_ADMIN_WEB_JSON === "1" ? true : undefined,
+    enableAdminWebShell: process.env.ECF_ADMIN_WEB_JSON === "1" ? true : undefined,
+    adminWebDistDir: process.env.ECF_ADMIN_WEB_DIST_DIR ?? undefined,
     mountEnvironmentsV2Routes: process.env.ECF_ADMIN_WEB_JSON === "1" ? true : undefined,
   });
   let app: FastifyInstance;
