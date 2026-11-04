@@ -204,7 +204,7 @@ async function jobCreate(main:HTMLElement):Promise<void> {
     if(min!==undefined)input.min=min;if(max!==undefined)input.max=max;if(step!==undefined)input.step=step;
     input.required=true;label.append(input);form.append(label);return input;
   };
-  const revisionId=makeField("RuntimeRevision ID","text","","","","");
+  const revisionId=makeField("RuntimeRevision ID","text","");
   revisionId.maxLength=256;revisionId.autocomplete="off";
   const idempotency=makeField("幂等键（失败重试保持不变）","text","ui-workload-"+window.crypto.randomUUID());
   idempotency.maxLength=128;idempotency.readOnly=true;

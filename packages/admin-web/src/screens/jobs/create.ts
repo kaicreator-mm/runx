@@ -111,7 +111,7 @@ export function parseAcceptedJobFromRevision(
 ): AcceptedJobFromRevision | null {
   if (!record(value) || value["api_version"] !== JOB_FROM_REVISION_API_VERSION ||
       value["revision_id"] !== expected.revisionId || value["idempotency_key"] !== expected.idempotencyKey ||
-      typeof value["job_id"] !== "string" || value["job_id"].length < 1 || value["job_id"].length > 256 ||
+      typeof value["job_id"] !== "string" || !/^[A-Za-z0-9_.:-]{1,128}$/.test(value["job_id"]) ||
       typeof value["fingerprint"] !== "string" || !/^[0-9a-f]{64}$/.test(value["fingerprint"]) ||
       typeof value["created"] !== "boolean" || typeof value["accepted_at"] !== "string" ||
       !Number.isFinite(Date.parse(value["accepted_at"]))) return null;

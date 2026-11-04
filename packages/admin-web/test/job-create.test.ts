@@ -69,6 +69,7 @@ describe("Job-from-Revision Admin-Web admission form", () => {
     expect(parseAcceptedJobFromRevision(accepted,{revisionId:"runtime-rev-01",idempotencyKey:"key"}))
       .toEqual({jobId:"job-01",created:true,acceptedAt:accepted.accepted_at});
     expect(parseAcceptedJobFromRevision({...accepted,job_id:""}, {revisionId:"runtime-rev-01",idempotencyKey:"key"})).toBeNull();
+    expect(parseAcceptedJobFromRevision({...accepted,job_id:"../foreign"}, {revisionId:"runtime-rev-01",idempotencyKey:"key"})).toBeNull();
     expect(parseAcceptedJobFromRevision({...accepted,revision_id:"other"}, {revisionId:"runtime-rev-01",idempotencyKey:"key"})).toBeNull();
   });
 });

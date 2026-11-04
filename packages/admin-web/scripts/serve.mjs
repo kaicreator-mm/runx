@@ -81,9 +81,9 @@ createServer(async (req,res)=>{
   if (req.method !== "GET" && req.method !== "HEAD"){jsonError(res,405,"method_not_allowed");return;}
   const path=Object.hasOwn(staticTypes,url.pathname) ? url.pathname :
     (["/","/login","/jobs","/jobs/new","/capabilities","/settings","/audit","/resources","/environments","/executions","/tokens","/integrations","/images","/ssh-keys","/pool","/search","/account","/users"].includes(url.pathname) ||
-      /^\\/jobs\\/[^/]+$/.test(url.pathname) || /^\\/environments\\/[^/]+(?:\\/executions(?:\\/[^/]+)?|\\/operations\\/[^/]+)?$/.test(url.pathname) ||
-      /^\\/environments\\/builds\\/[^/]+$/.test(url.pathname) || /^\\/images\\/[^/]+$/.test(url.pathname) ||
-      /^\\/instances\\/[^/]+$/.test(url.pathname) || /^\\/reports\\/[^/]+$/.test(url.pathname) ||
+      /^\/jobs\/[^/]+$/.test(url.pathname) || /^\/environments\/[^/]+(?:\/executions(?:\/[^/]+)?|\/operations\/[^/]+)?$/.test(url.pathname) ||
+      /^\/environments\/builds\/[^/]+$/.test(url.pathname) || /^\/images\/[^/]+$/.test(url.pathname) ||
+      /^\/instances\/[^/]+$/.test(url.pathname) || /^\/reports\/[^/]+$/.test(url.pathname) ||
       ["/leases","/nodes","/network","/storage","/topo","/woodpecker","/market","/selftest","/reports","/v06","/workloads/new","/environments/new"].includes(url.pathname)) ? "/index.html" : null;
   if (!path){jsonError(res,404,"not_found");return;}
   try {
