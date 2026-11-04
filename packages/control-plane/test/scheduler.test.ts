@@ -3,15 +3,43 @@
  * semantics, AC5 pinned node image, §8.4 spot restrictions.
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import { hashJobSpec, parseBytes, verifyAgentToken } from "@ecf/contracts";
+import { CellProfileSchema, buildWorkerLaunchPlan, hashJobSpec, parseBytes, verifyAgentToken } from "@ecf/contracts";
 import type { LaunchSpec } from "@ecf/contracts";
 import type { PlacementOutcome } from "../src/scheduler.ts";
 import { Scheduler } from "../src/scheduler.ts";
-import { NodeImageRegistry } from "../src/config.ts";
+import { defineConfig, NodeImageRegistry } from "../src/config.ts";
+import { buildLaunchSpec } from "../src/launch.ts";
 import { HOME_REGION, TEST_DEPLOYMENT, TEST_DIGEST, TEST_SECRET, makeHarness, makeNode, makeNodeImage, makeOffer, makeSpec } from "./fakes.ts";
 import type { Harness } from "./fakes.ts";
 
 const NODE_IMAGE = makeNodeImage({ revision_id: "ni-2026.09", hot_layers: [TEST_DIGEST] });
+
+function makeCellSchedulerHarness(): Harness {
+  const image = `registry.internal/agent@sha256:${"a".repeat(64)}`;
+  const profile = CellProfileSchema.parse({
+    cellId: "cell-scheduler-plan",
+    provider: "aliyun",
+    topology: {
+      region: "cn-home",
+      zone: "cn-home-a",
+      vpcId: "vpc-plan",
+      vSwitchId: "vsw-plan",
+      securityGroupId: "sg-plan",
+      egressClass: "registries",
+      publicIp: false,
+    },
+    workers: { imageRef: image },
+    runtime: {
+      grpcEndpoint: "cp.cell.internal:8787",
+      agentImageRef: image,
+      agentSecretRef: { kind: "env", ref: "ECF_AGENT_SECRET" },
+    },
+  });
+  return makeHarness(
+    { nodeImages: [NODE_IMAGE] },
+    { workerLaunchPlanFactory: (leaseId: string) => buildWorkerLaunchPlan({ profile, leaseId }) },
+  );
+}
 
 /** Narrowing helper: which stage placed the job (null when not placed). */
 function via(o: PlacementOutcome | undefined): string | null {
@@ -466,5 +494,187 @@ describe("Scheduler", () => {
     h.store.updateLease(extLeaseId, { state: "Failed", last_error: "definitive" }, h.clock.fn());
     await h.scheduler.tick();
     expect(h.jobs.get(ext.job.job_id).state).toBe("Interrupted");
+  });
+});
+
+
+describe("C02-A immutable lease-plan launch material", () => {
+  it("builds the provider LaunchSpec from the lease-bound snapshot, not mutable Cell config", () => {
+    const image = `registry.internal/agent@sha256:${"a".repeat(64)}`;
+    const profile = CellProfileSchema.parse({
+      cellId: "cell-scheduler-plan",
+      provider: "aliyun",
+      topology: {
+        region: "cn-home",
+        zone: "cn-home-a",
+        vpcId: "vpc-plan",
+        vSwitchId: "vsw-plan",
+        securityGroupId: "sg-plan",
+        egressClass: "registries",
+        publicIp: false,
+      },
+      workers: { imageRef: image },
+      runtime: {
+        grpcEndpoint: "cp.cell.internal:8787",
+        agentImageRef: image,
+        agentSecretRef: { kind: "env", ref: "ECF_AGENT_SECRET" },
+      },
+      proxies: [{
+        id: "proxy-main",
+        purpose: "http",
+        listenHost: "10.12.1.7",
+        listenPort: 3128,
+        workerProxyUrl: "http://10.12.1.7:3128/",
+        allowedCidrs: ["10.12.0.0/16"],
+        readiness: { path: "/health", intervalSeconds: 3 },
+      }],
+    });
+    const plan = buildWorkerLaunchPlan({ profile, leaseId: "lease-scheduler-plan" });
+    const config = defineConfig({
+      deployment: "scheduler-cell-plan-test",
+      homeRegion: "cn-home",
+      agentSecret: "scheduler-cell-plan-secret",
+    });
+    const spec = buildLaunchSpec({
+      config,
+      nodeImages: new NodeImageRegistry([NODE_IMAGE], "ni-2026.09"),
+      clock: () => "2026-11-04T00:00:00Z",
+    }, {
+      leaseId: "lease-scheduler-plan",
+      epoch: 1,
+      offer: makeOffer(),
+      req: makeSpec().compute,
+      egressClass: "registries",
+      tenant: "tenant-a",
+      purpose: "job",
+      workerLaunchPlan: plan,
+    });
+    const userData = JSON.parse(spec.user_data ?? "{}") as {
+      cell_proxy: { listeners: Array<{ id: string; host: string; port: number }> };
+      worker_env: Record<string, string>;
+    };
+    expect(spec.network).toMatchObject({
+      public_ip: false,
+      vpc_id: "vpc-plan",
+      subnet_id: "vsw-plan",
+      security_group_id: "sg-plan",
+    });
+    expect(spec.labels["ecf:cell"]).toBe("cell-scheduler-plan");
+    expect(spec.labels["ecf:cell_revision"]).toBe(plan.configRevision);
+    expect(userData.cell_proxy.listeners[0]).toMatchObject({ id: "proxy-main", host: "10.12.1.7", port: 3128 });
+    expect(userData.worker_env).toEqual({ HTTP_PROXY: "http://10.12.1.7:3128/" });
+  });
+
+  it("records a Cell offer mismatch as a rejection and continues to the next candidate", async () => {
+    const harness = makeCellSchedulerHarness();
+    try {
+      harness.offerEngine.offers.push(
+        makeOffer({ offer_id: "off-wrong-zone", zone: "cn-home-b", price_per_hour: 0.1 }),
+        makeOffer({ offer_id: "off-right-zone", zone: "cn-home-a", price_per_hour: 0.2 }),
+      );
+      const job = harness.jobs.submit(makeSpec()).job;
+
+      const outcomes = await harness.scheduler.tick();
+
+      expect(via(outcomes[0])).toBe("elastic_spot");
+      expect(harness.jobs.get(job.job_id).state).toBe("Acquiring");
+      const leases = harness.store.listLeases({ purpose: "job" });
+      expect(leases).toHaveLength(1);
+      expect(leases[0]?.offer?.offer_id).toBe("off-right-zone");
+      expect(harness.engine.callsOf("acquire")).toHaveLength(1);
+      const evidence = harness.evidence.requireLatestForJob(job.job_id);
+      expect(evidence.decision.rejections.some((rejection) =>
+        rejection.candidate === "off-wrong-zone" && rejection.reason.includes("zone conflicts"))).toBe(true);
+    } finally {
+      await harness.cp.close();
+    }
+  });
+
+  it("settles a Requested lease and requeues when fresh launch validation fails before acquire", async () => {
+    const harness = makeCellSchedulerHarness();
+    try {
+      harness.offerEngine.offers.push(makeOffer());
+      const job = harness.jobs.submit(makeSpec({ network: { egress_class: "none" } })).job;
+
+      const outcomes = await harness.scheduler.tick();
+
+      expect(outcomes[0]?.status).toBe("requeued");
+      expect(harness.jobs.get(job.job_id).state).toBe("Queued");
+      const leases = harness.store.listLeases({ purpose: "job" });
+      expect(leases).toHaveLength(1);
+      expect(leases[0]?.state).toBe("Failed");
+      expect(leases[0]?.last_error).toContain("launch material validation failed before provider acquire");
+      expect(harness.engine.callsOf("acquire")).toHaveLength(0);
+    } finally {
+      await harness.cp.close();
+    }
+  });
+
+  it("contains Requested recovery validation errors per job and settles the failed lease next tick", async () => {
+    const harness = makeCellSchedulerHarness();
+    try {
+      const bad = harness.jobs.submit(makeSpec({
+        job: { idempotency_key: "bad-requested" }, network: { egress_class: "none" },
+      })).job;
+      const badLease = harness.leases.createWriteAhead({
+        provider: "aliyun", offer: makeOffer({ offer_id: "bad-requested-offer" }), idempotency_key: "bad-requested-lease",
+      });
+      harness.jobs.transition(bad.job_id, "Placing");
+      harness.jobs.transition(bad.job_id, "Acquiring", { lease_id: badLease.lease_id });
+
+      const good = harness.jobs.submit(makeSpec({ job: { idempotency_key: "good-requested" } })).job;
+      const goodLease = harness.leases.createWriteAhead({
+        provider: "aliyun", offer: makeOffer({ offer_id: "good-requested-offer" }), idempotency_key: "good-requested-lease",
+      });
+      harness.jobs.transition(good.job_id, "Placing");
+      harness.jobs.transition(good.job_id, "Acquiring", { lease_id: goodLease.lease_id });
+
+      await harness.scheduler.tick();
+      expect(harness.store.getLease(badLease.lease_id)?.state).toBe("Failed");
+      expect(harness.store.getLease(goodLease.lease_id)?.state).toBe("Bound");
+      expect(harness.engine.callsOf("acquire")).toHaveLength(1);
+
+      await harness.scheduler.tick();
+      expect(harness.jobs.get(bad.job_id).state).toBe("Queued");
+      expect(harness.jobs.get(bad.job_id).attempt).toBe(2);
+      expect(harness.store.getLease(goodLease.lease_id)?.state).toBe("Bound");
+      expect(harness.engine.callsOf("acquire")).toHaveLength(1);
+    } finally {
+      await harness.cp.close();
+    }
+  });
+
+  it("keeps an indeterminate Acquiring lease recoverable without blocking later jobs or ticks", async () => {
+    const harness = makeCellSchedulerHarness();
+    try {
+      const bad = harness.jobs.submit(makeSpec({
+        job: { idempotency_key: "bad-acquiring" }, network: { egress_class: "none" },
+      })).job;
+      const badLease = harness.leases.createWriteAhead({
+        provider: "aliyun", offer: makeOffer({ offer_id: "bad-acquiring-offer" }), idempotency_key: "bad-acquiring-lease",
+      });
+      harness.store.updateLease(badLease.lease_id, { state: "Acquiring" }, harness.clock.fn());
+      harness.jobs.transition(bad.job_id, "Placing");
+      harness.jobs.transition(bad.job_id, "Acquiring", { lease_id: badLease.lease_id });
+
+      const good = harness.jobs.submit(makeSpec({ job: { idempotency_key: "good-acquiring" } })).job;
+      const goodLease = harness.leases.createWriteAhead({
+        provider: "aliyun", offer: makeOffer({ offer_id: "good-acquiring-offer" }), idempotency_key: "good-acquiring-lease",
+      });
+      harness.jobs.transition(good.job_id, "Placing");
+      harness.jobs.transition(good.job_id, "Acquiring", { lease_id: goodLease.lease_id });
+
+      await harness.scheduler.tick();
+      await harness.scheduler.tick();
+
+      expect(harness.store.getLease(badLease.lease_id)?.state).toBe("Acquiring");
+      expect(harness.store.getLease(badLease.lease_id)?.last_error).toContain("provider effect remains indeterminate");
+      expect(harness.jobs.get(bad.job_id).state).toBe("Acquiring");
+      expect(harness.store.getLease(goodLease.lease_id)?.state).toBe("Bound");
+      expect(harness.engine.callsOf("acquire")).toHaveLength(1);
+      expect(harness.engine.callsOf("acquire")[0]?.leaseId).toBe(goodLease.lease_id);
+    } finally {
+      await harness.cp.close();
+    }
   });
 });

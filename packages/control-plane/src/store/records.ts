@@ -11,13 +11,23 @@ import type {
   Job,
   NodeImageRevision,
   Timestamp,
+  WorkerLaunchPlan,
 } from "@ecf/contracts";
 
 /** Job row: contracts Job plus the scheduler's requeue-backoff marker. */
 export type JobRecord = Job & { not_before: Timestamp | null };
 
-/** Lease row: contracts ComputeLease plus TTL/deployment/purpose bookkeeping. */
-export type LeaseRecord = ComputeLease & { ttl_seconds: number; deployment: string; purpose: string };
+/** Lease row: contracts ComputeLease plus durable trusted Cell-plan bookkeeping. */
+export type LeaseRecord = ComputeLease & {
+  ttl_seconds: number;
+  deployment: string;
+  purpose: string;
+  cell_id?: string | null;
+  cell_config_revision?: string | null;
+  worker_launch_plan_revision?: string | null;
+  worker_launch_plan_digest?: string | null;
+  worker_launch_plan?: WorkerLaunchPlan | null;
+};
 
 /** ALLOC001 durable Environment allocation truth (Generic Jobs keep existing rows). */
 export type AllocationState = "intent" | "live" | "releasing" | "released" | "ambiguous";

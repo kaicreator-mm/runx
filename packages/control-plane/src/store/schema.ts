@@ -89,6 +89,11 @@ CREATE TABLE IF NOT EXISTS lease_terminal_archive (
   last_error      TEXT,
   deployment      TEXT NOT NULL DEFAULT '',
   purpose         TEXT NOT NULL DEFAULT 'job',
+  cell_id         TEXT,
+  cell_config_revision TEXT,
+  worker_launch_plan_revision TEXT,
+  worker_launch_plan_digest TEXT,
+  worker_launch_plan_json TEXT,
   agent_name      TEXT,
   archived_at     TEXT NOT NULL
 );
@@ -176,7 +181,12 @@ CREATE TABLE IF NOT EXISTS leases (
   updated_at      TEXT NOT NULL,
   last_error      TEXT,
   deployment      TEXT NOT NULL DEFAULT '',
-  purpose         TEXT NOT NULL DEFAULT 'job'
+  purpose         TEXT NOT NULL DEFAULT 'job',
+  cell_id         TEXT,
+  cell_config_revision TEXT,
+  worker_launch_plan_revision TEXT,
+  worker_launch_plan_digest TEXT,
+  worker_launch_plan_json TEXT
 );
 
 CREATE TABLE IF NOT EXISTS jobs_logs (

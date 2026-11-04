@@ -1,0 +1,73 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-c02-trusted-launch-plan-r3
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#778"
+parent_task: "#652"
+previous_attempt:
+  dispatch_id: runx-v063-c02-trusted-launch-plan-r2
+  exact_head_sha: 67fd041e10f98be0566e7790a7f277988aad4270
+  result: REBASE_COMPLETE_SOURCE_BLOBS_PRESERVED
+  new_base_sha: 43542698239a5788e92554b863835bcd61d4e55d
+stacked_on:
+  issue: "#777"
+  pr: "#777"
+  branch: "task/v0.6.3-c02-proxy-endpoint-r1"
+  exact_base_sha: 43542698239a5788e92554b863835bcd61d4e55d
+  integration_commit_sha: 43542698239a5788e92554b863835bcd61d4e55d
+role: builder
+execution_profile: LOCAL_BUILDER
+execution_environment: LOCAL
+scheduler_origin: WEB
+branch: task/v0.6.3-c02-trusted-launch-plan-r1
+expected_base_sha: 43542698239a5788e92554b863835bcd61d4e55d
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+dispatch_state: READY
+owner_authorization_refs:
+  - "kaicreator-mm/runx#652@6613242086"
+stacked_dependency_ref: "kaicreator-mm/runx#777 merged at 43542698239a5788e92554b863835bcd61d4e55d"
+allowed_write_set:
+  - "packages/cli/src/compose.ts"
+  - "packages/control-plane/src/server.ts"
+  - "packages/control-plane/src/leases.ts"
+  - "packages/control-plane/src/scheduler.ts"
+  - "packages/control-plane/src/store/records.ts"
+  - "packages/control-plane/src/store/leases-repository.ts"
+  - "packages/control-plane/src/store/row-codecs.ts"
+  - "packages/control-plane/src/store/schema.ts"
+  - "packages/control-plane/src/store/migrations.ts"
+  - "packages/control-plane/src/store/sqlite.ts"
+  - "packages/control-plane/src/launch.ts"
+  - "packages/cli/test/cell-compose.test.ts"
+  - "packages/control-plane/test/scheduler.test.ts"
+  - "packages/control-plane/test/allocation-restart.test.ts"
+  - "packages/control-plane/test/leases.test.ts"
+  - "packages/control-plane/test/migrations.test.ts"
+forbidden_write_set:
+  - "packages/control-plane/src/store/store-contract.ts"
+  - "packages/control-plane/src/woodpecker.ts"
+  - "packages/woodpecker/src/bootstrap.ts"
+  - "C02-B and C03 exclusive paths"
+  - "packages/provider-aliyun/test/ops.test.ts"
+  - "packages/provider-aliyun/test/ssh.test.ts"
+  - "packages/provider-aliyun/test/ssh-durable.test.ts"
+goal: "Persist a trusted immutable lease-bound WorkerLaunchPlan atomically with the Requested lease; verify integrity and replay the same snapshot during acquire recovery; fail closed before provider acquire when proxy capability is missing or invalid."
+acceptance:
+  - "Snapshot, configRevision, planRevision and independent integrity digest are stored atomically with the lease."
+  - "Missing/corrupt/wrong-lease/hash-mismatched required snapshot fails closed."
+  - "Recovery never rebuilds from current mutable Cell config."
+  - "Proxy-enabled plans require and call CellNetworkProvider before provider.acquire."
+  - "Legacy no-Cell lease behavior and migration/archive/restart compatibility are preserved."
+  - "No snapshot mutation through updateLease."
+validation:
+  - "Node >=24 syntax/AST preflight before CI."
+  - "CLI and control-plane typechecks plus focused/full tests and migration/restart tests."
+  - "Independent exact-SHA review."
+ci_gate: SEPARATE_CONTROLLER_GATE_AFTER_LOCAL_PREFLIGHT_AND_INDEPENDENT_REVIEW
+effects: "deterministic source/fake tests only; no live cloud/provider/SG/proxy/SSH/Host, paid API or production operation"
+claim_status: NOT_CLAIMED
+rebase:
+  old_head_sha: cef2f93fa7c2d61a0d23bb4fec153240cf6108eb
+  new_base_sha: 43542698239a5788e92554b863835bcd61d4e55d
+  source_test_blobs_preserved: true

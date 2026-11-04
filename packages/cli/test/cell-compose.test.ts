@@ -91,6 +91,10 @@ describe("C05 Cell composition", () => {
     try {
       cp = buildSystem(shared, { env: {} });
       admin = buildSystem(shared, { env: {}, inertCpMemoryStore: true });
+      const newLease = cp.cp.leases.createWriteAhead({ provider: "fake" });
+      expect(newLease.cell_id).toBe("cell-a");
+      expect(newLease.worker_launch_plan?.leaseId).toBe(newLease.lease_id);
+      expect(cp.cp.store.getLease(newLease.lease_id)?.worker_launch_plan).toEqual(newLease.worker_launch_plan);
       expect(cp.effectiveCell?.configRevision).toBe(admin.effectiveCell?.configRevision);
       expect(cp.cp.config.dbPath).toBe(cpDb);
       expect(admin.cp.config.dbPath).toBe(":memory:");

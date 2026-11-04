@@ -40,7 +40,7 @@ export class LeaseRepository {
 
   insertLease(lease: LeaseRecord): void {
     this.uow.run(
-      `INSERT INTO leases (lease_id, tenant, epoch, provider, account, resource_class, resource_id, region, zone, isolation, enforcement, billing, state, expires_at, idle_until, interruptible, idempotency_key, ttl_seconds, node_image_json, offer_json, created_at, updated_at, last_error, deployment, purpose) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO leases (lease_id, tenant, epoch, provider, account, resource_class, resource_id, region, zone, isolation, enforcement, billing, state, expires_at, idle_until, interruptible, idempotency_key, ttl_seconds, node_image_json, offer_json, created_at, updated_at, last_error, deployment, purpose, cell_id, cell_config_revision, worker_launch_plan_revision, worker_launch_plan_digest, worker_launch_plan_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       lease.lease_id,
       lease.tenant,
       lease.epoch,
@@ -66,6 +66,11 @@ export class LeaseRepository {
       lease.last_error ?? null,
       lease.deployment,
       lease.purpose,
+      lease.cell_id ?? null,
+      lease.cell_config_revision ?? null,
+      lease.worker_launch_plan_revision ?? null,
+      lease.worker_launch_plan_digest ?? null,
+      lease.worker_launch_plan == null ? null : JSON.stringify(lease.worker_launch_plan),
     );
   }
   getLease(leaseId: string): LeaseRecord | undefined {
@@ -197,8 +202,9 @@ export class LeaseRepository {
            lease_id, tenant, epoch, provider, account, resource_class, resource_id, region, zone,
            isolation, enforcement, billing, state, expires_at, idle_until, interruptible,
            idempotency_key, ttl_seconds, node_image_json, offer_json, created_at, updated_at,
-           last_error, deployment, purpose, agent_name, archived_at
-         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+           last_error, deployment, purpose, cell_id, cell_config_revision, worker_launch_plan_revision,
+           worker_launch_plan_digest, worker_launch_plan_json, agent_name, archived_at
+         ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       );
       for (const row of candidates) {
         const wp = this.uow.get(`SELECT agent_name FROM woodpecker_leases WHERE lease_id = ?`, bindCol(row["lease_id"]));
@@ -208,7 +214,10 @@ export class LeaseRepository {
           bindCol(row["enforcement"]), bindCol(row["billing"]), bindCol(row["state"]), bindCol(row["expires_at"]), bindCol(row["idle_until"]),
           bindCol(row["interruptible"]), bindCol(row["idempotency_key"]), bindCol(row["ttl_seconds"]), bindCol(row["node_image_json"]),
           bindCol(row["offer_json"]), bindCol(row["created_at"]), bindCol(row["updated_at"]), bindCol(row["last_error"]),
-          bindCol(row["deployment"]), bindCol(row["purpose"]), bindCol(wp?.["agent_name"] ?? null), input.archivedAt,
+          bindCol(row["deployment"]), bindCol(row["purpose"]),
+          bindCol(row["cell_id"]), bindCol(row["cell_config_revision"]),
+          bindCol(row["worker_launch_plan_revision"]), bindCol(row["worker_launch_plan_digest"]),
+          bindCol(row["worker_launch_plan_json"]), bindCol(wp?.["agent_name"] ?? null), input.archivedAt,
         );
       }
       const ids = candidates.map((row) => String(row["lease_id"]));
@@ -239,6 +248,11 @@ export class LeaseRepository {
     return row ? rowToLease(row) : undefined;
   }
   updateLease(leaseId: string, patch: Partial<LeaseRecord>, updatedAt?: Timestamp): LeaseRecord | undefined {
+    if (patch.cell_id !== undefined || patch.cell_config_revision !== undefined ||
+        patch.worker_launch_plan_revision !== undefined || patch.worker_launch_plan_digest !== undefined ||
+        patch.worker_launch_plan !== undefined) {
+      throw new EcfError("conflict", "per-lease Cell launch-plan snapshot is immutable after write-ahead insert");
+    }
     const sets: string[] = [];
     const params: Bind[] = [];
     const setStr = (col: string, v: string | null | undefined) => {
