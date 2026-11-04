@@ -1,0 +1,54 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-c02-proxy-endpoint-r1
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#777"
+parent_task: "#652"
+role: builder
+execution_profile: WEB_BUILDER
+execution_environment: WEB
+scheduler_origin: WEB
+branch: task/v0.6.3-c02-proxy-endpoint-r1
+expected_base_sha: a31068044bf46261315314d35e54a6000a9fb964
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+dispatch_state: CLAIMED
+task_pack_ref: https://github.com/kaicreator-mm/runx/issues/777
+owner_authorization_refs:
+  - "kaicreator-mm/runx#652@6613244139"
+frozen_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+parent_prerequisites:
+  - issue: "#648"
+    state: CLOSED
+allowed_write_set:
+  - "packages/contracts/src/provider.ts"
+  - "packages/provider-aliyun/src/index.ts"
+  - "packages/network/src/index.ts"
+  - "packages/control-plane/src/cell-network.ts"
+  - "packages/network/src/cell-proxy.ts"
+  - "packages/provider-aliyun/test/cell-network.test.ts"
+  - "packages/network/test/cell-proxy.test.ts"
+forbidden_write_set:
+  - "packages/control-plane/src/launch.ts"
+  - "packages/control-plane/src/leases.ts"
+  - "packages/control-plane/src/scheduler.ts"
+  - "packages/control-plane/src/server.ts"
+  - "packages/provider-aliyun/test/ops.test.ts"
+  - "packages/provider-aliyun/test/ssh.test.ts"
+  - "packages/provider-aliyun/test/ssh-durable.test.ts"
+  - "C02-A and C03 exclusive paths"
+goal: "Compile the immutable WorkerLaunchPlan into a private Cell proxy/SG intent, add a typed optional provider capability implemented by Aliyun, and provide bounded injectable endpoint readiness probing under EXTERNAL_MANAGED ownership."
+acceptance:
+  - "No listener deployment, upgrade, restart, replacement or deletion."
+  - "Exports an explicit optional provider capability and type guard; the C02-A LeaseManager consumer must fail closed when a proxy-enabled Cell has no provider capability."
+  - "Only complete paginated readback permits Cell-marker-owned SG diff."
+  - "Incomplete or malformed readback yields zero authorize/revoke."
+  - "Private-only CIDRs, foreign/shared rules preserved, no egress broadening."
+  - "Probe timeout/error/mismatch is typed non-ready; scheme-relative readiness paths and redirects are refused."
+validation:
+  - "Node >=24 syntax/AST preflight before CI."
+  - "Provider/network/CP typecheck and focused fake tests."
+  - "Independent exact-SHA review and Woodpecker after preflight."
+effects: deterministic source/fake tests only; no live cloud, SG, proxy, SSH, Host, paid API or production operations
+claim_status: CLAIMED

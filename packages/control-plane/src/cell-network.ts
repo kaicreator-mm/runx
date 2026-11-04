@@ -12,8 +12,10 @@ import {
   LaunchNetworkSchema,
   effectiveCellRevision,
   cellProxyWorkerEnv,
+  WorkerLaunchPlanSchema,
+  specHash,
 } from "@ecf/contracts";
-import type { CellProfile, CellSecurityGroupPlan, LaunchNetwork } from "@ecf/contracts";
+import type { CellProfile, CellSecurityGroupPlan, LaunchNetwork, WorkerLaunchPlan } from "@ecf/contracts";
 import type { NetworkTopology } from "./config.ts";
 
 export interface CellLaunchNetworkRequest {
@@ -101,6 +103,124 @@ export function compileCellProxyLaunchPlan(input: CellProfile): CellProxyLaunchP
     })),
   };
   return freezeProxyPlan({ listeners, workerEnv: { ...cellProxyWorkerEnv(cell) }, sgPlan });
+}
+
+export interface CellLaunchNetworkPlanRequest {
+  readonly plan: WorkerLaunchPlan;
+  readonly leaseId: string;
+  readonly provider: string;
+  readonly region: string;
+  readonly zone: string | null;
+  readonly requestedEgressClass: LaunchNetwork["egress_class"];
+  readonly legacyNetwork: NetworkTopology;
+}
+
+/** Parse and verify the durable launch-plan digest and acquire binding. */
+export function parseWorkerLaunchPlanSnapshot(input: unknown, expectedLeaseId?: string): WorkerLaunchPlan {
+  const plan = WorkerLaunchPlanSchema.parse(input);
+  const { planRevision, ...content } = plan;
+  if (specHash(content) !== planRevision) {
+    throw new EcfError("validation", "WorkerLaunchPlan snapshot digest mismatch");
+  }
+  if (expectedLeaseId !== undefined && plan.leaseId !== expectedLeaseId) {
+    throw new EcfError("validation", "WorkerLaunchPlan snapshot lease identity mismatch");
+  }
+  return plan;
+}
+
+/** Compile proxy listeners and Cell-owned SG intent from the immutable lease snapshot. */
+export function compileCellProxyLaunchPlanFromWorkerPlan(
+  input: unknown,
+  expectedLeaseId?: string,
+): CellProxyLaunchPlan | null {
+  const plan = parseWorkerLaunchPlanSnapshot(input, expectedLeaseId);
+  if (!plan.proxies || plan.proxies.length === 0) return null;
+  const securityGroupId = plan.topology.securityGroupId;
+  if (!securityGroupId || !plan.topology.vpcId || !plan.topology.vSwitchId ||
+      plan.sgPlan.securityGroupId !== securityGroupId) {
+    throw new EcfError("validation", "private Cell proxy snapshot requires matching explicit VPC/subnet/SG");
+  }
+  if (plan.backend === "fake") {
+    throw new EcfError("validation", "private Cell proxy listeners require a cloud Cell topology");
+  }
+  if (plan.proxies.some((p) => p.readiness.path.startsWith("//"))) {
+    throw new EcfError("validation", "Cell proxy readiness path must remain on the configured private endpoint");
+  }
+  const listeners = plan.proxies.map((p) => ({
+    id: p.id,
+    purpose: p.purpose,
+    host: p.listenHost,
+    port: p.listenPort,
+    allowedCidrs: [...p.allowedCidrs],
+    readiness: { path: p.readiness.path, intervalSeconds: p.readiness.intervalSeconds },
+  }));
+  const workerEnv = { ...cellProxyWorkerEnv({ proxies: plan.proxies }) };
+  for (const [key, value] of Object.entries(workerEnv)) {
+    if (plan.env[key] !== value) {
+      throw new EcfError("validation", "WorkerLaunchPlan proxy environment does not match its endpoint snapshot");
+    }
+  }
+  const sgPlan: CellSecurityGroupPlan = {
+    securityGroupId,
+    ingressRules: plan.proxies.flatMap((p) => p.allowedCidrs.map((source) => ({
+      protocol: "tcp" as const,
+      portRange: String(p.listenPort),
+      source,
+      description: `ecf-cell-proxy:${plan.cellId}`,
+    }))),
+    egressRules: plan.proxies.map((p) => ({
+      protocol: "tcp" as const,
+      portRange: String(p.listenPort),
+      source: `${p.listenHost}/32`,
+      description: `ecf-cell-proxy:${plan.cellId}`,
+    })),
+  };
+  return freezeProxyPlan({ listeners, workerEnv, sgPlan });
+}
+
+/** Select network from the exact persisted lease plan; never consult current Cell config. */
+export function selectCellLaunchNetworkFromWorkerPlan(
+  input: CellLaunchNetworkPlanRequest,
+): CellLaunchNetworkSelection {
+  const plan = parseWorkerLaunchPlanSnapshot(input.plan, input.leaseId);
+  const topology = plan.topology;
+  if (plan.backend === "fake" || plan.backend !== input.provider || topology.region !== input.region) {
+    throw new EcfError("validation", "WorkerLaunchPlan provider/region does not match acquired compute offer");
+  }
+  if (!topology.zone || !input.zone || topology.zone !== input.zone) {
+    throw new EcfError("validation", "Cell VM requires exact zone-pinned placement");
+  }
+  if (!topology.vpcId || !topology.vSwitchId || !topology.securityGroupId) {
+    throw new EcfError("validation", "Cell VM requires explicit VPC, subnet and shared security group");
+  }
+  if (input.requestedEgressClass !== topology.egressClass) {
+    throw new EcfError("validation", "Cell egress class differs from requested policy");
+  }
+  const old = input.legacyNetwork;
+  const legacySubnet = old.subnetByZone[input.zone];
+  const legacySg = old.securityGroupByRegion[input.region];
+  if ((old.vpcId && old.vpcId !== topology.vpcId) ||
+      (legacySubnet && legacySubnet !== topology.vSwitchId) ||
+      (legacySg && legacySg !== topology.securityGroupId) ||
+      (old.egressGateway && old.egressGateway !== topology.egressGateway) ||
+      (old.publicIp && !topology.publicIp)) {
+    throw new EcfError("validation", "legacy provider network default conflicts with canonical WorkerLaunchPlan");
+  }
+  const network = LaunchNetworkSchema.parse({
+    public_ip: topology.publicIp,
+    vpc_id: topology.vpcId,
+    subnet_id: topology.vSwitchId,
+    security_group_id: topology.securityGroupId,
+    egress_class: topology.egressClass,
+    egress_gateway: topology.egressGateway ?? null,
+  });
+  const proxyPlan = compileCellProxyLaunchPlanFromWorkerPlan(plan, input.leaseId);
+  return {
+    network: Object.freeze(network),
+    cellId: plan.cellId,
+    configRevision: plan.configRevision,
+    ...(proxyPlan ? { proxyPlan } : {}),
+  };
 }
 
 export function selectCellLaunchNetwork(input: CellLaunchNetworkRequest): CellLaunchNetworkSelection {
