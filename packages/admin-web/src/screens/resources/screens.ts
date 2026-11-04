@@ -141,6 +141,14 @@ export const resourceApi = {
   storage: () => requestJson<ResourcePlaneEvidence & { ok: true }>("/api/v2/admin/resources/storage"),
 };
 
+export async function listResourceLeasesForImageBuild(): Promise<ResourceLeaseRow[]> {
+  const feed = await resourceApi.leases();
+  if (!feed.ok || !Array.isArray(feed.leases)) {
+    throw new ApiFailure(503, "invalid_resource_lease_feed");
+  }
+  return feed.leases;
+}
+
 export type ResourceApi = typeof resourceApi;
 
 // ---- projections (pure, DOM-free) -------------------------------------------
