@@ -215,7 +215,7 @@ export function readyRevisionForBuild(status: {
   const revision = status.runtime_revision;
   const publication = revision?.publication;
   if (status.operation.phase !== "PUBLISHED" || revision == null ||
-      revision.state !== "READY" || !revision.revision_id ||
-      publication?.complete !== true || publication.platform_verified !== true) return null;
+      revision.state !== "READY" || !revision.revision_id || publication == null ||
+      publication.complete !== true || publication.platform_verified !== true) return null;
   return revision.revision_id;
 }

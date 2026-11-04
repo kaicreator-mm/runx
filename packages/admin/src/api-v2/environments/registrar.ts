@@ -252,44 +252,45 @@ export function registerEnvironmentsV2Routes(
     "/api/v2/admin/environments/builds/context",
     { bodyLimit: CONTEXT_UPLOAD_HTTP_BODY_LIMIT_BYTES },
     async (req, reply) => {
-    noStore(reply);
-    const auth = requireJsonRole("operator")(req, reply);
-    if (!auth) return reply;
-    if (!requireSessionMutation(auth, reply)) return reply;
-    const body = readBody(req);
-    if (!bodyHasOnly(body, ["_csrf", "revision", "context_b64", "dockerfile_path", "source_revision"]) ||
-        body.revision !== "environment-build-json-v1") {
-      return sendTypedError(reply, 400, "invalid_form");
-    }
-    const contextB64 = asOptionalText(body.context_b64, APPLICATION_CONTEXT_UPLOAD_MAX_B64_CHARS);
-    const dockerfilePath = asOptionalText(body.dockerfile_path, 1024);
-    const sourceRevision = asOptionalText(body.source_revision ?? "", 256);
-    if (contextB64 === null || dockerfilePath === null || sourceRevision === null) {
-      return sendTypedError(reply, 400, "invalid_form");
-    }
-    const parsed = ApplicationContextUploadRequestSchema.safeParse({
-      api_version: APPLICATION_API_CONTRACT_VERSION,
-      context_b64: contextB64,
-      dockerfile_path: dockerfilePath,
-      source_revision: sourceRevision === "" ? null : sourceRevision,
-    });
-    if (!parsed.success) return sendTypedError(reply, 400, "invalid_form");
-    const forwarded = await forward(reply, auth, {
-      operationKey: "build:context-upload",
-      method: "POST",
-      path: "/api/v1/builds/context",
-      body: JSON.stringify(parsed.data),
-    });
-    if (!forwarded.ok) return forwarded.reply;
-    const uploadedBy = applicationPrincipalSubjectRef(resolveApplicationPrincipal(auth).subject);
-    const projected = projectContextUpload(forwarded.result, {
-      tenant: tenantFilter(auth), uploadedBy, dockerfilePath,
-    });
-    if (!projected.ok) return sendTypedError(reply, 503, projected.code);
-    audit(auth, "environment.build_context", projected.value.context_hash,
-      "新 Admin-Web 经 API002 上传构建上下文并完成持久化回读");
-    return reply.send({ ok: true, uploaded: true, ...projected.value, observedAt: new Date().toISOString() });
-  });
+      noStore(reply);
+      const auth = requireJsonRole("operator")(req, reply);
+      if (!auth) return reply;
+      if (!requireSessionMutation(auth, reply)) return reply;
+      const body = readBody(req);
+      if (!bodyHasOnly(body, ["_csrf", "revision", "context_b64", "dockerfile_path", "source_revision"]) ||
+          body.revision !== "environment-build-json-v1") {
+        return sendTypedError(reply, 400, "invalid_form");
+      }
+      const contextB64 = asOptionalText(body.context_b64, APPLICATION_CONTEXT_UPLOAD_MAX_B64_CHARS);
+      const dockerfilePath = asOptionalText(body.dockerfile_path, 1024);
+      const sourceRevision = asOptionalText(body.source_revision ?? "", 256);
+      if (contextB64 === null || dockerfilePath === null || sourceRevision === null) {
+        return sendTypedError(reply, 400, "invalid_form");
+      }
+      const parsed = ApplicationContextUploadRequestSchema.safeParse({
+        api_version: APPLICATION_API_CONTRACT_VERSION,
+        context_b64: contextB64,
+        dockerfile_path: dockerfilePath,
+        source_revision: sourceRevision === "" ? null : sourceRevision,
+      });
+      if (!parsed.success) return sendTypedError(reply, 400, "invalid_form");
+      const forwarded = await forward(reply, auth, {
+        operationKey: "build:context-upload",
+        method: "POST",
+        path: "/api/v1/builds/context",
+        body: JSON.stringify(parsed.data),
+      });
+      if (!forwarded.ok) return forwarded.reply;
+      const uploadedBy = applicationPrincipalSubjectRef(resolveApplicationPrincipal(auth).subject);
+      const projected = projectContextUpload(forwarded.result, {
+        tenant: tenantFilter(auth), uploadedBy, dockerfilePath,
+      });
+      if (!projected.ok) return sendTypedError(reply, 503, projected.code);
+      audit(auth, "environment.build_context", projected.value.context_hash,
+        "新 Admin-Web 经 API002 上传构建上下文并完成持久化回读");
+      return reply.send({ ok: true, uploaded: true, ...projected.value, observedAt: new Date().toISOString() });
+    },
+  );
 
   app.post("/api/v2/admin/environments/builds", async (req, reply) => {
     noStore(reply);
