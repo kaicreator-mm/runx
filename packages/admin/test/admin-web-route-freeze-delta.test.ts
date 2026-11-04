@@ -137,6 +137,9 @@ describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
     const {app,store}=createAdminServer({
       dbPath:join(dir,"admin.sqlite"),bootstrapPassword:"t09-migration-test-password",
       enableAdminWebJsonRoutes:true,
+      // Mirror the standalone composition (main): the environments v2
+      // registrar mounts only under this explicit flag.
+      mountEnvironmentsV2Routes:true,
     },{v06Projection:()=>v06Stub});
     try {
       const old=oldFrozenRoutes();

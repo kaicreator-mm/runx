@@ -173,6 +173,13 @@ export const AdminServerConfigSchema = z.object({
    * ECF_ADMIN_WEB_JSON=1.
    */
   enableAdminWebJsonRoutes: z.boolean().default(false),
+  /**
+   * SEP04-I: mounts the SEP04-B environments v2 registrar. Lane-owned unit
+   * tests self-register it with a mock authority on the app returned by
+   * createAdminServer, so this stays OFF here even under the JSON opt-in and
+   * is enabled only by the standalone composition (main, ECF_ADMIN_WEB_JSON=1).
+   */
+  mountEnvironmentsV2Routes: z.boolean().default(false),
 });
 
 export function createAdminServer(
@@ -464,7 +471,7 @@ export function createAdminServer(
     },
   });
   // SEP04-B: reuse the one signed API002 transport; never mint a second authority.
-  if (config.enableAdminWebJsonRoutes) {
+  if (config.enableAdminWebJsonRoutes && config.mountEnvironmentsV2Routes) {
     registerEnvironmentsV2Routes(app, ctx, { authority: applicationTransport });
   }
   registerApplicationApiRoutes(
@@ -581,6 +588,7 @@ export async function main(): Promise<void> {
     // SEP02-03-BASE (#759): successor JSON gateway is an explicit operator
     // opt-in; the default standalone composition stays legacy-frozen.
     enableAdminWebJsonRoutes: process.env.ECF_ADMIN_WEB_JSON === "1" ? true : undefined,
+    mountEnvironmentsV2Routes: process.env.ECF_ADMIN_WEB_JSON === "1" ? true : undefined,
   });
   let app: FastifyInstance;
   let store: AdminStore;

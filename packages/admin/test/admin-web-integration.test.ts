@@ -17,6 +17,7 @@ describe("SEP04-I central Admin-Web composition", () => {
       effectiveTenant:"default",
       reportsDir:join(dir,"reports"),
       enableAdminWebJsonRoutes:true,
+      mountEnvironmentsV2Routes:true,
     });
     try {
       await app.ready();
@@ -67,6 +68,10 @@ describe("SEP04-I central Admin-Web composition", () => {
       bootstrapPassword:"sep04-i-test-password",
       effectiveTenant:"default",
       enableAdminWebJsonRoutes:false,
+      // The mount flag alone must not expose successor routes: the JSON
+      // opt-in stays the single admission gate (SEP04-B tests self-register
+      // the environments registrar on the same app).
+      mountEnvironmentsV2Routes:true,
     });
     try {
       await app.ready();
