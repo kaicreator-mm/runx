@@ -122,10 +122,12 @@ import { registerAdminWebJsonRoutes } from "./routes/admin-web-json.ts";
 import { registerAdminWebPoolRoutes } from "./routes/admin-web-pool.ts";
 import { registerAdminWebJobDetailRoutes } from "./routes/admin-web-jobs.ts";
 import { registerAdminWebImageRoutes } from "./routes/admin-web-images.ts";
-import { registerAdminWebCiRoutes } from "./routes/admin-web-ci.ts";
 import { registerAdminWebSshRoutes } from "./routes/admin-web-ssh.ts";
 // SEP04-C (#730): identity/admin JSON boundary for the single Admin-Web UI.
 import { registerAdminWebIdentityRoutes } from "./routes/admin-web-identity.ts";
+import { registerAdminWebResourceRoutes } from "./api-v2/resources/registrar.ts";
+import { registerEnvironmentsV2Routes } from "./api-v2/environments/registrar.ts";
+import { registerIntegrationsRoutes } from "./api-v2/integrations/index.ts";
 import { registerJobSubmitRoute, registerJobCancelRoute, registerLeaseOperationRoutes } from "./routes/workloads-routes.ts";
 import { registerImageRoutes } from "./routes/images-routes.ts";
 import { registerNodeRoutes } from "./routes/nodes-routes.ts";
@@ -442,6 +444,8 @@ export function createAdminServer(
     registerAdminWebCiRoutes(app, ctx);
     registerAdminWebSshRoutes(app, ctx);
     registerAdminWebIdentityRoutes(app, ctx);
+    registerAdminWebResourceRoutes(app, ctx);
+    registerIntegrationsRoutes(app, ctx);
   }
 
   // W01 U02 trusted origin: CP I/O occurs inside authenticated Admin,
@@ -460,6 +464,10 @@ export function createAdminServer(
       keyId: config.applicationAssertionKeyId,
     },
   });
+  // SEP04-B: reuse the one signed API002 transport; never mint a second authority.
+  if (config.enableAdminWebJsonRoutes) {
+    registerEnvironmentsV2Routes(app, ctx, { authority: applicationTransport });
+  }
   registerApplicationApiRoutes(
     app as unknown as ApplicationApiRouteRegistrar,
     {
