@@ -1,0 +1,38 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-sep04-c-user-create-r1
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#784"
+source_task: "#730"
+support_only: true
+core_dag_node: false
+branch: task/v0.6.3-sep04-c-user-create-r1
+expected_base_sha: 30a73c114e3f9d0f3ece6ba6df86fc407fbbd6a3
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+role: builder
+execution_profile: WEB_BUILDER
+execution_environment: WEB
+dispatch_state: CLAIMED
+owner_scope_basis: "M03/SEP04-C identity path family; new support-only route parity task; no main.ts/api.ts/server.ts writes"
+allowed_write_set:
+  - "packages/admin/src/api-v2/identity/forms.ts"
+  - "packages/admin/src/api-v2/identity/user-actions.ts"
+  - "packages/admin/src/routes/admin-web-identity.ts"
+  - "packages/admin/test/admin-web-identity.test.ts"
+  - "packages/admin-web/src/screens/identity/create-user.ts"
+  - "packages/admin-web/test/identity.test.ts"
+goal: "Implement admin-only tenant-pinned POST /api/v2/admin/users and a reusable server-schema-driven create-user screen module."
+acceptance:
+  - "Interactive session, admin role, CSRF and exact revision required."
+  - "Strict body whitelist; tenant never accepted from caller."
+  - "Canonical username, password length and role validated; duplicate username returns 409."
+  - "Success response contains only non-secret user fields and one audit row."
+  - "Create schema visible only to admins; same-origin requestJson client; no HTML sinks."
+  - "Central navigation/API/server composition remains owned by #760."
+validation:
+  - "Node>=24 syntax/AST"
+  - "Focused identity API and Admin-Web screen tests"
+  - "Full @ecf/admin and @ecf/admin-web package suites"
+  - "Independent exact-SHA review before CI"
+ci_trigger: NOT_AUTHORIZED
+effects: NONE
