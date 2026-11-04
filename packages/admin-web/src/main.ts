@@ -634,6 +634,9 @@ async function renderLocalNodesPanel(main:HTMLElement):Promise<void> {
 }
 async function resources(main:HTMLElement):Promise<void> {
   main.append(node("h1","资源、Lease 与拓扑"));
+  const legacyQuery=new URLSearchParams(window.location.search);
+  if(legacyQuery.get("ok"))main.append(node("p",legacyQuery.get("ok")!,"status-healthy"));
+  if(legacyQuery.get("err"))main.append(node("p",legacyQuery.get("err")!,"error"));
   main.append(node("p","租约、固定池节点与拓扑均来自服务端权威 JSON 投影；未知数据不会被显示为零或健康。","muted"));
   const principal={role:session!.principal.role,csrfToken:session!.csrfToken!};
   const selectedInstance=new URLSearchParams(window.location.search).get("instance");
@@ -823,6 +826,8 @@ async function renderMarketPanel(main:HTMLElement):Promise<void> {
       return;
     }
     const status=feed.status;
+    const query=new URLSearchParams(window.location.search);
+    const legacyInterval=query.get("form_interval");
     const cards=node("div",undefined,"cards");
     cards.append(metric("轮询状态",status.running?"运行中":"已停止"),
       metric("间隔",`${Math.round(status.intervalMs/1000)} 秒`),
@@ -842,9 +847,14 @@ async function renderMarketPanel(main:HTMLElement):Promise<void> {
       panel.append(node("p","当前角色只有读取权限。","muted"));return;
     }
     const interval=node("input");interval.type="number";interval.min="30";interval.max="86400";interval.step="1";
-    interval.value=String(feed.savedIntervalSeconds??Math.round(status.intervalMs/1000));
+    const requestedInterval=legacyInterval!==null?Number(legacyInterval):NaN;
+    interval.value=String(Number.isSafeInteger(requestedInterval)&&requestedInterval>=30&&requestedInterval<=86400
+      ?requestedInterval:(feed.savedIntervalSeconds??Math.round(status.intervalMs/1000)));
     const intervalLabel=node("label",undefined,"form-field");intervalLabel.append(node("span","轮询间隔（30–86400 秒）"),interval);
     const feedback=node("p");feedback.setAttribute("role","status");
+    if(query.get("form_mode")!==null&&legacyInterval!==null&&Number.isSafeInteger(requestedInterval)&&requestedInterval>=30&&requestedInterval<=86400){
+      feedback.className="muted";feedback.textContent=`旧表单预览：${query.get("form_mode")}，每 ${requestedInterval} 秒；尚未启动。`;
+    }
     const controls=node("div",undefined,"form-row");
     const preview=node("button","预览间隔");preview.type="button";
     preview.addEventListener("click",()=>{
@@ -1186,9 +1196,21 @@ async function identityAccount(main:HTMLElement,host:IdentityScreenHost):Promise
 async function renderRoute():Promise<void> {
   const context=session;
   if(!context){ loginView();return; }
-  const mapped=mapLegacyAdminPath(window.location.pathname);
-  if(mapped!==null&&mapped!==window.location.pathname)
-    window.history.replaceState(null,"",mapped);
+  const legacyPath=window.location.pathname;
+  const mapped=mapLegacyAdminPath(legacyPath);
+  if(mapped!==null&&mapped!==legacyPath){
+    const [targetPath,targetSearch=""]=mapped.split("?",2);
+    const targetQuery=new URLSearchParams(targetSearch);
+    if(["/market","/nodes","/selftest"].includes(legacyPath)){
+      const sourceQuery=new URLSearchParams(window.location.search);
+      for(const key of legacyPath==="/market"?["ok","err","form_mode","form_interval"]:["ok","err"]){
+        const value=sourceQuery.get(key);
+        if(value!==null)targetQuery.set(key,value);
+      }
+    }
+    const suffix=targetQuery.size>0?"?"+targetQuery.toString():"";
+    window.history.replaceState(null,"",targetPath+suffix);
+  }
   const route=window.location.pathname as Route;
   const knownRoute=Object.hasOwn(ROUTES,route);
   const denied=(route==="/capabilities"&&!context.capabilities.v06Projection)||
