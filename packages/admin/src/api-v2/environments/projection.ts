@@ -127,6 +127,11 @@ type ExecutionRecord = z.infer<typeof ApplicationExecutionHistoryResponseSchema>
 const REDACTED_EXECUTION_VALUE = "[REDACTED]";
 
 function redactExecutionReadFields(execution: ExecutionRecord): ExecutionRecord {
+  const rawResult = execution.result;
+  const result = rawResult !== null && typeof rawResult === "object" &&
+      Number.isInteger((rawResult as { exitCode?: unknown }).exitCode)
+    ? { exitCode: (rawResult as { exitCode: number }).exitCode }
+    : null;
   return {
     ...execution,
     spec: {
@@ -136,6 +141,7 @@ function redactExecutionReadFields(execution: ExecutionRecord): ExecutionRecord 
         Object.keys(execution.spec.env).map((key) => [key, REDACTED_EXECUTION_VALUE]),
       ),
     },
+    result,
   };
 }
 
