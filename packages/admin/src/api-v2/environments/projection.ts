@@ -122,6 +122,23 @@ function executionOutputRefsAreDurable(execution: {
     .every((ref) => ref == null || DurablePrivateReferenceSchema.safeParse(ref).success);
 }
 
+/** Execution read DTOs never return env values or argv; both can carry credentials. */
+type ExecutionRecord = z.infer<typeof ApplicationExecutionHistoryResponseSchema>["executions"][number];
+const REDACTED_EXECUTION_VALUE = "[REDACTED]";
+
+function redactExecutionReadFields(execution: ExecutionRecord): ExecutionRecord {
+  return {
+    ...execution,
+    spec: {
+      ...execution.spec,
+      command: execution.spec.command.map(() => REDACTED_EXECUTION_VALUE),
+      env: Object.fromEntries(
+        Object.keys(execution.spec.env).map((key) => [key, REDACTED_EXECUTION_VALUE]),
+      ),
+    },
+  };
+}
+
 export function projectExecutionHistory(
   raw: unknown,
   envId: string,
@@ -133,7 +150,13 @@ export function projectExecutionHistory(
     if (execution.env_id !== envId) return { ok: false, code: OBJECT_MISMATCH };
     if (!executionOutputRefsAreDurable(execution)) return { ok: false, code: INVALID_AUTHORITY };
   }
-  return { ok: true, value: parsed.value };
+  return {
+    ok: true,
+    value: {
+      ...parsed.value,
+      executions: parsed.value.executions.map(redactExecutionReadFields),
+    },
+  };
 }
 
 export function projectExecutionResult(
@@ -148,13 +171,20 @@ export function projectExecutionResult(
     return { ok: false, code: OBJECT_MISMATCH };
   }
   if (!executionOutputRefsAreDurable(parsed.value.execution)) return { ok: false, code: INVALID_AUTHORITY };
-  return { ok: true, value: parsed.value };
+  return {
+    ok: true,
+    value: {
+      ...parsed.value,
+      execution: redactExecutionReadFields(parsed.value.execution),
+    },
+  };
 }
 
 export function projectExecutionLogs(
   raw: unknown,
   envId: string,
   executionId: string,
+  redactText = false,
 ): Projected<{ entries: unknown[] }> {
   const parsed = parseWith(ApplicationExecutionLogResponseSchema, raw);
   if (!parsed.ok) return parsed;
@@ -169,7 +199,18 @@ export function projectExecutionLogs(
       return { ok: false, code: INVALID_AUTHORITY };
     }
   }
-  return { ok: true, value: parsed.value };
+  return {
+    ok: true,
+    value: redactText
+      ? {
+          ...parsed.value,
+          entries: parsed.value.entries.map((entry) => ({
+            ...entry,
+            text: REDACTED_EXECUTION_VALUE,
+          })),
+        }
+      : parsed.value,
+  };
 }
 
 export function projectCheckpointSummary(
