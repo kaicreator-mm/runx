@@ -88,8 +88,19 @@ describe("SEP04-B environment/execution projections", () => {
     expect(classifyBuildPhase("PUBLICATION_AMBIGUOUS")).toMatchObject({ state: "ambiguous", tone: "warn" });
     expect(classifyBuildPhase("UNKNOWN")).toMatchObject({ state: "ambiguous", tone: "warn" });
     expect(readyRevisionForBuild({
-      operation: { phase: "PUBLISHED" }, runtime_revision: { revision_id: "rev-1", state: "READY" },
+      operation: { phase: "PUBLISHED" },
+      runtime_revision: {
+        revision_id: "rev-1", state: "READY",
+        publication: { complete: true, platform_verified: true },
+      },
     })).toBe("rev-1");
+    expect(readyRevisionForBuild({
+      operation: { phase: "PUBLISHED" },
+      runtime_revision: {
+        revision_id: "rev-1", state: "READY",
+        publication: { complete: false, platform_verified: true },
+      },
+    })).toBeNull();
     expect(readyRevisionForBuild({
       operation: { phase: "PUBLISHED" }, runtime_revision: { revision_id: "rev-1", state: "BUILDING" },
     })).toBeNull();
