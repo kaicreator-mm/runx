@@ -232,7 +232,7 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
     const script = typeof body.script === "string" ? body.script : "";
     const waitRaw = body.wait_minutes === undefined ? "5" :
       typeof body.wait_minutes === "string" ? body.wait_minutes : "";
-    const validLocation = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+    const validLocation = /^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$/;
     const configuredProvider = runtime.providers?.some((item) => item.name === provider) === true;
     if (!name || name.length > 128 || /[\u0000-\u001f\u007f]/.test(name) ||
         !validLocation.test(region) || (zone !== "" && !validLocation.test(zone)) ||
