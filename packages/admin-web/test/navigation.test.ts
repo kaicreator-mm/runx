@@ -37,6 +37,15 @@ describe("SEP04-I standalone Admin-Web navigation and module serving",()=>{
     for(const path of required)expect(serve).toContain('"'+path+'": "text/javascript; charset=utf-8"');
     expect(serve).toContain('"/account","/users"].includes(url.pathname)');
     expect(serve).toContain('if (url.pathname.startsWith("/api/"))');
+    expect(serve).toContain('const compatibilityJsonGets = new Set(["/market", "/nodes", "/selftest"])');
+    expect(serve).toContain('const compatibilityPostPaths = new Set([');
+    for (const path of [
+      '"/market/poller/preview"', '"/market/poller/start"', '"/market/poller/stop"',
+      '"/market/poller/now"', '"/nodes/start"', '"/selftest"',
+      '"/images/build"', '"/images/bake-full"',
+    ]) expect(serve).toContain(path);
+    expect(serve).toContain('compatibilityNodeStop.test(url.pathname)');
+    expect(serve).toContain('req.method === "GET" && acceptsJson && compatibilityJsonGets.has(url.pathname)');
     expect(serve).toContain('if (!path){jsonError(res,404,"not_found");return;}');
   });
 
