@@ -61,6 +61,7 @@ export type JobFromRevisionBuildResult =
 /** Strict form parser. It never accepts tenant, role, image, digest or shell text. */
 export function buildJobFromRevisionRequest(input: JobFromRevisionFormInput): JobFromRevisionBuildResult {
   if (input.revisionId.length < 1 || input.revisionId.length > 256 ||
+      input.revisionId === "." || input.revisionId === ".." ||
       !/^[a-zA-Z0-9._:-]+$/.test(input.revisionId)) return { ok: false, code: "invalid_revision" };
   if (input.idempotencyKey.length < 1 || input.idempotencyKey.length > 128) {
     return { ok: false, code: "invalid_idempotency_key" };
