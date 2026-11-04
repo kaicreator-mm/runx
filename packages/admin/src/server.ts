@@ -122,10 +122,12 @@ import { registerAdminWebJsonRoutes } from "./routes/admin-web-json.ts";
 import { registerAdminWebPoolRoutes } from "./routes/admin-web-pool.ts";
 import { registerAdminWebJobDetailRoutes } from "./routes/admin-web-jobs.ts";
 import { registerAdminWebImageRoutes } from "./routes/admin-web-images.ts";
-import { registerAdminWebCiRoutes } from "./routes/admin-web-ci.ts";
 import { registerAdminWebSshRoutes } from "./routes/admin-web-ssh.ts";
 // SEP04-C (#730): identity/admin JSON boundary for the single Admin-Web UI.
 import { registerAdminWebIdentityRoutes } from "./routes/admin-web-identity.ts";
+import { registerAdminWebResourceRoutes } from "./api-v2/resources/registrar.ts";
+import { registerEnvironmentsV2Routes } from "./api-v2/environments/registrar.ts";
+import { registerIntegrationsRoutes } from "./api-v2/integrations/index.ts";
 import { registerJobSubmitRoute, registerJobCancelRoute, registerLeaseOperationRoutes } from "./routes/workloads-routes.ts";
 import { registerImageRoutes } from "./routes/images-routes.ts";
 import { registerNodeRoutes } from "./routes/nodes-routes.ts";
@@ -171,6 +173,13 @@ export const AdminServerConfigSchema = z.object({
    * ECF_ADMIN_WEB_JSON=1.
    */
   enableAdminWebJsonRoutes: z.boolean().default(false),
+  /**
+   * SEP04-I: mounts the SEP04-B environments v2 registrar. Lane-owned unit
+   * tests self-register it with a mock authority on the app returned by
+   * createAdminServer, so this stays OFF here even under the JSON opt-in and
+   * is enabled only by the standalone composition (main, ECF_ADMIN_WEB_JSON=1).
+   */
+  mountEnvironmentsV2Routes: z.boolean().default(false),
 });
 
 export function createAdminServer(
@@ -439,9 +448,10 @@ export function createAdminServer(
     registerAdminWebPoolRoutes(app, ctx);
     registerAdminWebJobDetailRoutes(app, ctx);
     registerAdminWebImageRoutes(app, ctx);
-    registerAdminWebCiRoutes(app, ctx);
     registerAdminWebSshRoutes(app, ctx);
     registerAdminWebIdentityRoutes(app, ctx);
+    registerAdminWebResourceRoutes(app, ctx);
+    registerIntegrationsRoutes(app, ctx);
   }
 
   // W01 U02 trusted origin: CP I/O occurs inside authenticated Admin,
@@ -460,6 +470,10 @@ export function createAdminServer(
       keyId: config.applicationAssertionKeyId,
     },
   });
+  // SEP04-B: reuse the one signed API002 transport; never mint a second authority.
+  if (config.enableAdminWebJsonRoutes && config.mountEnvironmentsV2Routes) {
+    registerEnvironmentsV2Routes(app, ctx, { authority: applicationTransport });
+  }
   registerApplicationApiRoutes(
     app as unknown as ApplicationApiRouteRegistrar,
     {
@@ -574,6 +588,7 @@ export async function main(): Promise<void> {
     // SEP02-03-BASE (#759): successor JSON gateway is an explicit operator
     // opt-in; the default standalone composition stays legacy-frozen.
     enableAdminWebJsonRoutes: process.env.ECF_ADMIN_WEB_JSON === "1" ? true : undefined,
+    mountEnvironmentsV2Routes: process.env.ECF_ADMIN_WEB_JSON === "1" ? true : undefined,
   });
   let app: FastifyInstance;
   let store: AdminStore;

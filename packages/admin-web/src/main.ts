@@ -1,8 +1,14 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, LeaseFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed, UsersFeed, IdentityForms } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed, UsersFeed, IdentityForms } from "./api.js";
 import type { IdentityScreenHost } from "./screens/identity/types.js";
+import { ResourceLeasesScreen, ResourceNodesScreen, ResourceTopologyScreen } from "./screens/resources/screens.js";
+import { renderEnvironmentsScreen, renderEnvironmentDetail } from "./screens/environments/mod.js";
+import type { ScreenSession as EnvironmentScreenSession } from "./screens/environments/mod.js";
+import { renderMcpScreen } from "./screens/integrations/mcp.js";
+import { renderReportsScreen } from "./screens/integrations/reports.js";
+import { renderVerificationScreen } from "./screens/integrations/verification.js";
+import { renderCreateUserForm } from "./screens/identity/create-user.js";
 import { renderUiForm } from "./form.js";
-import { projectEnvironments } from "./environment-projection.js";
 import { projectAdminSearch, validSearchQuery } from "./search.js";
 
 const root = document.querySelector<HTMLElement>("#app");
@@ -352,21 +358,19 @@ async function pool(main:HTMLElement):Promise<void> {
   });
 }
 async function resources(main:HTMLElement):Promise<void> {
-  main.append(node("h1","资源与租约"));
-  main.append(node("p","仅展示当前租户的真实 Lease。控制面不可用或租户归属不明时拒绝显示假空列表。","muted"));
-  const panel=node("section");
-  main.append(panel);
-  await requireData<LeaseFeed>(panel,api.leases,data=>{
-    if (!Array.isArray(data.leases) || !data.observedAt) throw Error("invalid_leases");
-    const counts=new Map<string,number>();
-    for(const lease of data.leases) counts.set(lease.state,(counts.get(lease.state)??0)+1);
-    const cards=node("div",undefined,"cards");
-    cards.append(metric("当前租户租约",String(data.leases.length)));
-    for(const [state,count] of counts)cards.append(metric(state,String(count)));
-    const rows=data.leases.map(l=>[l.id,l.state,l.provider,l.resourceClass,l.region??"未知",l.expiresAt??"未知"]);
-    panel.replaceChildren(node("p",`观测时间：${data.observedAt}`,"muted"),cards,
-      renderTable(["租约 ID","状态","云厂商","资源类型","区域","到期时间"],rows));
-  });
+  main.append(node("h1","资源、Lease 与拓扑"));
+  main.append(node("p","租约、固定池节点与拓扑均来自服务端权威 JSON 投影；未知数据不会被显示为零或健康。","muted"));
+  const principal={role:session!.principal.role,csrfToken:session!.csrfToken!};
+  const leases=node("section",undefined,"panel");
+  leases.append(node("h2","租约与安全操作"));
+  const nodes=node("section",undefined,"panel");
+  nodes.append(node("h2","固定资源池节点"));
+  const topology=node("section",undefined,"panel");
+  topology.append(node("h2","资源拓扑与网络/存储证据"));
+  main.append(leases,nodes,topology);
+  await new ResourceLeasesScreen({principal}).render(leases);
+  await new ResourceNodesScreen({principal}).render(nodes);
+  await new ResourceTopologyScreen({principal}).render(topology);
 }
 async function settings(main:HTMLElement):Promise<void> {
   main.append(node("h1","系统设置"));
@@ -402,23 +406,38 @@ async function settings(main:HTMLElement):Promise<void> {
   });
 }
 async function environments(main:HTMLElement,executionView:boolean):Promise<void> {
-  main.append(node("h1",executionView?"执行历史 · 选择环境":"环境管理"));
-  main.append(node("p",executionView
-    ?"根据 API002 的真实环境列表选择执行历史；详细执行操作仍由后续迁移任务接入。"
-    :"状态来自 API002 的权威投影；当前页面先提供安全只读列表，创建/保存/恢复等操作不经旧 SSR 回退。","muted"));
-  const panel=node("section");main.append(panel);
-  await requireData(panel,api.environments,raw=>{
-    const result=projectEnvironments(raw,session!.principal.tenant);
-    if(!result.ok)throw new ApiFailure(503,result.code);
-    const cols=executionView?["环境","状态","检查点","代","操作"] :
-      ["环境","状态","分配资源","检查点","代 / 版本","清理"];
-    const rows=result.environments.map(env=>executionView
-      ? [env.id,env.state,env.checkpointStatus,String(env.generation),"历史详情待迁移"] :
-      [env.id,env.state,env.allocated?"已分配":"未分配",env.checkpointStatus,
-         `${env.generation} / ${env.stateVersion}`,env.purgePending?"清理待执行":"无清理待办"]);
-    panel.replaceChildren(metric("环境记录",String(result.environments.length)),
-      renderTable(cols,rows));
-  });
+  const current=session!;
+  const screenSession:EnvironmentScreenSession={
+    csrfToken:current.csrfToken!,
+    principal:{
+      username:current.principal.username,
+      role:current.principal.role,
+      tenant:current.principal.tenant,
+    },
+  };
+  const query=new URLSearchParams(window.location.search);
+  const envId=query.get("id");
+  if(envId!==null){
+    if(query.size!==1||!/^[A-Za-z0-9_.:-]{1,128}$/.test(envId)){
+      main.append(node("h1",executionView?"执行详情":"环境详情"));
+      displayError(main,"环境 ID 无效；请从环境列表进入。");
+      return;
+    }
+    await renderEnvironmentDetail(main,screenSession,envId);
+    return;
+  }
+  if(query.size!==0){
+    main.append(node("h1",executionView?"执行历史":"环境管理"));
+    displayError(main,"查询参数无效；请从环境列表进入。");
+    return;
+  }
+  await renderEnvironmentsScreen(main,screenSession);
+  if(executionView){
+    const heading=main.querySelector("h1");
+    if(heading)heading.textContent="执行历史 · 选择环境";
+    const note=node("p","打开环境详情可查看执行记录、操作状态、结果与纯文本日志。","muted");
+    if(heading)heading.after(note);else main.prepend(note);
+  }
 }
 async function sshKeys(main:HTMLElement):Promise<void> {
   main.append(node("h1","SSH 公钥管理"));
@@ -491,7 +510,7 @@ async function sshKeys(main:HTMLElement):Promise<void> {
   });
 }
 async function integrations(main:HTMLElement):Promise<void> {
-  main.append(node("h1","Woodpecker 集成"));
+  main.append(node("h1","集成与诊断"));
   const status=node("section"),settingsPanel=node("section",undefined,"panel");
   main.append(status,settingsPanel);
   await requireData<WoodpeckerStatus>(status,api.woodpeckerStatus,result=>{
@@ -557,6 +576,15 @@ async function integrations(main:HTMLElement):Promise<void> {
     },initial);
     settingsPanel.append(form,feedback);
   });
+  const mcpPanel=node("section",undefined,"panel");
+  main.append(mcpPanel);
+  await renderMcpScreen(mcpPanel);
+  const reportsPanel=node("section",undefined,"panel");
+  main.append(reportsPanel);
+  await renderReportsScreen(reportsPanel);
+  const verificationPanel=node("section",undefined,"panel");
+  main.append(verificationPanel);
+  await renderVerificationScreen(verificationPanel);
 }
 async function tokens(main:HTMLElement):Promise<void> {
   main.append(node("h1","API Tokens"));
@@ -630,7 +658,7 @@ const identityHost: IdentityScreenHost = {
 async function identityUsers(main:HTMLElement,host:IdentityScreenHost):Promise<void> {
   const { node, requireData, renderTable } = host;
   main.append(node("h1","用户管理"));
-  main.append(node("p","状态变更需确认；密码重置将撤销目标用户的已有会话。","muted"));
+  main.append(node("p","状态变更需确认；密码重置将撤销目标用户的已有会话。新用户自动归属当前管理员租户。","muted"));
   const panel=node("section");main.append(panel);
   await requireData(panel,async():Promise<{feed:UsersFeed;forms:IdentityForms}>=>({
     feed:await api.users(),forms:await api.identityForms(),
@@ -638,12 +666,33 @@ async function identityUsers(main:HTMLElement,host:IdentityScreenHost):Promise<v
     if(!feed.ok||!Array.isArray(feed.users))throw Error("invalid_users");
     if(!forms.ok||!forms.account?.revision||!Array.isArray(forms.account.fields))
       throw Error("invalid_identity_forms");
-    const reset=forms.reset;
     panel.replaceChildren(node("p",`当前租户：${feed.tenant}；只显示本租户成员。`,"muted"),
       renderTable(["用户名","角色","状态","创建时间"],
         feed.users.map(u=>[u.username,u.role,u.disabled?"已禁用":"已启用",u.createdAt.slice(0,10)])));
-    if(host.session()?.principal.role!=="admin"||!reset?.revision||!Array.isArray(reset.fields)){
+    if(host.session()?.principal.role!=="admin"){
       panel.append(node("p","当前账号无用户管理权限。","muted"));return;
+    }
+    const csrf=host.session()?.csrfToken;
+    if(!csrf){
+      panel.append(node("p","当前会话缺少 CSRF 凭据；拒绝显示创建和修改表单。","error"));return;
+    }
+    if(forms.create?.revision&&Array.isArray(forms.create.fields)){
+      const createPanel=node("section",undefined,"panel");
+      createPanel.append(node("h2","创建用户"),
+        node("p","用户名、初始密码与角色由服务端 schema 定义；租户只能来自当前登录管理员。","muted"));
+      renderCreateUserForm(createPanel,csrf,forms.create,user=>{
+        main.replaceChildren();
+        void identityUsers(main,host).then(()=>{
+          main.prepend(node("p",`用户 ${user.username} 已创建；列表已刷新。`,"status-good"));
+        });
+      });
+      panel.append(createPanel);
+    }else{
+      panel.append(node("p","创建用户 schema 不可用；当前不开放创建操作。","error"));
+    }
+    const reset=forms.reset;
+    if(!reset?.revision||!Array.isArray(reset.fields)){
+      panel.append(node("p","用户密码重置 schema 不可用；现有用户修改操作已关闭。","error"));return;
     }
     const management=node("section",undefined,"panel");
     management.append(node("h2","管理现有用户"),
@@ -659,7 +708,7 @@ async function identityUsers(main:HTMLElement,host:IdentityScreenHost):Promise<v
         const disabled=!user.disabled;
         if(!window.confirm((disabled?"禁用":"启用")+"用户 "+user.username+"？"))return;
         toggle.disabled=true;
-        void api.setUserStatus(user.username,host.session()!.csrfToken!,disabled,Boolean(user.disabled)).then(async()=>{
+        void api.setUserStatus(user.username,csrf,disabled,Boolean(user.disabled)).then(async()=>{
           main.replaceChildren();await identityUsers(main,host);
         }).catch(e=>{
           toggle.disabled=false;feedback.className="error";
@@ -672,7 +721,7 @@ async function identityUsers(main:HTMLElement,host:IdentityScreenHost):Promise<v
         "重置密码",async values=>{
           if(!window.confirm("确认重置 "+user.username+" 的登录密码？"))return;
           try{
-            await api.resetUserPassword(user.username,host.session()!.csrfToken!,reset.revision,values.password??"");
+            await api.resetUserPassword(user.username,csrf,reset.revision,values.password??"");
             main.replaceChildren();await identityUsers(main,host);
             main.prepend(node("p","密码已更新，目标已有会话失效。","muted"));
           }catch(e){
@@ -718,6 +767,7 @@ async function renderRoute():Promise<void> {
   const route=window.location.pathname as Route;
   const safeRoute=(route in ROUTES && (route!=="/capabilities"||context.capabilities.v06Projection) &&
     (route!=="/audit"||context.principal.role==="admin") &&
+    (route!=="/users"||context.principal.role==="admin") &&
     (route!=="/tokens"||context.principal.role!=="viewer"))
     ? route:"/";
   const layout=shell(context);
