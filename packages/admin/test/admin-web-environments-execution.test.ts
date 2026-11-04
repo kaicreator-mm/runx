@@ -55,6 +55,7 @@ interface Harness {
   dir: string;
   viewerCookie: string;
   operatorCookie: string;
+  operatorCsrf: string;
 }
 
 async function startHarness(
@@ -440,7 +441,8 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       execution_id: "exec-1", env_id: "env-1", owner_id: "owner-1", generation: 1,
       agent_incarnation_id: "agent-1", op_id: "op-exec-1",
       spec: writeSpec,
-      status: "TERMINAL", gate_id: null, stdout_ref: "ref://stdout", stderr_ref: null, result: null,
+      status: "TERMINAL", gate_id: null, stdout_ref: "ref://stdout", stderr_ref: null,
+      result: { exitCode: 0, output: envSecret, diagnostic: logSecret },
     };
     const h = await startHarness(async ({ path }) => {
       if (path === "/api/v1/environments/env-1/executions") {
@@ -485,7 +487,9 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       expect(history.headers["cache-control"]).toBe("no-store");
       expect(history.json().executions[0].spec.env).toEqual({ API_TOKEN: "[REDACTED]" });
       expect(history.json().executions[0].spec.command).toEqual(["[REDACTED]", "[REDACTED]", "[REDACTED]"]);
+      expect(history.json().executions[0].result).toEqual({ exitCode: 0 });
       expect(JSON.stringify(history.json())).not.toContain(envSecret);
+      expect(JSON.stringify(history.json())).not.toContain(logSecret);
       expect(JSON.stringify(history.json())).not.toContain(argvSecret);
 
       const result = await h.app.inject({
@@ -497,7 +501,9 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       expect(result.headers["cache-control"]).toBe("no-store");
       expect(result.json().execution.spec.env).toEqual({ API_TOKEN: "[REDACTED]" });
       expect(result.json().execution.spec.command).toEqual(["[REDACTED]", "[REDACTED]", "[REDACTED]"]);
+      expect(result.json().execution.result).toEqual({ exitCode: 0 });
       expect(JSON.stringify(result.json())).not.toContain(envSecret);
+      expect(JSON.stringify(result.json())).not.toContain(logSecret);
       expect(JSON.stringify(result.json())).not.toContain(argvSecret);
 
       const viewerLogs = await h.app.inject({
