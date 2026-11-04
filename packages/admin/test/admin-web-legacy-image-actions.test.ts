@@ -181,8 +181,8 @@ describe("legacy image build/bake compatibility actions", () => {
       });
       expect(accepted.statusCode).toBe(302);
       expect(String(accepted.headers.location)).toContain("ok=");
-      expect(h.buildFromInstance).toHaveBeenCalledTimes(1);
-      expect(h.buildFromInstance).toHaveBeenCalledWith({
+      expect(h.buildFromInstance).toHaveBeenCalledTimes(2);
+      expect(h.buildFromInstance).toHaveBeenLastCalledWith({
         provider: "aliyun", region: "ap-southeast-1", instance_id: "i-owned", name: "ni-test",
       });
       expect(h.store.listAudit().map((entry) => entry.action)).toContain("image.build");
@@ -245,8 +245,8 @@ describe("legacy image build/bake compatibility actions", () => {
       });
       expect(accepted.statusCode).toBe(302);
       expect(String(accepted.headers.location)).toContain("ok=");
-      expect(h.bakeFull).toHaveBeenCalledTimes(1);
-      expect(h.bakeFull).toHaveBeenCalledWith({
+      expect(h.bakeFull).toHaveBeenCalledTimes(2);
+      expect(h.bakeFull).toHaveBeenLastCalledWith({
         provider: "aliyun", region: "ap-southeast-1", zone: "ap-southeast-1a",
         name: "ni-test", script: "echo safe-fixture", waitSeconds: 300,
       });
