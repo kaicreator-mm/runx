@@ -20,6 +20,7 @@ import type {
   ExecutionSpec,
   StorageBackend,
   StorageCredentials,
+  WorkerLaunchPlan,
 } from "@ecf/contracts";
 import { createApi, registerV06CommandRoutes } from "./api.ts";
 import { AgentGateway } from "./agent-gateway.ts";
@@ -69,6 +70,8 @@ export interface ControlPlaneDeps {
   leaseEngine: LeaseEngine;
   /** Registered providers; GC-capable ones feed the sweeper (§17.5). */
   providers?: Provider[];
+  /** One trusted CLI-composed factory; never supplied by an HTTP/job caller. */
+  workerLaunchPlanFactory?: (leaseId: string) => WorkerLaunchPlan;
   /** Persistent layer for artifacts/inputs (§9); optional in dev. */
   storage?: StorageBackend;
   clock?: Clock;
@@ -276,6 +279,8 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     store,
     engine: deps.leaseEngine,
     jobs,
+    providers: deps.providers ?? [],
+    workerLaunchPlanFactory: deps.workerLaunchPlanFactory,
     clock,
     config: {
       deployment: config.deployment,

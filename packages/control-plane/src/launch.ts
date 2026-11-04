@@ -7,10 +7,10 @@
  * user_data envelope carrying the lease-bound agent token (§16).
  */
 import { LaunchSpecSchema, NODE_IMAGE_SYSTEM_DISK_TARGET_GIB, managedLabels, sshPortFor } from "@ecf/contracts";
-import type { CellProfile, ComputeOffer, ComputeRequirement, EgressClass, LaunchSpec } from "@ecf/contracts";
+import type { CellProfile, ComputeOffer, ComputeRequirement, EgressClass, LaunchSpec, WorkerLaunchPlan } from "@ecf/contracts";
 import { addSeconds } from "./config.ts";
 import type { Clock, ControlPlaneConfig, NodeImageRegistry } from "./config.ts";
-import { selectCellLaunchNetwork } from "./cell-network.ts";
+import { selectCellLaunchNetwork, selectCellLaunchNetworkFromWorkerPlan } from "./cell-network.ts";
 
 export interface LaunchBuildDeps {
   config: ControlPlaneConfig;
@@ -33,8 +33,10 @@ export interface LaunchBuildInput {
   sshKey?: string;
   /** Extra sections merged into the bootstrap-v1 user_data JSON envelope. */
   userDataExtra?: Record<string, unknown>;
-  /** C02: one trusted immutable Cell profile captured for this acquire. */
+  /** C02 legacy direct profile path; new lease acquires use the persisted plan below. */
   cellProfile?: CellProfile;
+  /** Exact lease-bound immutable snapshot loaded from the durable Lease row. */
+  workerLaunchPlan?: WorkerLaunchPlan | null;
 }
 
 /** §17.4 deadman TTL: job/lease runtime + padding, ≥30min (Aliyun auto-release lead). */
@@ -48,17 +50,30 @@ export function buildLaunchSpec(deps: LaunchBuildDeps, input: LaunchBuildInput):
   const nodeImage = nodeImages.refFor(input.offer.provider, input.offer.region) ?? null;
   const revision = nodeImages.revision(nodeImage?.revision_id);
   const expiresAt = addSeconds(deps.clock(), ttlMinutes * 60);
-  const cellNetwork = input.cellProfile === undefined ? null : selectCellLaunchNetwork({
-    cell: input.cellProfile,
-    provider: input.offer.provider,
-    region: input.offer.region,
-    zone: input.offer.zone === "" ? null : input.offer.zone,
-    requestedEgressClass: input.egressClass,
-    legacyNetwork: config.network,
-  });
+  if (input.cellProfile !== undefined && input.workerLaunchPlan != null) {
+    throw new Error("launch cannot combine a mutable CellProfile with a persisted WorkerLaunchPlan");
+  }
+  const cellNetwork = input.workerLaunchPlan != null
+    ? selectCellLaunchNetworkFromWorkerPlan({
+        plan: input.workerLaunchPlan,
+        leaseId: input.leaseId,
+        provider: input.offer.provider,
+        region: input.offer.region,
+        zone: input.offer.zone === "" ? null : input.offer.zone,
+        requestedEgressClass: input.egressClass,
+        legacyNetwork: config.network,
+      })
+    : input.cellProfile === undefined ? null : selectCellLaunchNetwork({
+        cell: input.cellProfile,
+        provider: input.offer.provider,
+        region: input.offer.region,
+        zone: input.offer.zone === "" ? null : input.offer.zone,
+        requestedEgressClass: input.egressClass,
+        legacyNetwork: config.network,
+      });
   // Never accept a caller-provided proxy/listener contract when a strict
-  // Cell owns this configuration. Only the validated C01 profile may supply
-  // it; keep old (non-Cell/non-proxy) bootstrap bytes unchanged.
+  // Cell owns this configuration. Only a validated persisted WorkerLaunchPlan
+  // (or the legacy direct-profile path) may supply it; keep old non-Cell bytes unchanged.
   if (cellNetwork?.proxyPlan &&
       (Object.hasOwn(input.userDataExtra ?? {}, "cell_proxy") ||
        Object.hasOwn(input.userDataExtra ?? {}, "worker_env"))) {
