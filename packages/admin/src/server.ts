@@ -441,7 +441,6 @@ export function createAdminServer(
     registerAdminWebPoolRoutes(app, ctx);
     registerAdminWebJobDetailRoutes(app, ctx);
     registerAdminWebImageRoutes(app, ctx);
-    registerAdminWebCiRoutes(app, ctx);
     registerAdminWebSshRoutes(app, ctx);
     registerAdminWebIdentityRoutes(app, ctx);
     registerAdminWebResourceRoutes(app, ctx);
