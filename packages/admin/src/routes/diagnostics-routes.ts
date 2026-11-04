@@ -18,7 +18,7 @@ export const registerDiagnosticsRoutes: AdminRouteRegistrar = (app, ctx) => {
   app.get("/selftest", async (req, reply) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
-    if (req.headers.accept?.toLowerCase().includes("application/json")) {
+    if (req.headers.accept?.toLowerCase().includes("application/json") || ctx.config.enableAdminWebShell) {
       reply.header("cache-control", "no-store");
       return reply.send({ ok: true, available: Boolean(runtime.selfTest) });
     }
