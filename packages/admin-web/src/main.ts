@@ -492,11 +492,11 @@ async function images(main:HTMLElement):Promise<void> {
       const provider=node("select");provider.name="provider";provider.required=true;
       for(const item of feed.providers)provider.add(new Option(
         item.real?item.name+"（真实云）":item.name+"（模拟）",item.name));
-      const region=node("input");region.name="region";region.required=true;region.value="ap-southeast-1";
-      const zone=node("input");zone.name="zone";zone.placeholder="可选，例如 ap-southeast-1d";
+      const region=node("input");region.name="region";region.required=true;region.maxLength=96;region.value="ap-southeast-1";
+      const zone=node("input");zone.name="zone";zone.maxLength=96;zone.placeholder="可选，例如 ap-southeast-1d";
       const name=node("input");name.name="name";name.required=true;name.maxLength=128;
       name.value="ni-"+new Date().toISOString().slice(0,10).replaceAll("-","");
-      const script=node("textarea");script.name="script";script.rows=4;
+      const script=node("textarea");script.name="script";script.rows=4;script.maxLength=16384;
       script.value="# 例：apk add --no-cache gcompat curl\n# 在临时实例上执行定制脚本";
       const wait=node("input");wait.name="wait_minutes";wait.type="number";wait.min="1";wait.max="30";wait.value="5";
       const field=(label:string,control:HTMLElement):HTMLElement=>{
