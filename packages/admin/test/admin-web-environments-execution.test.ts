@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ExecutionSpecSchema } from "@ecf/contracts";
 import { createAdminServer } from "../src/server.ts";
 import { createAdminAuthPolicy } from "../src/auth-policy.ts";
 import { registerEnvironmentsV2Routes } from "../src/api-v2/environments/registrar.ts";
@@ -53,6 +54,7 @@ interface Harness {
   csrf: string;
   dir: string;
   viewerCookie: string;
+  operatorCookie: string;
 }
 
 async function startHarness(
@@ -66,6 +68,7 @@ async function startHarness(
     effectiveTenant: "default",
   });
   store.createUser("viewer-1", "viewer-password", "viewer", "default");
+  store.createUser("operator-1", "operator-password", "operator", "default");
   const invoke = vi.fn(async (request: ApplicationInvokeRequest): Promise<ApplicationInvokeResponse> =>
     script(request));
   registerEnvironmentsV2Routes(app, createAdminAuthPolicy(store), { authority: { invoke } });
@@ -81,9 +84,10 @@ async function startHarness(
   };
   const cookie = await login("admin", "env-v2-password");
   const viewerCookie = await login("viewer-1", "viewer-password");
+  const operatorCookie = await login("operator-1", "operator-password");
   const boot = await app.inject({ method: "GET", url: "/api/v2/admin/bootstrap", headers: { cookie } });
   const csrf = boot.json().csrfToken as string;
-  return { app, store, invoke, cookie, csrf, dir, viewerCookie };
+  return { app, store, invoke, cookie, csrf, dir, viewerCookie, operatorCookie };
 }
 
 async function stopHarness(h: Harness): Promise<void> {
@@ -169,14 +173,14 @@ describe("SEP04-B environments v2: create/execute mutations, idempotency and CSR
       if (path === "/api/v1/environments/env-1/execute") return { status: 200, body: { ok: true, result: makeAccepted("env-1", "EXECUTE", "op-exec-1") } };
       return unavailable;
     });
-    const { app, invoke, cookie, csrf } = h;
+    const { app, invoke, operatorCookie, csrf } = h;
     try {
       const okPayload = {
         _csrf: csrf, revision: "environment-execute-json-v1",
         expected_generation: 1, expected_state_version: 2,
         command: "echo\nhello", timeout_seconds: 60, side_effects: "none", workdir: "/workspace",
       };
-      const accepted = await app.inject({ method: "POST", url: "/api/v2/admin/environments/env-1/execute", headers: { cookie }, payload: okPayload });
+      const accepted = await app.inject({ method: "POST", url: "/api/v2/admin/environments/env-1/execute", headers: { cookie: operatorCookie }, payload: okPayload });
       expect(accepted.statusCode).toBe(202);
       expect(accepted.json()).toMatchObject({
         ok: true, accepted: true,
@@ -196,10 +200,10 @@ describe("SEP04-B environments v2: create/execute mutations, idempotency and CSR
         status: 409,
         body: { ok: false as const, error: { code: "conflict", message: "generation fence", operation_id: null, retryable: false } },
       }));
-      const stale = await app.inject({ method: "POST", url: "/api/v2/admin/environments/env-1/execute", headers: { cookie }, payload: { ...okPayload, expected_generation: 0 } });
+      const stale = await app.inject({ method: "POST", url: "/api/v2/admin/environments/env-1/execute", headers: { cookie: operatorCookie }, payload: { ...okPayload, expected_generation: 0 } });
       expect(stale.statusCode).toBe(400);
       const staleOk = await app.inject({
-        method: "POST", url: "/api/v2/admin/environments/env-1/execute", headers: { cookie },
+        method: "POST", url: "/api/v2/admin/environments/env-1/execute", headers: { cookie: operatorCookie },
         payload: { ...okPayload, expected_generation: 99, expected_state_version: 99 },
       });
       expect(staleOk.statusCode).toBe(409);
@@ -207,12 +211,12 @@ describe("SEP04-B environments v2: create/execute mutations, idempotency and CSR
 
       // Malformed command and mismatched action revision fail before any CP byte.
       const emptyCommand = await app.inject({
-        method: "POST", url: "/api/v2/admin/environments/env-1/execute", headers: { cookie },
+        method: "POST", url: "/api/v2/admin/environments/env-1/execute", headers: { cookie: operatorCookie },
         payload: { ...okPayload, command: "   " },
       });
       expect(emptyCommand.statusCode).toBe(422);
       const badEnv = await app.inject({
-        method: "POST", url: "/api/v2/admin/environments/../execute", headers: { cookie }, payload: okPayload,
+        method: "POST", url: "/api/v2/admin/environments/../execute", headers: { cookie: operatorCookie }, payload: okPayload,
       });
       expect([400, 404]).toContain(badEnv.statusCode);
     } finally { await stopHarness(h); }
@@ -413,6 +417,110 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       expect(ambiguous.statusCode).toBe(409);
       expect(ambiguous.json().error).toMatchObject({ code: "ambiguous", operation_id: "op-1" });
     } finally { await stopHarness(h); }
+  });
+
+  it("redacts env values and argv in execution reads and fully redacts viewer log text", async () => {
+    const envSecret = "ENV_SECRET_SENTINEL_788";
+    const argvSecret = "ARGV_SECRET_SENTINEL_788";
+    const logSecret = "LOG_SECRET_SENTINEL_788";
+    const writeSpec = {
+      command: ["node", "--token", argvSecret],
+      timeout_seconds: 60,
+      side_effects: "none" as const,
+      env: { API_TOKEN: envSecret },
+      workdir: null,
+    };
+    expect(ExecutionSpecSchema.parse(writeSpec)).toEqual(writeSpec);
+
+    const execution = {
+      execution_id: "exec-1", env_id: "env-1", owner_id: "owner-1", generation: 1,
+      agent_incarnation_id: "agent-1", op_id: "op-exec-1",
+      spec: writeSpec,
+      status: "TERMINAL", gate_id: null, stdout_ref: "ref://stdout", stderr_ref: null, result: null,
+    };
+    const h = await startHarness(async ({ path }) => {
+      if (path === "/api/v1/environments/env-1/executions") {
+        return { status: 200, body: { ok: true, result: { api_version: API_VERSION, env_id: "env-1", executions: [execution] } } };
+      }
+      if (path.endsWith("/executions/exec-1")) {
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            result: {
+              api_version: API_VERSION,
+              execution,
+              outcome: { operation_id: "op-exec-1", state: "succeeded", terminal: true, error: null },
+            },
+          },
+        };
+      }
+      if (path.endsWith("/executions/exec-1/logs")) {
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            result: {
+              api_version: API_VERSION,
+              env_id: "env-1",
+              execution_id: "exec-1",
+              entries: [{ at: "2026-11-05T00:00:00Z", stream: "stdout", text: `output ${envSecret} ${argvSecret} ${logSecret}` }],
+            },
+          },
+        };
+      }
+      return unavailable;
+    });
+    try {
+      const history = await h.app.inject({
+        method: "GET",
+        url: "/api/v2/admin/environments/env-1/executions",
+        headers: { cookie: h.viewerCookie },
+      });
+      expect(history.statusCode).toBe(200);
+      expect(history.headers["cache-control"]).toBe("no-store");
+      expect(history.json().executions[0].spec.env).toEqual({ API_TOKEN: "[REDACTED]" });
+      expect(history.json().executions[0].spec.command).toEqual(["[REDACTED]", "[REDACTED]", "[REDACTED]"]);
+      expect(JSON.stringify(history.json())).not.toContain(envSecret);
+      expect(JSON.stringify(history.json())).not.toContain(argvSecret);
+
+      const result = await h.app.inject({
+        method: "GET",
+        url: "/api/v2/admin/environments/env-1/executions/exec-1",
+        headers: { cookie: h.viewerCookie },
+      });
+      expect(result.statusCode).toBe(200);
+      expect(result.headers["cache-control"]).toBe("no-store");
+      expect(result.json().execution.spec.env).toEqual({ API_TOKEN: "[REDACTED]" });
+      expect(result.json().execution.spec.command).toEqual(["[REDACTED]", "[REDACTED]", "[REDACTED]"]);
+      expect(JSON.stringify(result.json())).not.toContain(envSecret);
+      expect(JSON.stringify(result.json())).not.toContain(argvSecret);
+
+      const viewerLogs = await h.app.inject({
+        method: "GET",
+        url: "/api/v2/admin/environments/env-1/executions/exec-1/logs",
+        headers: { cookie: h.viewerCookie },
+      });
+      expect(viewerLogs.statusCode).toBe(200);
+      expect(viewerLogs.headers["cache-control"]).toBe("no-store");
+      expect(viewerLogs.json().entries).toEqual([
+        { at: "2026-11-05T00:00:00Z", stream: "stdout", text: "[REDACTED]" },
+      ]);
+      const viewerJson = JSON.stringify(viewerLogs.json());
+      expect(viewerJson).not.toContain(envSecret);
+      expect(viewerJson).not.toContain(argvSecret);
+      expect(viewerJson).not.toContain(logSecret);
+
+      const operatorLogs = await h.app.inject({
+        method: "GET",
+        url: "/api/v2/admin/environments/env-1/executions/exec-1/logs",
+        headers: { cookie: h.operatorCookie },
+      });
+      expect(operatorLogs.statusCode).toBe(200);
+      expect(operatorLogs.json().entries[0].text).toContain(logSecret);
+    } finally {
+      await stopHarness(h);
+    }
   });
 
   it("execution history/result/logs are env-pinned and never mixed across environments", async () => {
