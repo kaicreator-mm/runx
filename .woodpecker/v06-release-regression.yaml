@@ -24,7 +24,7 @@ steps:
       # per pipeline for truthful post-failure diagnosis. Exit codes are unchanged.
       - 'exec > "/tmp/runx-ci-${CI_PIPELINE_NUMBER}.log" 2>&1'
       - test "$CI_REPO" = "kaicreator-mm/runx"
-      - 'case "$CI_COMMIT_BRANCH" in main|version/v0.6.2|version/v0.6.3|task/v0.6.3-sep04-a-r1|task/v0.6.3-sep04-c-r1|task/v0.6.3-sep04-d-r1|task/v0.6.3-c02-proxy-endpoint-r1) ;; *) echo "unexpected branch: $CI_COMMIT_BRANCH" >&2; exit 1;; esac'
+      - 'case "$CI_COMMIT_BRANCH" in main|version/v0.6.2|version/v0.6.3|task/v0.6.3-sep04-b-r1) ;; *) echo "unexpected branch: $CI_COMMIT_BRANCH" >&2; exit 1;; esac'
       - test "$(uname -s)" = "Linux"
       - test "$(node -v)" = "v24.21.0"
       - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
