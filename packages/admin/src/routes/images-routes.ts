@@ -225,9 +225,16 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
     try {
       const build = await runtime.nodeImages.buildFromInstance({ provider, region, instance_id: instanceId, name });
       audit(auth, "image.build", name, `从 ${build.provider}/${build.region} 实例 ${instanceId} 构建开机镜像`);
-      return reply.redirect(
-        "/images?ok=" + encodeURIComponent(`构建已发起（${build.provider}/${build.region}，镜像 ${build.image_id ?? "创建中"}）——任务可能需要几分钟，点击“刷新镜像状态”查看进度`),
-      );
+      if (build.error != null) {
+        return reply.redirect("/images?err=" + encodeURIComponent("构建结果未确认；请刷新镜像状态"));
+      }
+      if (build.state === "failed") {
+        return reply.redirect("/images?err=" + encodeURIComponent("构建失败；请查看镜像构建历史"));
+      }
+      const resultMessage = build.state === "available"
+        ? `镜像已就绪（${build.provider}/${build.region}，镜像 ${build.image_id ?? "已登记"}）`
+        : `构建已受理（${build.provider}/${build.region}，镜像 ${build.image_id ?? "创建中"}）——任务可能需要几分钟，点击“刷新镜像状态”查看进度`;
+      return reply.redirect("/images?ok=" + encodeURIComponent(resultMessage));
     } catch {
       return reply.redirect("/images?err=" + encodeURIComponent("构建结果未确认；请刷新镜像状态"));
     }
@@ -264,7 +271,16 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
         waitSeconds: waitMinutes * 60,
       });
       audit(auth, "image.bakeFull", name, `一键构建（${provider}/${region}，等待 ${waitMinutes} 分钟）`);
-      return reply.redirect("/images?ok=" + encodeURIComponent(`一键构建已发起（${build.id}）：开临时实例 → 执行脚本 → 固化镜像，点击“刷新镜像状态”查看进度`));
+      if (build.error != null) {
+        return reply.redirect("/images?err=" + encodeURIComponent("一键构建结果未确认；请刷新镜像状态"));
+      }
+      if (build.state === "failed") {
+        return reply.redirect("/images?err=" + encodeURIComponent("一键构建失败；请查看镜像构建历史"));
+      }
+      const resultMessage = build.state === "available"
+        ? `一键构建已完成（${build.id}）`
+        : `一键构建已受理（${build.id}）；点击“刷新镜像状态”查看进度`;
+      return reply.redirect("/images?ok=" + encodeURIComponent(resultMessage));
     } catch {
       return reply.redirect("/images?err=" + encodeURIComponent("一键构建结果未确认；请刷新镜像状态"));
     }
