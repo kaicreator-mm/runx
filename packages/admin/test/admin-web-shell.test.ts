@@ -1,0 +1,110 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { createAdminServer } from "../src/server.ts";
+
+describe("Admin-Web production shell composition", () => {
+  it("serves the SPA for browser routes and leaves JSON/API authority with existing registrars", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runx-admin-web-shell-"));
+    const dist = join(dir, "dist");
+    mkdirSync(dist, { recursive: true });
+    writeFileSync(join(dist, "index.html"), "<!doctype html><main id=\"admin-web-shell\"></main>");
+    writeFileSync(join(dist, "main.js"), "export const adminWebShell = true;");
+    const { app, store } = createAdminServer({
+      dbPath: join(dir, "admin.sqlite"),
+      bootstrapPassword: "test-password",
+      effectiveTenant: "default",
+      enableAdminWebJsonRoutes: true,
+      enableAdminWebShell: true,
+      adminWebDistDir: dist,
+    });
+    await app.ready();
+    try {
+      const login = await app.inject({
+        method: "POST", url: "/api/v2/admin/login",
+        headers: { origin: "http://localhost:80" },
+        payload: { username: "admin", password: "test-password" },
+      });
+      const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
+
+      const browserRoute = await app.inject({
+        method: "GET", url: "/jobs",
+        headers: { cookie, accept: "text/html" },
+      });
+      expect(browserRoute.statusCode).toBe(200);
+      expect(browserRoute.headers["content-type"]).toContain("text/html");
+      expect(browserRoute.body).toContain('id="admin-web-shell"');
+      expect(browserRoute.body).not.toContain("任务管理</h1>");
+
+      const asset = await app.inject({
+        method: "GET", url: "/main.js",
+        headers: { cookie, accept: "text/javascript" },
+      });
+      expect(asset.statusCode).toBe(200);
+      expect(asset.headers["content-type"]).toContain("text/javascript");
+      expect(asset.body).toContain("adminWebShell");
+
+      const bootstrap = await app.inject({
+        method: "GET", url: "/api/v2/admin/bootstrap",
+        headers: { cookie, accept: "application/json" },
+      });
+      expect(bootstrap.statusCode).toBe(200);
+      expect(bootstrap.json()).toMatchObject({ ok: true, authenticated: true });
+
+      const marketHtml = await app.inject({
+        method: "GET", url: "/market",
+        headers: { cookie, accept: "text/html" },
+      });
+      expect(marketHtml.statusCode).toBe(200);
+      expect(marketHtml.body).toContain('id="admin-web-shell"');
+
+      const marketJson = await app.inject({
+        method: "GET", url: "/market",
+        headers: { cookie, accept: "application/json" },
+      });
+      expect(marketJson.statusCode).toBe(200);
+      expect(marketJson.json()).toMatchObject({ ok: true, available: false, status: null });
+
+      const selftestJson = await app.inject({
+        method: "GET", url: "/selftest",
+        headers: { cookie, accept: "application/json" },
+      });
+      expect(selftestJson.statusCode).toBe(200);
+      expect(selftestJson.json()).toEqual({ ok: true, available: false });
+
+      const unknownRoute = await app.inject({
+        method: "GET", url: "/not-a-real-page",
+        headers: { cookie, accept: "text/html" },
+      });
+      expect(unknownRoute.statusCode).toBe(200);
+      expect(unknownRoute.body).toContain('id="admin-web-shell"');
+    } finally {
+      store.close();
+      await app.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("fails closed when the configured Admin-Web build is missing", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runx-admin-web-missing-"));
+    const { app, store } = createAdminServer({
+      dbPath: join(dir, "admin.sqlite"),
+      bootstrapPassword: "test-password",
+      effectiveTenant: "default",
+      enableAdminWebJsonRoutes: true,
+      enableAdminWebShell: true,
+      adminWebDistDir: join(dir, "missing-dist"),
+    });
+    await app.ready();
+    try {
+      const response = await app.inject({ method: "GET", url: "/jobs", headers: { accept: "text/html" } });
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toMatchObject({ ok: false, error: { code: "admin_web_build_missing" } });
+    } finally {
+      store.close();
+      await app.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
