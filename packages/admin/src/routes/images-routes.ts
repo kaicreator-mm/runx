@@ -225,11 +225,11 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
     try {
       const build = await runtime.nodeImages.buildFromInstance({ provider, region, instance_id: instanceId, name });
       audit(auth, "image.build", name, `从 ${build.provider}/${build.region} 实例 ${instanceId} 构建开机镜像`);
-      if (build.error != null) {
-        return reply.redirect("/images?err=" + encodeURIComponent("构建结果未确认；请刷新镜像状态"));
-      }
       if (build.state === "failed") {
         return reply.redirect("/images?err=" + encodeURIComponent("构建失败；请查看镜像构建历史"));
+      }
+      if (build.error != null) {
+        return reply.redirect("/images?err=" + encodeURIComponent("构建结果未确认；请刷新镜像状态"));
       }
       const resultMessage = build.state === "available"
         ? `镜像已就绪（${build.provider}/${build.region}，镜像 ${build.image_id ?? "已登记"}）`
@@ -271,11 +271,11 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
         waitSeconds: waitMinutes * 60,
       });
       audit(auth, "image.bakeFull", name, `一键构建（${provider}/${region}，等待 ${waitMinutes} 分钟）`);
-      if (build.error != null) {
-        return reply.redirect("/images?err=" + encodeURIComponent("一键构建结果未确认；请刷新镜像状态"));
-      }
       if (build.state === "failed") {
         return reply.redirect("/images?err=" + encodeURIComponent("一键构建失败；请查看镜像构建历史"));
+      }
+      if (build.error != null) {
+        return reply.redirect("/images?err=" + encodeURIComponent("一键构建结果未确认；请刷新镜像状态"));
       }
       const resultMessage = build.state === "available"
         ? `一键构建已完成（${build.id}）`
