@@ -1251,9 +1251,14 @@ async function renderRoute():Promise<void> {
   if(mapped!==null&&mapped!==legacyPath){
     const [targetPath,targetSearch=""]=mapped.split("?",2);
     const targetQuery=new URLSearchParams(targetSearch);
+    const sourceQuery=new URLSearchParams(window.location.search);
     if(["/market","/nodes","/selftest"].includes(legacyPath)){
-      const sourceQuery=new URLSearchParams(window.location.search);
       for(const key of legacyPath==="/market"?["ok","err","form_mode","form_interval"]:["ok","err"]){
+        const value=sourceQuery.get(key);
+        if(value!==null)targetQuery.set(key,value);
+      }
+    }else if(legacyPath==="/workloads/new"){
+      for(const key of ["cpu","mem","regions"]){
         const value=sourceQuery.get(key);
         if(value!==null)targetQuery.set(key,value);
       }
@@ -1282,7 +1287,7 @@ async function renderRoute():Promise<void> {
     const query=new URLSearchParams(window.location.search);
     const id=query.get("id");
     if(id!==null) {
-      if(query.size!==1||!/^[A-Za-z0-9_.:-]{1,128}$/.test(id))
+      if(query.size!==1||id==="."||id===".."||!/^[A-Za-z0-9_.:-]{1,128}$/.test(id))
         displayError(main,"任务 ID 无效；请从任务列表进入。");
       else await jobDetail(main,id);
     }else await jobs(main);
