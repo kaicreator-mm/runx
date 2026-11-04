@@ -270,7 +270,7 @@ export function createAdminServer(
       } catch {
         return reply.status(400).send({ ok: false, error: { code: "invalid_url" } });
       }
-      if (pathname.startsWith("/api/")) return;
+      if (pathname === "/api" || pathname.startsWith("/api/")) return;
       const accept = typeof request.headers.accept === "string" ? request.headers.accept.toLowerCase() : "";
       if (accept.includes("application/json") && ADMIN_WEB_JSON_COMPATIBILITY_GETS.has(pathname)) return;
       const asset = ADMIN_WEB_STATIC_TYPES[pathname];
