@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -47,6 +47,22 @@ describe("Admin-Web production shell composition", () => {
     await app.ready();
     try {
       const routes = registeredRoutes(app);
+      const dispositionSource = readFileSync(
+        new URL("../../admin-web/src/legacy-route-dispositions.ts", import.meta.url), "utf8",
+      );
+      const dispositionEntries = [...dispositionSource.matchAll(
+        /^\s*"((?:GET|POST) [^"]+)":\s*(ui|preserved|compatibility)\(/gm,
+      )].map((match) => ({ route: match[1] as string, kind: match[2] as string }));
+      expect(dispositionEntries).toHaveLength(98);
+      const compatibilityJsonGets = new Set(["GET /market", "GET /nodes", "GET /selftest"]);
+      for (const entry of dispositionEntries) {
+        if (entry.kind === "ui") {
+          if (compatibilityJsonGets.has(entry.route)) expect(routes).toContain(entry.route);
+          else expect(routes).not.toContain(entry.route);
+        } else {
+          expect(routes).toContain(entry.route);
+        }
+      }
       for (const route of [
         "GET /", "GET /login", "GET /account", "GET /jobs", "GET /jobs/new",
         "GET /jobs/:id", "GET /leases", "GET /images", "GET /images/:id",
@@ -127,12 +143,14 @@ describe("Admin-Web production shell composition", () => {
         expect(deepLink.body, path).toContain('id="admin-web-shell"');
       }
 
-      const marketHtml = await app.inject({
-        method: "GET", url: "/market",
-        headers: { cookie, accept: "text/html" },
-      });
-      expect(marketHtml.statusCode).toBe(200);
-      expect(marketHtml.body).toContain('id="admin-web-shell"');
+      for (const path of ["/market", "/nodes", "/selftest"]) {
+        const browserCompatibilityRoute = await app.inject({
+          method: "GET", url: path,
+          headers: { cookie, accept: "text/html" },
+        });
+        expect(browserCompatibilityRoute.statusCode, path).toBe(200);
+        expect(browserCompatibilityRoute.body, path).toContain('id="admin-web-shell"');
+      }
 
       const marketJson = await app.inject({
         method: "GET", url: "/market",
