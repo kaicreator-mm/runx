@@ -101,7 +101,8 @@ describe("legacy image build/bake compatibility actions", () => {
       });
       expect(failedRegister.statusCode).toBe(302);
       expect(String(failedRegister.headers.location)).not.toContain("image-register-secret");
-      expect(String(failedRegister.headers.location)).toContain("镜像登记结果未确认");
+      expect(new URL(String(failedRegister.headers.location), "http://localhost").searchParams.get("err"))
+        .toBe("镜像登记结果未确认；请刷新镜像列表");
 
       h.cpFetch.mockRejectedValueOnce(new Error("control-plane bearer cp-lease-secret"));
       const unavailableLease = await h.app.inject({
@@ -111,7 +112,8 @@ describe("legacy image build/bake compatibility actions", () => {
       });
       expect(unavailableLease.statusCode).toBe(302);
       expect(String(unavailableLease.headers.location)).not.toContain("cp-lease-secret");
-      expect(String(unavailableLease.headers.location)).toContain("无法确认实例归属");
+      expect(new URL(String(unavailableLease.headers.location), "http://localhost").searchParams.get("err"))
+        .toBe("无法确认实例归属；未发起构建");
       expect(h.buildFromInstance).not.toHaveBeenCalled();
     } finally {
       await h.close();
@@ -171,7 +173,8 @@ describe("legacy image build/bake compatibility actions", () => {
       });
       expect(uncertainBuild.statusCode).toBe(302);
       expect(String(uncertainBuild.headers.location)).not.toContain("image-build-secret");
-      expect(String(uncertainBuild.headers.location)).toContain("构建结果未确认");
+      expect(new URL(String(uncertainBuild.headers.location), "http://localhost").searchParams.get("err"))
+        .toBe("构建结果未确认；请刷新镜像状态");
       expect(h.buildFromInstance).toHaveBeenCalledTimes(1);
 
       const accepted = await h.app.inject({
@@ -234,7 +237,8 @@ describe("legacy image build/bake compatibility actions", () => {
       });
       expect(uncertainBake.statusCode).toBe(302);
       expect(String(uncertainBake.headers.location)).not.toContain("image-bake-secret");
-      expect(String(uncertainBake.headers.location)).toContain("一键构建结果未确认");
+      expect(new URL(String(uncertainBake.headers.location), "http://localhost").searchParams.get("err"))
+        .toBe("一键构建结果未确认；请刷新镜像状态");
       expect(h.bakeFull).toHaveBeenCalledTimes(1);
 
       const accepted = await h.app.inject({
