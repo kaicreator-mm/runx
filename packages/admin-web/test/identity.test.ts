@@ -72,3 +72,16 @@ describe("SEP04-C identity flows on the single Admin-Web (#730)", () => {
     expect(JSON.parse(deepLinkAllowlist![1]!)).toEqual(expect.arrayContaining(["/account"]));
   });
 });
+
+
+describe("SEP04-C user-create screen module (#784)", () => {
+  it("uses the server-owned schema, same-origin requestJson boundary and no HTML sinks", () => {
+    const source = read("../src/screens/identity/create-user.ts");
+    expect(source).toContain("renderUiForm");
+    expect(source).toContain("requestJson");
+    expect(source).toContain("/api/v2/admin/users");
+    expect(source).not.toMatch(/fetch\s*\(/);
+    expect(source).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
+    expect(source).not.toMatch(/eval\s*\(|new Function/);
+  });
+});

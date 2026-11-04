@@ -14,15 +14,18 @@
  * never echoed.
  */
 import type { AdminRouteRegistrar } from "../server-context.ts";
+import type { AdminRole } from "../users.ts";
 import {
   ACCOUNT_PASSWORD_REVISION,
   USER_PASSWORD_REVISION,
   USER_STATUS_REVISION,
+  USER_CREATE_REVISION,
   identityFormsFor,
 } from "../api-v2/identity/forms.ts";
 import {
   changeOwnPassword,
   changeUserStatus,
+  createTenantUser,
   listTenantUsers,
   resetUserPassword,
 } from "../api-v2/identity/user-actions.ts";
@@ -37,6 +40,10 @@ function extractBody(body: unknown, allow: readonly string[]): Record<string, un
 
 function isPassword(value: unknown): value is string {
   return typeof value === "string" && value.length >= 8 && value.length <= 1024;
+}
+
+function isAdminRole(value: unknown): value is AdminRole {
+  return value === "viewer" || value === "operator" || value === "admin";
 }
 
 export const registerAdminWebIdentityRoutes: AdminRouteRegistrar = (app, ctx) => {
@@ -61,6 +68,42 @@ export const registerAdminWebIdentityRoutes: AdminRouteRegistrar = (app, ctx) =>
       createdAt: u.created_at,
     }));
     return reply.send({ ok: true, users, tenant: tenantFilter(auth) });
+  });
+
+  /** Admin-only user creation; tenant is pinned to the authenticated principal. */
+  app.post("/api/v2/admin/users", async (req, reply) => {
+    noStore(reply);
+    const auth = requireJsonRole("admin")(req, reply);
+    if (!auth) return reply;
+    if (auth.via !== "session") return reply.status(403).send(err("session_required"));
+    const body = extractBody(req.body, ["_csrf", "revision", "username", "password", "role"]);
+    if (
+      !body ||
+      body.revision !== USER_CREATE_REVISION ||
+      typeof body.username !== "string" ||
+      !isPassword(body.password) ||
+      !isAdminRole(body.role)
+    ) {
+      return reply.status(400).send(err("invalid_user_create"));
+    }
+    const decision = createTenantUser(store, auth, body.username, body.password, body.role);
+    if (!decision.ok) {
+      const status = decision.code === "user_exists" ? 409
+        : decision.code === "tenant_unavailable" ? 403 : 400;
+      return reply.status(status).send(err(decision.code));
+    }
+    const user = decision.user;
+    audit(auth, "user.create", user.username, "Admin-Web 创建用户；租户绑定到创建者租户");
+    return reply.status(201).send({
+      ok: true,
+      user: {
+        username: user.username,
+        role: user.role,
+        tenant: user.tenant,
+        disabled: Boolean(user.disabled),
+        createdAt: user.created_at,
+      },
+    });
   });
 
   /** Form schemas for the identity screens; interactive sessions only. */

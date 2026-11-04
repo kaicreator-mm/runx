@@ -11,8 +11,7 @@
  * `AdminStore.setUserDisabled` already delete the affected user's sessions;
  * disabling a user also kills their live sessions (single owner: users.ts).
  */
-import type { AdminStore } from "../../users.ts";
-import type { AdminUser } from "../../users.ts";
+import type { AdminRole, AdminStore, AdminUser } from "../../users.ts";
 import type { AuthCtx } from "../../server-context.ts";
 import { isCanonicalUsername } from "./usernames.ts";
 
@@ -96,4 +95,44 @@ export function changeOwnPassword(
 /** Tenant-pinned user listing: password hashes never leave the Store. */
 export function listTenantUsers(store: AdminStore, auth: AuthCtx): AdminUser[] {
   return store.listUsers().filter((u) => u.tenant === auth.user.tenant);
+}
+
+
+export type IdentityCreateUserDenyCode =
+  | "invalid_username"
+  | "invalid_password"
+  | "invalid_role"
+  | "tenant_unavailable"
+  | "user_exists";
+
+export type IdentityCreateUserDecision =
+  | { ok: true; user: AdminUser }
+  | { ok: false; code: IdentityCreateUserDenyCode };
+
+/**
+ * Create a user inside the authenticated principal's tenant. The caller
+ * cannot supply or widen the tenant; duplicate usernames are normalized to a
+ * typed conflict even when two requests race at the UNIQUE constraint.
+ */
+export function createTenantUser(
+  store: AdminStore,
+  auth: AuthCtx,
+  username: string,
+  password: string,
+  role: AdminRole,
+): IdentityCreateUserDecision {
+  if (!isCanonicalUsername(username)) return { ok: false, code: "invalid_username" };
+  if (password.length < 8 || password.length > 1024) return { ok: false, code: "invalid_password" };
+  if (role !== "viewer" && role !== "operator" && role !== "admin") return { ok: false, code: "invalid_role" };
+  const tenant = auth.user.tenant;
+  if (typeof tenant !== "string" || tenant.length === 0) return { ok: false, code: "tenant_unavailable" };
+  if (store.findUser(username)) return { ok: false, code: "user_exists" };
+  try {
+    return { ok: true, user: store.createUser(username, password, role, tenant) };
+  } catch (error) {
+    if (error instanceof Error && /UNIQUE constraint failed: users\.username/.test(error.message)) {
+      return { ok: false, code: "user_exists" };
+    }
+    throw error;
+  }
 }

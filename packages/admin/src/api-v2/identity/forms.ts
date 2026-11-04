@@ -9,12 +9,14 @@
 export const ACCOUNT_PASSWORD_REVISION = "account-password-json-v1" as const;
 export const USER_PASSWORD_REVISION = "user-password-json-v1" as const;
 export const USER_STATUS_REVISION = "user-status-json-v1" as const;
+export const USER_CREATE_REVISION = "user-create-json-v1" as const;
 
 export interface IdentityField {
   name: string;
-  kind: "password";
+  kind: "text" | "password" | "select";
   label: string;
   required: boolean;
+  options?: readonly { value: string; label: string }[];
 }
 
 export interface IdentityForm {
@@ -27,6 +29,8 @@ export interface IdentityForms {
   account: IdentityForm;
   /** Admin-only: reset form for OTHER users; absent for viewer/operator. */
   reset?: IdentityForm;
+  /** Admin-only: create-user form; tenant is intentionally not a field. */
+  create?: IdentityForm;
 }
 
 /** Self-service password change (any role, session only). */
@@ -50,11 +54,33 @@ export function userPasswordResetForm(): IdentityForm {
   };
 }
 
-/** Forms visible to a principal: reset only for admins. */
+/** Admin-only create form. The tenant is derived from the authenticated principal. */
+export function userCreateForm(): IdentityForm {
+  return {
+    revision: USER_CREATE_REVISION,
+    fields: [
+      { name: "username", kind: "text", label: "用户名（2-48 位）", required: true },
+      { name: "password", kind: "password", label: "初始密码（至少 8 位）", required: true },
+      {
+        name: "role",
+        kind: "select",
+        label: "角色",
+        required: true,
+        options: [
+          { value: "viewer", label: "只读" },
+          { value: "operator", label: "操作员" },
+          { value: "admin", label: "管理员" },
+        ],
+      },
+    ],
+  };
+}
+
+/** Forms visible to a principal: reset/create only for admins. */
 export function identityFormsFor(isAdmin: boolean): IdentityForms {
   return {
     ok: true,
     account: accountPasswordForm(),
-    ...(isAdmin ? { reset: userPasswordResetForm() } : {}),
+    ...(isAdmin ? { reset: userPasswordResetForm(), create: userCreateForm() } : {}),
   };
 }
