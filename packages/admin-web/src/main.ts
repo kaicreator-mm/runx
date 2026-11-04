@@ -1,5 +1,5 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed, UsersFeed, IdentityForms } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed, UsersFeed, IdentityForms, LocalNodesFeed, MarketPollerFeed, SelfTestFeed } from "./api.js";
 import type { IdentityScreenHost } from "./screens/identity/types.js";
 import { ResourceLeasesScreen, ResourceNodesScreen, ResourceTopologyScreen, listResourceLeasesForImageBuild } from "./screens/resources/screens.js";
 import { renderEnvironmentsScreen, renderEnvironmentDetail, renderBuildDetail } from "./screens/environments/mod.js";
@@ -552,6 +552,86 @@ async function pool(main:HTMLElement):Promise<void> {
     section.append(editor);
   });
 }
+async function renderLocalNodesPanel(main:HTMLElement):Promise<void> {
+  const panel=node("section",undefined,"panel");
+  panel.append(node("h2","本机 Agent 节点"));
+  main.append(panel);
+  await requireData<LocalNodesFeed>(panel,api.localNodes,feed=>{
+    if(!feed.available||!Array.isArray(feed.nodes)){
+      panel.replaceChildren(node("h2","本机 Agent 节点"),
+        node("p","UNKNOWN / unavailable：当前部署未注入本机 Agent 运行时；不会将未知状态显示为停止或健康。","error"));
+      return;
+    }
+    const table=node("table"),thead=node("thead"),headRow=node("tr"),tbody=node("tbody");
+    for(const label of ["节点","状态","容量","架构","启动时间","操作"])headRow.append(node("th",label));
+    thead.append(headRow);
+    const canOperate=session?.principal.role==="admin"||session?.principal.role==="operator";
+    for(const item of feed.nodes){
+      const row=node("tr");
+      for(const value of [item.node_id,item.running?"运行中":"已停止",
+        `${item.cpu}C / ${item.memory_gib}GiB`,item.arch,item.started_at??"—"])row.append(node("td",value));
+      const actions=node("td");
+      if(item.running&&canOperate){
+        const stop=node("button","停止");stop.className="danger";
+        stop.addEventListener("click",()=>{
+          if(!window.confirm(`确认停止本机节点 ${item.node_id}？`))return;
+          stop.disabled=true;
+          void api.stopLocalNode(item.node_id,session!.csrfToken!).then(async()=>{
+            main.replaceChildren();await resources(main);
+          }).catch(error=>{
+            stop.disabled=false;
+            feedback.className="error";
+            feedback.textContent=error instanceof ApiFailure?
+              `停止未确认（${error.code}）；请重新读取状态。`:
+              "停止结果未知；请重新读取本机节点状态。";
+          });
+        });
+        actions.append(stop);
+      }else if(!canOperate){
+        actions.append(node("span","只读","muted"));
+      }else{
+        actions.append(node("span","—","muted"));
+      }
+      row.append(actions);tbody.append(row);
+    }
+    table.append(thead,tbody);
+    const feedback=node("p");feedback.setAttribute("role","status");
+    panel.replaceChildren(node("h2","本机 Agent 节点"),table);
+    if(feed.nodes.length===0)panel.append(node("p","当前没有已启动的本机 Agent 节点。","muted"));
+    if(!canOperate){
+      panel.append(node("p","当前角色只有读取权限。","muted"));
+      return;
+    }
+    const form=node("form");form.className="form-grid";
+    const nodeId=node("input");nodeId.name="node_id";nodeId.required=true;nodeId.maxLength=128;nodeId.value="local-1";
+    const cpu=node("input");cpu.name="cpu";cpu.type="number";cpu.min="1";cpu.step="1";cpu.value="4";cpu.required=true;
+    const memory=node("input");memory.name="memory_gib";memory.type="number";memory.min="0.5";memory.step="0.5";memory.value="8";memory.required=true;
+    const arch=node("input");arch.name="arch";arch.value="x86_64";arch.maxLength=64;
+    const field=(label:string,control:HTMLElement):HTMLElement=>{
+      const wrapper=node("label",undefined,"form-field");wrapper.append(node("span",label),control);return wrapper;
+    };
+    const submit=node("button","启动本机节点");submit.type="submit";
+    form.append(field("节点 ID",nodeId),field("CPU 核数",cpu),field("内存 GiB",memory),field("架构",arch),submit);
+    form.addEventListener("submit",event=>{
+      event.preventDefault();
+      const id=nodeId.value.trim(),cpuValue=Number(cpu.value),memoryValue=Number(memory.value);
+      if(!/^[A-Za-z0-9_.:-]{1,128}$/.test(id)||id==="."||id===".."||
+          !Number.isInteger(cpuValue)||cpuValue<1||!Number.isFinite(memoryValue)||memoryValue<=0){
+        feedback.className="error";feedback.textContent="节点 ID、CPU 或内存参数无效。";return;
+      }
+      if(!window.confirm(`确认启动本机节点 ${id}（${cpuValue}C / ${memoryValue}GiB）？任务将可能被调度到该节点执行。`))return;
+      submit.disabled=true;
+      void api.startLocalNode({_csrf:session!.csrfToken!,node_id:id,cpu:cpuValue,memory_gib:memoryValue,arch:arch.value.trim()})
+        .then(async()=>{main.replaceChildren();await resources(main);})
+        .catch(error=>{
+          submit.disabled=false;feedback.className="error";
+          feedback.textContent=error instanceof ApiFailure?
+            `启动被拒绝或未确认（${error.code}）。`:"启动结果未知；请重新读取节点状态。";
+        });
+    });
+    panel.append(node("h3","启动本机节点"),form,feedback);
+  });
+}
 async function resources(main:HTMLElement):Promise<void> {
   main.append(node("h1","资源、Lease 与拓扑"));
   main.append(node("p","租约、固定池节点与拓扑均来自服务端权威 JSON 投影；未知数据不会被显示为零或健康。","muted"));
@@ -571,6 +651,7 @@ async function resources(main:HTMLElement):Promise<void> {
   await new ResourceLeasesScreen({principal,selectedResourceId:validInstance?selectedInstance:null}).render(leases);
   await new ResourceNodesScreen({principal}).render(nodes);
   await new ResourceTopologyScreen({principal}).render(topology);
+  await renderLocalNodesPanel(main);
 }
 async function settings(main:HTMLElement):Promise<void> {
   main.append(node("h1","系统设置"));
@@ -732,6 +813,118 @@ async function sshKeys(main:HTMLElement):Promise<void> {
     add.append(node("h2","添加公钥"),form,feedback);panel.append(add);
   });
 }
+async function renderMarketPanel(main:HTMLElement):Promise<void> {
+  const panel=node("section",undefined,"panel");
+  main.append(panel);
+  await requireData<MarketPollerFeed>(panel,api.marketStatus,feed=>{
+    panel.replaceChildren(node("h2","报价轮询"));
+    if(!feed.available||feed.status===null){
+      panel.append(node("p","UNKNOWN / unavailable：当前部署未注入报价轮询器；未执行启动、停止或刷新操作。","error"));
+      return;
+    }
+    const status=feed.status;
+    const cards=node("div",undefined,"cards");
+    cards.append(metric("轮询状态",status.running?"运行中":"已停止"),
+      metric("间隔",`${Math.round(status.intervalMs/1000)} 秒`),
+      metric("已轮询",String(status.runs)),
+      metric("上次耗时",status.durationMs===null?"未知":`${status.durationMs} ms`),
+      metric("上次时间",status.lastRunAt??"未知"));
+    panel.append(cards);
+    if(status.lastError)panel.append(node("p",`上次轮询错误：${status.lastError}`,"error"));
+    const regionRows=Array.isArray(status.regions)?status.regions.map(region=>[
+      region.provider,region.region,String(region.offers),region.error??"—",
+    ]):[];
+    panel.append(renderTable(["云厂商","区域","报价数","错误"],regionRows));
+    const query=new URLSearchParams(window.location.search);
+    if(query.get("ok"))panel.append(node("p",query.get("ok")!,"status-healthy"));
+    if(query.get("err"))panel.append(node("p",query.get("err")!,"error"));
+    if(session?.principal.role!=="admin"){
+      panel.append(node("p","当前角色只有读取权限。","muted"));return;
+    }
+    const interval=node("input");interval.type="number";interval.min="30";interval.max="86400";interval.step="1";
+    interval.value=String(feed.savedIntervalSeconds??Math.round(status.intervalMs/1000));
+    const intervalLabel=node("label",undefined,"form-field");intervalLabel.append(node("span","轮询间隔（30–86400 秒）"),interval);
+    const feedback=node("p");feedback.setAttribute("role","status");
+    const controls=node("div",undefined,"form-row");
+    const preview=node("button","预览间隔");preview.type="button";
+    preview.addEventListener("click",()=>{
+      const seconds=Number(interval.value);
+      if(!Number.isSafeInteger(seconds)||seconds<30||seconds>86400){
+        feedback.className="error";feedback.textContent="轮询间隔必须为 30–86400 秒的整数。";return;
+      }
+      preview.disabled=true;
+      void api.marketPreview({_csrf:session!.csrfToken!,_form_revision:"market-interval-ui-v2-r1",
+        interval_mode:"custom",interval_seconds:String(seconds)}).then(result=>{
+        feedback.className="status-healthy";
+        feedback.textContent=`计划预览：每 ${result.intervalSeconds} 秒；尚未保存或启动。`;
+      }).catch(error=>{
+        feedback.className="error";feedback.textContent=error instanceof ApiFailure?
+          `预览被拒绝（${error.code}）。`:"无法确认预览结果。";
+      }).finally(()=>{preview.disabled=false;});
+    });
+    const runAction=(button:HTMLButtonElement,action:()=>Promise<unknown>,message:string)=>{
+      button.addEventListener("click",()=>{
+        if(!window.confirm(message))return;
+        button.disabled=true;
+        void action().then(async()=>{main.replaceChildren();await integrations(main);})
+          .catch(error=>{
+            button.disabled=false;feedback.className="error";
+            feedback.textContent=error instanceof ApiFailure?
+              `操作未确认（${error.code}）；请重新读取权威状态。`:"操作结果未知；请重新读取权威状态。";
+          });
+      });
+    };
+    controls.append(preview);
+    if(status.running){
+      const stop=node("button","停止轮询");stop.type="button";stop.className="danger";
+      runAction(stop,()=>api.marketStop(session!.csrfToken!),"确认停止报价轮询？");
+      controls.append(stop);
+    }else{
+      const start=node("button","启动轮询");start.type="button";
+      runAction(start,()=>api.marketStart(session!.csrfToken!,interval.value.trim()),
+        "确认启动报价轮询？这会触发云厂商报价请求。");
+      controls.append(start);
+    }
+    const now=node("button","立即刷新");now.type="button";now.className="secondary";
+    runAction(now,()=>api.marketNow(session!.csrfToken!),"确认立即刷新市场报价？这会触发云厂商请求。");
+    controls.append(now);
+    panel.append(intervalLabel,controls,feedback);
+  });
+}
+async function renderSelfTestPanel(main:HTMLElement):Promise<void> {
+  const panel=node("section",undefined,"panel");
+  main.append(panel);
+  await requireData<SelfTestFeed>(panel,api.selfTestStatus,feed=>{
+    panel.replaceChildren(node("h2","本地自检"));
+    if(!feed.available){
+      panel.append(node("p","UNKNOWN / unavailable：当前部署未注入本地自检运行时；没有执行任何测试。","error"));
+      return;
+    }
+    if(session?.principal.role!=="admin"){
+      panel.append(node("p","自检仅对管理员开放。","muted"));return;
+    }
+    panel.append(node("p","在隔离临时环境中执行提交、调度、执行、日志、产物与释放检查；不会自动运行。","muted"));
+    const button=node("button","运行本地自检");button.type="button";
+    const feedback=node("p");feedback.setAttribute("role","status");
+    button.addEventListener("click",()=>{
+      if(!window.confirm("确认在独立临时环境运行本地自检？预计需要 30–60 秒。"))return;
+      button.disabled=true;feedback.className="muted";feedback.textContent="自检运行中…";
+      void api.runSelfTest(session!.csrfToken!).then(result=>{
+        const rows=result.checks.map(check=>[check.name,check.pass?"通过":"失败",check.detail]);
+        panel.replaceChildren(node("h2","本地自检结果"),
+          node("p",result.pass?"全部检查通过":"存在失败检查",result.pass?"status-healthy":"error"),
+          renderTable(["检查项","结果","详情"],rows),button,feedback);
+        button.disabled=false;
+      }).catch(error=>{
+        feedback.className="error";
+        feedback.textContent=error instanceof ApiFailure?
+          `自检失败或未确认（${error.code}）。`:"自检结果未知；请检查服务端后再决定是否重试。";
+        button.disabled=false;
+      });
+    });
+    panel.append(button,feedback);
+  });
+}
 async function integrations(main:HTMLElement):Promise<void> {
   main.append(node("h1","集成与诊断"));
   const status=node("section"),settingsPanel=node("section",undefined,"panel");
@@ -808,8 +1001,8 @@ async function integrations(main:HTMLElement):Promise<void> {
   const reportName=new URLSearchParams(window.location.search).get("report");
   if(reportName!==null)await renderReportDetail(reportsPanel,reportName);
   const panelKind=new URLSearchParams(window.location.search).get("panel");
-  if(panelKind==="market")reportsPanel.prepend(node("p","报价轮询的权威 JSON 控制契约尚未纳入 SEP05 冻结写集；当前状态为未知，未触发任何轮询操作。","error"));
-  if(panelKind==="selftest")reportsPanel.prepend(node("p","自检执行需要独立的 JSON 控制契约与安全门；当前 Admin-Web 不会通过旧 SSR 页面执行自检。","error"));
+  if(panelKind==="market")await renderMarketPanel(main);
+  if(panelKind==="selftest")await renderSelfTestPanel(main);
   const verificationPanel=node("section",undefined,"panel");
   main.append(verificationPanel);
   await renderVerificationScreen(verificationPanel);
