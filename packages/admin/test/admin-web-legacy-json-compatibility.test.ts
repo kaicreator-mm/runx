@@ -129,6 +129,19 @@ describe("bounded legacy JSON compatibility controls", () => {
       expect(stopMarket).toHaveBeenCalledTimes(1);
       expect(pollNow).toHaveBeenCalledTimes(1);
 
+      const noNodeCsrf = await server.app.inject({
+        method: "POST", url: "/nodes/start", headers,
+        payload: { node_id: "local-no-csrf", cpu: 4, memory_gib: 8, arch: "x86_64" },
+      });
+      expect(noNodeCsrf.statusCode).toBe(403);
+      expect(startNode).not.toHaveBeenCalled();
+      const invalidNodeStart = await server.app.inject({
+        method: "POST", url: "/nodes/start", headers,
+        payload: { _csrf: server.csrf, node_id: "..", cpu: 4, memory_gib: 8, arch: "x86_64" },
+      });
+      expect(invalidNodeStart.statusCode).toBe(422);
+      expect(startNode).not.toHaveBeenCalled();
+
       const nodeStart = await server.app.inject({
         method: "POST", url: "/nodes/start", headers,
         payload: { _csrf: server.csrf, node_id: "local-2", cpu: 4, memory_gib: 8, arch: "x86_64" },
@@ -155,6 +168,15 @@ describe("bounded legacy JSON compatibility controls", () => {
       expect(run.statusCode).toBe(200);
       expect(run.json()).toMatchObject({ ok: true, pass: true, checks: [{ name: "isolated-fixture", pass: true }] });
       expect(selfTest).toHaveBeenCalledTimes(1);
+      const runWithoutJsonAccept = await server.app.inject({
+        method: "POST", url: "/selftest",
+        headers: { cookie: server.cookie, origin: "http://localhost:80", accept: "text/html" },
+        payload: { _csrf: server.csrf },
+      });
+      expect(runWithoutJsonAccept.statusCode).toBe(200);
+      expect(runWithoutJsonAccept.headers["content-type"]).toContain("application/json");
+      expect(runWithoutJsonAccept.json()).toMatchObject({ ok: true, pass: true });
+      expect(selfTest).toHaveBeenCalledTimes(2);
 
       const auditActions = server.store.listAudit().map((event) => event.action);
       expect(auditActions).toContain("market.start");
