@@ -149,18 +149,25 @@ export const registerNodeRoutes: AdminRouteRegistrar = (app, ctx) => {
     if (!auth) return reply;
     const json = wantsJson(req);
     if (!runtime.localNodes) return reply.status(404).send({ error: { code: "not_found", message: "dev runtime not injected" } });
-    const body = (req.body ?? {}) as Record<string, string>;
-    const cpu = Number(body.cpu);
-    const memoryGib = Number(body.memory_gib);
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const cpuRaw = body.cpu;
+    const memoryRaw = body.memory_gib;
+    const cpu = typeof cpuRaw === "number" ? cpuRaw :
+      typeof cpuRaw === "string" && /^\d+$/.test(cpuRaw) ? Number(cpuRaw) : Number.NaN;
+    const memoryGib = typeof memoryRaw === "number" ? memoryRaw :
+      typeof memoryRaw === "string" && /^\d+(?:\.\d+)?$/.test(memoryRaw) ? Number(memoryRaw) : Number.NaN;
     const nodeId = typeof body.node_id === "string" ? body.node_id : "";
+    const arch = typeof body.arch === "string" ? body.arch.trim() : "";
     if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(nodeId) || nodeId === "." || nodeId === ".." ||
-        !Number.isInteger(cpu) || cpu < 1 || !Number.isFinite(memoryGib) || !(memoryGib > 0)) {
+        !Number.isSafeInteger(cpu) || cpu < 1 || cpu > 128 ||
+        !Number.isFinite(memoryGib) || memoryGib < 0.5 || memoryGib > 512 ||
+        (arch !== "" && !/^[A-Za-z0-9_.-]{1,64}$/.test(arch))) {
       return json
         ? reply.status(422).send({ ok: false, error: { code: "invalid_local_node" } })
-        : reply.redirect("/nodes?err=" + encodeURIComponent("参数无效：node_id 必填，CPU ≥1 整数，内存 >0"));
+        : reply.redirect("/nodes?err=" + encodeURIComponent("参数无效：节点 ID、CPU（1–128）、内存（0.5–512 GiB）或架构无效"));
     }
     try {
-      const n = await runtime.localNodes.start({ node_id: nodeId, cpu, memory_gib: memoryGib, arch: typeof body.arch === "string" ? body.arch : undefined });
+      const n = await runtime.localNodes.start({ node_id: nodeId, cpu, memory_gib: memoryGib, arch: arch || undefined });
       audit(auth, "node.start", n.node_id, `本机节点已启动（${n.cpu}C/${n.memory_gib}G）`);
       return json ? reply.send({ ok: true, accepted: true, node: n })
         : reply.redirect("/nodes?ok=" + encodeURIComponent(`节点 ${n.node_id} 已启动（${n.cpu}C/${n.memory_gib}G）`));
