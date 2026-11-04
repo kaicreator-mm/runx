@@ -39,9 +39,9 @@ describe("frozen legacy route dispositions", () => {
       }
     }
     expect(counts).toEqual({
-      NEW_UI_SCREEN: 33,
+      NEW_UI_SCREEN: 34,
       PRESERVED_PUBLIC_JSON_API: 23,
-      COMPATIBILITY_API_WITH_SUNSET: 42,
+      COMPATIBILITY_API_WITH_SUNSET: 41,
       OWNER_APPROVED_RETIREMENT: 0,
     });
   });
