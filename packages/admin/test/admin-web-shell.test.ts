@@ -58,7 +58,28 @@ describe("Admin-Web production shell composition", () => {
       const apiRoot = await app.inject({
         method: "GET", url: "/api", headers: { cookie, accept: "text/html" },
       });
+      expect(apiRoot.headers["content-type"]).toContain("application/json");
       expect(apiRoot.body).not.toContain('id="admin-web-shell"');
+
+      const unknownApi = await app.inject({
+        method: "GET", url: "/api/v2/admin/not-a-real-endpoint",
+        headers: { cookie, accept: "text/html" },
+      });
+      expect(unknownApi.statusCode).toBe(404);
+      expect(unknownApi.headers["content-type"]).toContain("application/json");
+      expect(unknownApi.body).not.toContain('id="admin-web-shell"');
+
+      for (const path of [
+        "/", "/login", "/jobs/job-1", "/environments/env-1",
+        "/environments/env-1/executions/exec-1", "/environments/builds/build-1",
+        "/images/rev-1", "/instances/i-1", "/reports/report.json",
+      ]) {
+        const deepLink = await app.inject({
+          method: "GET", url: path, headers: { cookie, accept: "text/html" },
+        });
+        expect(deepLink.statusCode, path).toBe(200);
+        expect(deepLink.body, path).toContain('id="admin-web-shell"');
+      }
 
       const marketHtml = await app.inject({
         method: "GET", url: "/market",
