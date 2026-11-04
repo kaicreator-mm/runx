@@ -70,12 +70,29 @@ function proxyApi(req,res) {
   proxy.on("timeout",()=>proxy.destroy(Error("backend_timeout")));
   req.pipe(proxy);
 }
+// These are the only legacy same-origin endpoints the new UI still consumes.
+// Browser navigation keeps receiving the SPA; JSON fetches and explicit form
+// submissions are proxied to the authenticated Fastify compatibility handlers.
+const compatibilityJsonGets = new Set(["/market", "/nodes", "/selftest"]);
+const compatibilityPostPaths = new Set([
+  "/market/poller/preview", "/market/poller/start", "/market/poller/stop", "/market/poller/now",
+  "/nodes/start", "/selftest", "/images/build", "/images/bake-full",
+]);
+const compatibilityNodeStop = /^\\/nodes\\/(?!\\.{1,2}\\/)[A-Za-z0-9_.:-]{1,128}\\/stop$/;
+
 createServer(async (req,res)=>{
   let url;
   try { url = new URL(req.url ?? "/", "http://localhost"); }
   catch { jsonError(res,400,"invalid_url");return; }
   if (url.pathname.startsWith("/api/")) {
     if(!["GET","POST","HEAD"].includes(req.method??"")){jsonError(res,405,"method_not_allowed");return;}
+    proxyApi(req,res);return;
+  }
+  const acceptsJson = typeof req.headers.accept === "string" &&
+    req.headers.accept.toLowerCase().includes("application/json");
+  if ((req.method === "GET" && acceptsJson && compatibilityJsonGets.has(url.pathname)) ||
+      (req.method === "POST" &&
+        (compatibilityPostPaths.has(url.pathname) || compatibilityNodeStop.test(url.pathname)))) {
     proxyApi(req,res);return;
   }
   if (req.method !== "GET" && req.method !== "HEAD"){jsonError(res,405,"method_not_allowed");return;}
