@@ -1,0 +1,48 @@
+{
+  "pack_id": "runx-v063-sep05-b77ca485-r1",
+  "task_id": "SEP05",
+  "repository": "kaicreator-mm/runx",
+  "version": "v0.6.3",
+  "base_sha": "b77ca485408cd010cd5c68473eb7f6f2f73237e5",
+  "task_pack_ref": "kaicreator-mm/runx#725@6569708413#SEP05",
+  "branch": "task/v0.6.3-sep05-r1",
+  "parent_issue": "#725",
+  "agent_freedom": "F1_BOUNDED_IMPLEMENTATION",
+  "pinned_standard_revision": "2c395c55569fe2edf3f4135f12d3d069e526d0b7",
+  "generated_by": "chatgpt-web:runx-v063-sep05-controller-r1",
+  "generated_at": "2026-11-05",
+  "dependency_completion": [
+    "SEP04-I@c2730c25d5c7f8112a1b15504017f0579d6430e0"
+  ],
+  "dependency_toolchain_profile_ref": "kaicreator-mm/ai-development-standard@2c395c55569fe2edf3f4135f12d3d069e526d0b7:profiles/languages/typescript.md",
+  "material_paths": [
+    "packages/admin/src/pages.ts",
+    "packages/admin/src/ui/",
+    "packages/admin/src/routes/",
+    "packages/admin/src/server.ts",
+    "packages/admin-web/",
+    "packages/admin/test/",
+    ".woodpecker/v063-admin-parity-verify.yaml"
+  ],
+  "core_artifacts": [
+    "MANIFEST.yaml",
+    "EXECUTION_CONTRACT.md",
+    "TEST_MATRIX.yaml",
+    "FAILURE_MATRIX.yaml",
+    "IMPLEMENTATION_MAP.md",
+    "REVIEW_CHECKLIST.md"
+  ],
+  "optional_artifacts": [
+    "ASSURANCE_PLAN.json",
+    "ASSURANCE_OWNER_INPUTS.json",
+    "ASSURANCE_PROOF_INPUTS.json",
+    "ASSURANCE_RELEASE_DECISIONS.json",
+    "ASSURANCE_FINDINGS.json",
+    "ASSURANCE_BINDING.json"
+  ],
+  "retention": "durable",
+  "package_excluded": true,
+  "pack_state_at_generation": "PACK_CURRENT",
+  "intent_assumption_refs": ["kaicreator-mm/runx#732@6635501705"],
+  "skill_metadata_refs": []
+}

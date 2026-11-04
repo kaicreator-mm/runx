@@ -1,0 +1,19 @@
+{
+  "schema": "runx-assurance-owner-inputs/v1",
+  "scope": "Admin-Web SEP05 / v0.6.3",
+  "references": [
+    {"ref":"kaicreator-mm/runx#725@6569657153","kind":"owner-freeze","identity":"SEP01 R1 Product/L2 freeze"},
+    {"ref":"kaicreator-mm/runx#725@6569401168","kind":"frozen-matrix","identity":"SEP01 R1 route-to-screen matrix"},
+    {"ref":"kaicreator-mm/runx#725@6569412738","kind":"ux-evidence","identity":"Admin-Web workflow and UX evidence"},
+    {"ref":"kaicreator-mm/runx#725@6569708413#SEP05","kind":"frozen-task-pack","identity":"SEP05 atomic single-UI SSR cutover"},
+    {"ref":"kaicreator-mm/runx#725@6569718591","kind":"frozen-task-dag","identity":"SEP05 blocked_by SEP04-I"},
+    {"ref":"kaicreator-mm#725@6569657153","kind":"owner-cutover-boundary","identity":"No early SSR removal; one final cutover after SEP04-I"},
+    {"ref":"gitblob:c19fa9b15e3368b44bf34d4353bdf1922821d198","kind":"frozen-product-l2-document","path":"docs/implementation/v0.6.3/admin-web/SEP01-FREEZE-R1.md"},
+    {"ref":"gitblob:7bab1ad79293d65ed9b82c3023dcced43d3f4d14","kind":"frozen-task-pack-set","path":"docs/implementation/v0.6.3/admin-web/TASK-PACKS-R1.md"},
+    {"ref":"gitblob:72fbe41dfea00868ac7917426818eb43e87480c3","kind":"frozen-task-dag","path":"docs/implementation/v0.6.3/admin-web/TASK-DAG-R1.md"},
+    {"ref":"runx:.dev-standard/VERSION@gitblob:27c31b0835075af6c66cc42ea868f1d12dcfd225","kind":"effective-project-pin","value":"ADS 4.18.0 @ 2c395c55569fe2edf3f4135f12d3d069e526d0b7"},
+    {"ref":"kaicreator-mm/ai-development-standard@2c395c55569fe2edf3f4135f12d3d069e526d0b7","kind":"pinned-standard"},
+    {"ref":"kaicreator-mm/ai-development-standard#1359","kind":"execution-principle","identity":"Delivery-First product intake; execution-mode guidance only, not a change to frozen Task scope"}
+  ],
+  "authority_resolution": "SEP05 is executable because its sole native dependency SEP04-I #760 is closed and integrated. The Owner-approved SEP01 R1 freeze, Task Pack and DAG remain the scope authority. The current Owner instruction and ADS #1359 Delivery-First are applied to execution continuity and capability-based routing; they do not widen the frozen write set, authorize retirement of required operations, or authorize release/deployment. Every legacy route must be classified before SSR removal. Image build/bake and dev-only controls are not silently retired."
+}

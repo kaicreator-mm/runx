@@ -1,0 +1,37 @@
+version: 1
+failure_classes:
+  - id: SCOPE_OR_CLAIM
+    trigger: source write outside SEP05 frozen write set, missing/stale pack, dependency not DONE, or no accepted Claim
+    action: STOP before mutation; record exact path/ref and recompute JIT currentness
+  - id: ROUTE_PARITY
+    trigger: any legacy route lacks one explicit disposition, any old UI link is orphaned, or route inventory changes without frozen explanation
+    action: BLOCK SSR cutover; preserve current SSR and all 98 oracles; map or obtain an explicit authority decision
+  - id: SECURITY_OR_AUTHORITY
+    trigger: RBAC/session/CSRF/tenant/CP/audit/secret/idempotency or JSON-only negative fails
+    action: BLOCK; repair only within scope; never weaken security oracle or create a second authority
+  - id: JOB_REVISION_OR_IDEMPOTENCY
+    trigger: unverified/non-READY/foreign RuntimeRevision, duplicate/conflicting idempotency key, browser-supplied image/digest/tenant/role, or non-truthful Queued state
+    action: BLOCK; use existing signed Job-from-Revision API and fail closed
+  - id: CLOUD_OR_HOST_ACTION
+    trigger: deterministic test or implementation attempts live image build/bake, cloud/provider, SSH, local-node, poller, selftest or Host effect
+    action: STOP effect; replace with injected fake and zero-effect negative tests
+  - id: STATIC_OR_API_ROUTING
+    trigger: /api/** falls through to SPA HTML, static shell leaks auth state, or deep-link refresh serves SSR
+    action: BLOCK; repair route ordering and same-origin composition; unknown API returns JSON 404
+  - id: TEST_OR_BUILD
+    trigger: syntax/typecheck/focused/full tests/build fail
+    action: repair only inside frozen write set, rerun syntax/AST and typecheck before CI, publish new exact SHA
+  - id: CI_OR_WORKFLOW
+    trigger: Woodpecker not SUCCESS on exact SHA, task branch allowlist rejection, or co-triggered release-regression failure
+    action: record exact workflow/job cause; do not call overall build green; create a separate support-only scope if a workflow outside SEP05's write set must change
+  - id: INDEPENDENT_REVIEW
+    trigger: reviewer shares builder context/operator or reviews stale SHA
+    action: reject review as non-independent/stale; request a fresh exact-SHA review after final repair
+  - id: FINAL_BROWSER_E3
+    trigger: real-browser/host tuple unavailable or unauthorized
+    action: leave E3 NOT_RUN/BLOCKED; provide a minimal local handoff; do not infer success from static/unit tests
+severity:
+  P0: stop all affected work
+  P1: block Task completion and cutover
+  P2: record and disposition explicitly
+  P3: optional unless frozen authority elevates it
