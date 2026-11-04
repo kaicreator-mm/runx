@@ -34,7 +34,7 @@ pnpm --filter @ecf/admin-web dev:serve
 |---|---:|---|
 | `NEW_UI_SCREEN` | 34 | GET 页面及深链接进入 Admin-Web 页面/query 模型 |
 | `PRESERVED_PUBLIC_JSON_API` | 23 | 既有 `/api/v1/**` 公共 JSON 契约保持不变 |
-| `COMPATIBILITY_API_WITH_SUNSET` | 41 | 既有 POST action 暂时保留，沿用原安全/权限/审计边界，待 successor parity、客户端迁移和显式 Owner review 后再退役 |
+| `COMPATIBILITY_API_WITH_SUNSET` | 41 | 既有 POST action 暂时保留，沿用各路由原有 RBAC/session/CSRF/tenant/audit 约束（适用时），待 successor parity、客户端迁移和显式 Owner review 后再退役 |
 | `OWNER_APPROVED_RETIREMENT` | 0 | 当前没有推断或代替 Owner 批准任何退役 |
 
 深链接覆盖 Job、Environment、Execution、Operation、Build、Image Revision、Instance 与 Report；非法、越界或 path-traversal 标识符 fail-closed。未知资源不会伪装成空集合或健康状态。
