@@ -606,12 +606,9 @@ export async function renderEnvironmentDetail(
       table.append(thead, tbody);
       historyPanel.append(table, executionDetail);
       if (selection.executionId) {
-        const selected = projected.rows.find((row) => row.id === selection.executionId);
-        if (!selected) {
-          executionDetail.replaceChildren(el("p", "指定执行不存在或当前租户不可见。", "error"));
-        } else {
-          await renderExecutionEvidence(executionDetail, id, selection.executionId);
-        }
+        // Resolve the exact deep-linked execution through the tenant-bound
+        // detail API; it may be older than the currently projected list page.
+        await renderExecutionEvidence(executionDetail, id, selection.executionId);
       }
     } catch (error) {
       historyPanel.append(el("p", failureText("执行历史读取", error), "error"));
