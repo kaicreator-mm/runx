@@ -47,10 +47,15 @@ describe("Admin-Web production shell composition", () => {
 
       const bootstrap = await app.inject({
         method: "GET", url: "/api/v2/admin/bootstrap",
-        headers: { cookie, accept: "application/json" },
+        headers: { cookie, accept: "text/html" },
       });
       expect(bootstrap.statusCode).toBe(200);
       expect(bootstrap.json()).toMatchObject({ ok: true, session: true });
+
+      const apiRoot = await app.inject({
+        method: "GET", url: "/api", headers: { cookie, accept: "text/html" },
+      });
+      expect(apiRoot.body).not.toContain('id="admin-web-shell"');
 
       const marketHtml = await app.inject({
         method: "GET", url: "/market",
