@@ -31,7 +31,11 @@ export const registerAdminWebImageRoutes: AdminRouteRegistrar=(app,ctx)=>{
       return reply.status(503).send({ok:false,error:{code:"image_runtime_unavailable"}});
     try {
       const revisions=runtime.nodeImages.revisions();
-      const builds=runtime.nodeImages.builds();
+      const builds=runtime.nodeImages.builds().map(build=>({
+        id:build.id,provider:build.provider,region:build.region,name:build.name,
+        state:build.state,image_id:build.image_id,
+        error:build.error===null?null:"详细错误已隐藏；请通过受控运维流程排查。",
+      }));
       const activeRevisionId=runtime.nodeImages.activeRevisionId();
       return reply.send({
         ok:true,tenant:tenantFilter(auth),revisions,builds,activeRevisionId,
