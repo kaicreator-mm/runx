@@ -49,6 +49,13 @@ describe("SEP04-I standalone Admin-Web navigation and module serving",()=>{
     expect(serve).toContain('if (!path){jsonError(res,404,"not_found");return;}');
   });
 
+  it("hides Job creation from viewers and keeps the direct route guarded",()=>{
+    const main=read("../src/main.ts");
+    expect(main).toContain('if(session?.principal.role!=="viewer"){');
+    expect(main).toContain('(route==="/jobs/new"&&context.principal.role==="viewer")');
+    expect(main).toContain('else if(safeRoute==="/jobs/new")await jobCreate(main)');
+  });
+
   it("renders create-user only from the server-owned admin schema",()=>{
     const main=read("../src/main.ts");
     const module=read("../src/screens/identity/create-user.ts");
