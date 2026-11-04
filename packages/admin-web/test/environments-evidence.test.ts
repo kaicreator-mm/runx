@@ -10,6 +10,11 @@ describe("SEP04-B execution/artifact evidence frontend", () => {
       .toBe("https://storage.invalid/archive?signature=short-lived");
     expect(safeArtifactUrl("http://localhost:8333/archive?signature=short-lived"))
       .toBe("http://localhost:8333/archive?signature=short-lived");
+    expect(safeArtifactUrl("http://127.0.0.1:8333/archive?signature=short-lived"))
+      .toBe("http://127.0.0.1:8333/archive?signature=short-lived");
+    expect(safeArtifactUrl("http://[::1]:8333/archive?signature=short-lived"))
+      .toBe("http://[::1]:8333/archive?signature=short-lived");
+    expect(safeArtifactUrl("http://storage.invalid/archive?signature=REMOTE_HTTP")).toBeNull();
     expect(safeArtifactUrl("javascript:alert(1)")).toBeNull();
     expect(safeArtifactUrl("data:text/html,secret")).toBeNull();
     expect(safeArtifactUrl("https://user:password@storage.invalid/archive")).toBeNull();

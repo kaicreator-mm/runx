@@ -13,7 +13,35 @@ const CONTEXT_B64 = "aGVsbG8=";
 const CONTEXT_HASH = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 const CONTEXT_REF = `build-contexts/tenants/default/sha256/${CONTEXT_HASH}/context.bin`;
 
-function makeBuild(buildId: string, requestId: string, sourceId: string, phase = "BUILDING") {
+function makeRuntimeRevision(overrides: Record<string, unknown> = {}) {
+  return {
+    contract_version: "0.4.0-rt001-r1",
+    revision_id: "revision-1",
+    tenant: "default",
+    visibility: "tenant",
+    source_kind: "dockerfile",
+    source_id: "source-1",
+    build_id: "build-1",
+    prebuilt_index: null,
+    platform: "linux/amd64",
+    repository: "registry.invalid/runx",
+    manifest_digest: `sha256:${"a".repeat(64)}`,
+    manifest_media_type: "application/vnd.oci.image.manifest.v1+json",
+    config_image_id: null,
+    requirements: { kernel_min: null, libc: null },
+    provenance_ref: null,
+    evidence_ref: null,
+    created_at: "2026-11-04T00:00:00.000Z",
+    state: "READY",
+    publication: { complete: true, platform_verified: true, verified_at: "2026-11-04T00:00:00.000Z" },
+    build_token: null,
+    input_fingerprint: null,
+    error: null,
+    ...overrides,
+  };
+}
+
+function makeBuild(buildId: string, requestId: string, sourceId: string, phase = "BUILDING", runtimeRevision: unknown = null) {
   return {
     api_version: API_VERSION,
     operation: {
@@ -34,7 +62,7 @@ function makeBuild(buildId: string, requestId: string, sourceId: string, phase =
       result: null,
       error: phase === "FAILED" ? "sanitized build failure" : null,
     },
-    runtime_revision: null,
+    runtime_revision: runtimeRevision,
     private_evidence: null,
   };
 }
@@ -312,6 +340,148 @@ describe("SEP04-B build context/create/status parity", () => {
       });
       expect(invalidArgs.statusCode).toBe(422);
       expect(invalidArgs.json().error.code).toBe("invalid_build_args");
+    } finally {
+      await stopHarness(h);
+    }
+  });
+});
+
+
+describe("SEP04-B build runtime revision identity and publication readiness", () => {
+  it("binds Dockerfile revisions to tenant/source/build and withholds incomplete publication", async () => {
+    let latestBuild: ReturnType<typeof makeBuild> | null = null;
+    const h = await startHarness(async (request) => {
+      if (request.path === "/api/v1/builds" && request.method === "POST") {
+        const body = JSON.parse(request.body ?? "{}") as {
+          build: { request_id: string; source: { source_id: string } };
+        };
+        latestBuild = makeBuild(
+          "build-1",
+          body.build.request_id,
+          body.build.source.source_id,
+          "PUBLISHED",
+          makeRuntimeRevision({ source_id: body.build.source.source_id, build_id: "build-1" }),
+        );
+        return { status: 200, body: { ok: true, result: latestBuild } };
+      }
+      if (request.path === "/api/v1/builds/build-1" && latestBuild !== null) {
+        return { status: 200, body: { ok: true, result: latestBuild } };
+      }
+      return {
+        status: 503,
+        body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } },
+      };
+    });
+    try {
+      const created = await h.app.inject({
+        method: "POST",
+        url: "/api/v2/admin/environments/builds",
+        headers: { cookie: h.cookie },
+        payload: {
+          _csrf: h.csrf,
+          revision: "environment-build-json-v1",
+          context_ref: CONTEXT_REF,
+          context_hash: CONTEXT_HASH,
+          uploaded_by: "user:1",
+          dockerfile_path: "Dockerfile",
+          platform: "linux/amd64",
+          args: "",
+        },
+      });
+      expect(created.statusCode, JSON.stringify(created.json())).toBe(200);
+      expect(created.json().runtime_revision).toMatchObject({
+        revision_id: "revision-1",
+        tenant: "default",
+        source_kind: "dockerfile",
+        build_id: "build-1",
+        publication: { complete: true, platform_verified: true },
+      });
+
+      const read = () => h.app.inject({
+        method: "GET",
+        url: "/api/v2/admin/environments/builds/build-1",
+        headers: { cookie: h.viewerCookie },
+      });
+      const valid = await read();
+      expect(valid.statusCode).toBe(200);
+      expect(valid.json().runtime_revision.revision_id).toBe("revision-1");
+
+      const original = latestBuild!;
+      const revision = original.runtime_revision as Record<string, unknown>;
+      for (const invalid of [
+        { ...revision, tenant: "foreign" },
+        { ...revision, source_id: "source-other" },
+        { ...revision, build_id: "build-other" },
+      ]) {
+        latestBuild = { ...original, runtime_revision: invalid };
+        const rejected = await read();
+        expect(rejected.statusCode).toBe(503);
+        expect(rejected.json().error.code).toBe("object_mismatch");
+        expect(JSON.stringify(rejected.json())).not.toContain("revision-1");
+      }
+
+      for (const publication of [
+        { complete: false, platform_verified: true, verified_at: null },
+        { complete: true, platform_verified: false, verified_at: null },
+      ]) {
+        latestBuild = {
+          ...original,
+          runtime_revision: { ...revision, publication },
+        };
+        const unready = await read();
+        expect(unready.statusCode).toBe(200);
+        expect(unready.json().runtime_revision).toBeNull();
+      }
+    } finally {
+      await stopHarness(h);
+    }
+  });
+});
+
+describe("SEP04-B build context HTTP ingress bound", () => {
+  it("accepts a decoded context larger than Fastify's default 1 MiB at this route only", async () => {
+    const hash = "d".repeat(64);
+    const h = await startHarness(async (request) => {
+      if (request.path !== "/api/v1/builds/context") {
+        return {
+          status: 503,
+          body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } },
+        };
+      }
+      const body = JSON.parse(request.body ?? "{}") as { dockerfile_path: string; context_b64: string };
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          result: {
+            api_version: API_VERSION,
+            context_ref: `build-contexts/tenants/default/sha256/${hash}/context.bin`,
+            context_hash: hash,
+            uploaded_by: applicationPrincipalSubjectRef(request.principal.subject),
+            dockerfile_path: body.dockerfile_path,
+          },
+        },
+      };
+    });
+    try {
+      const contextB64 = Buffer.alloc(1_100_000, 0x61).toString("base64");
+      const response = await h.app.inject({
+        method: "POST",
+        url: "/api/v2/admin/environments/builds/context",
+        headers: { cookie: h.cookie },
+        payload: {
+          _csrf: h.csrf,
+          revision: "environment-build-json-v1",
+          context_b64: contextB64,
+          dockerfile_path: "Dockerfile",
+          source_revision: "large-context-test",
+        },
+      });
+      expect(response.statusCode, JSON.stringify(response.json())).toBe(200);
+      expect(response.json()).toMatchObject({ ok: true, uploaded: true, context_hash: hash });
+      expect(h.invoke).toHaveBeenCalledTimes(1);
+      const forwarded = JSON.parse((h.invoke.mock.calls[0]![0] as ApplicationInvokeRequest).body ?? "{}");
+      expect(forwarded.context_b64).toBe(contextB64);
     } finally {
       await stopHarness(h);
     }

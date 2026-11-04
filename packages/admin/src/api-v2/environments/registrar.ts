@@ -82,6 +82,9 @@ const FIXED_WORKSPACE_EXCLUSIONS = [
 const ENV_ID_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
 
+/** 64 MiB decoded context is 89,478,488 base64 bytes; 96 MiB bounds its JSON/CSRF envelope. */
+const CONTEXT_UPLOAD_HTTP_BODY_LIMIT_BYTES = 96 * 1024 * 1024;
+
 /** CP application error code -> HTTP status (same table as the v1 API002 boundary). */
 const AUTHORITY_ERROR_STATUS: Record<string, number> = {
   invalid: 400,
@@ -245,7 +248,7 @@ export function registerEnvironmentsV2Routes(
 
   // -- build context + durable build operations -------------------------------
 
-  app.post("/api/v2/admin/environments/builds/context", async (req, reply) => {
+  app.post("/api/v2/admin/environments/builds/context", { bodyLimit: CONTEXT_UPLOAD_HTTP_BODY_LIMIT_BYTES }, async (req, reply) => {
     noStore(reply);
     const auth = requireJsonRole("operator")(req, reply);
     if (!auth) return reply;
@@ -360,7 +363,7 @@ export function registerEnvironmentsV2Routes(
       body: JSON.stringify(parsed.data),
     });
     if (!forwarded.ok) return forwarded.reply;
-    const projected = projectBuildStatus(forwarded.result, { requestId, sourceId });
+    const projected = projectBuildStatus(forwarded.result, { requestId, sourceId, tenant: tenantFilter(auth) });
     if (!projected.ok) return sendTypedError(reply, 503, projected.code);
     audit(auth, "environment.build", projected.value.operation.build_id,
       "新 Admin-Web 经 API002 提交运行时构建；进度以权威轮询为准");
@@ -382,7 +385,7 @@ export function registerEnvironmentsV2Routes(
       path: `/api/v1/builds/${encodeURIComponent(operationId)}`,
     });
     if (!forwarded.ok) return forwarded.reply;
-    const projected = projectBuildStatus(forwarded.result, { operationId });
+    const projected = projectBuildStatus(forwarded.result, { operationId, tenant: tenantFilter(auth) });
     if (!projected.ok) return sendTypedError(reply, 503, projected.code);
     return reply.send({ ok: true, ...projected.value, observedAt: new Date().toISOString() });
   });

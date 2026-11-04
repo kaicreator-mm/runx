@@ -76,7 +76,10 @@ export interface BuildStatus {
     platform: string; target?: string | null; args: Record<string, string>;
     private_log_refs: string[]; private_evidence_ref?: string | null; error?: string | null;
   };
-  runtime_revision?: { revision_id: string; state: string; manifest_digest?: string | null } | null;
+  runtime_revision?: {
+    revision_id: string; state: string; manifest_digest?: string | null;
+    publication: { complete: boolean; platform_verified: boolean; verified_at?: string | null };
+  } | null;
   private_evidence?: { log_refs: string[]; evidence_ref?: string | null } | null;
 }
 

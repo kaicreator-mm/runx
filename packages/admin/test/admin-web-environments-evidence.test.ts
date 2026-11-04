@@ -170,6 +170,17 @@ describe("SEP04-B checkpoint artifact provenance and bounded access", () => {
       expect(userinfo.json().error.code).toBe("invalid_authority_response");
       expect(JSON.stringify(userinfo.json())).not.toContain("DO_NOT_LEAK");
 
+      artifactResult = artifact("checkpoint:cp-1", "http://storage.invalid/archive?signature=REMOTE_HTTP");
+      const remoteHttp = await get();
+      expect(remoteHttp.statusCode).toBe(503);
+      expect(remoteHttp.json().error.code).toBe("invalid_authority_response");
+      expect(JSON.stringify(remoteHttp.json())).not.toContain("REMOTE_HTTP");
+
+      artifactResult = artifact("checkpoint:cp-1", "http://127.0.0.1:8333/archive?signature=LOCAL");
+      const loopbackHttp = await get();
+      expect(loopbackHttp.statusCode).toBe(200);
+      expect(loopbackHttp.json().artifact.signed_url).toContain("127.0.0.1");
+
       artifactResult = { ...artifact(), expires_at: new Date(Date.now() - 1000).toISOString() };
       const expired = await get();
       expect(expired.statusCode).toBe(503);

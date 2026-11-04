@@ -20,6 +20,7 @@ import {
   ApplicationExecutionResultResponseSchema,
   ApplicationOperationPollResponseSchema,
   ApplicationTransientEvidenceAccessSchema,
+  isPublicationReady,
   DurablePrivateReferenceSchema,
 } from "@ecf/contracts";
 import type { z } from "zod";
@@ -228,7 +229,7 @@ function durableRefsMatchBuildOperation(value: {
 
 export function projectBuildStatus(
   raw: unknown,
-  expected: { operationId?: string; requestId?: string; sourceId?: string },
+  expected: { operationId?: string; requestId?: string; sourceId?: string; tenant: string },
 ): Projected<{
   operation: {
     build_id: string;
@@ -247,8 +248,37 @@ export function projectBuildStatus(
       (expected.sourceId !== undefined && operation.source_id !== expected.sourceId)) {
     return { ok: false, code: OBJECT_MISMATCH };
   }
+  const runtimeRevision = parsed.value.runtime_revision ?? null;
+  if (runtimeRevision !== null &&
+      (runtimeRevision.tenant !== expected.tenant ||
+       runtimeRevision.source_kind !== "dockerfile" ||
+       runtimeRevision.source_id !== operation.source_id ||
+       runtimeRevision.build_id !== operation.build_id)) {
+    return { ok: false, code: OBJECT_MISMATCH };
+  }
   if (!durableRefsMatchBuildOperation(parsed.value)) return { ok: false, code: INVALID_AUTHORITY };
-  return { ok: true, value: parsed.value };
+  return {
+    ok: true,
+    value: {
+      ...parsed.value,
+      runtime_revision: runtimeRevision !== null &&
+        operation.phase === "PUBLISHED" && isPublicationReady(runtimeRevision)
+        ? runtimeRevision
+        : null,
+    },
+  };
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  const unbracketed = lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
+  const normalized = unbracketed.endsWith(".") ? unbracketed.slice(0, -1) : unbracketed;
+  const parts = normalized.split(".");
+  const ipv4Loopback = parts.length === 4 && parts[0] === "127" &&
+    parts.slice(1).every((part) => part !== "" && String(Number(part)) === part &&
+      Number.isInteger(Number(part)) && Number(part) >= 0 && Number(part) <= 255);
+  return normalized === "localhost" || normalized.endsWith(".localhost") ||
+    normalized === "::1" || ipv4Loopback;
 }
 
 export function projectCheckpointArtifact(
@@ -270,7 +300,8 @@ export function projectCheckpointArtifact(
   }
   const expiresMs = Date.parse(value.expires_at);
   if (!Number.isFinite(expiresMs) || expiresMs <= nowMs || expiresMs > nowMs + 301_000 ||
-      (url.protocol !== "https:" && url.protocol !== "http:") || url.username !== "" || url.password !== "") {
+      (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopbackHostname(url.hostname))) ||
+      url.username !== "" || url.password !== "") {
     return { ok: false, code: INVALID_AUTHORITY };
   }
   return { ok: true, value };

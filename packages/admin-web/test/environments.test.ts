@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiFailure } from "../src/api.js";
 import { environmentsApi } from "../src/screens/environments/client/mod.js";
+import { readyRevisionForBuild } from "../src/screens/environments/projection/mod.js";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -106,5 +107,29 @@ describe("SEP04-B environments v2 browser client", () => {
     vi.stubGlobal("fetch", fetchMock);
     await environmentsApi.poll("env.1", "op.2");
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/v2/admin/environments/env%2E1/operations/op%2E2");
+  });
+});
+
+
+describe("SEP04-B RT001 publication readiness projection", () => {
+  it("offers a revision only when READY, PUBLISHED and fully published/platform-verified", () => {
+    const ready = {
+      operation: { phase: "PUBLISHED" },
+      runtime_revision: {
+        revision_id: "revision-1",
+        state: "READY",
+        publication: { complete: true, platform_verified: true },
+      },
+    };
+    expect(readyRevisionForBuild(ready)).toBe("revision-1");
+    expect(readyRevisionForBuild({
+      ...ready,
+      runtime_revision: { ...ready.runtime_revision, publication: { complete: false, platform_verified: true } },
+    })).toBeNull();
+    expect(readyRevisionForBuild({
+      ...ready,
+      runtime_revision: { ...ready.runtime_revision, publication: { complete: true, platform_verified: false } },
+    })).toBeNull();
+    expect(readyRevisionForBuild({ ...ready, operation: { phase: "BUILDING" } })).toBeNull();
   });
 });

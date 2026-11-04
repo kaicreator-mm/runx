@@ -378,10 +378,24 @@ async function renderExecutionEvidence(host: HTMLElement, envId: string, executi
   }
 }
 
+function isLoopbackArtifactHost(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  const unbracketed = lower.startsWith("[") && lower.endsWith("]") ? lower.slice(1, -1) : lower;
+  const normalized = unbracketed.endsWith(".") ? unbracketed.slice(0, -1) : unbracketed;
+  const parts = normalized.split(".");
+  const ipv4Loopback = parts.length === 4 && parts[0] === "127" &&
+    parts.slice(1).every((part) => part !== "" && String(Number(part)) === part &&
+      Number.isInteger(Number(part)) && Number(part) >= 0 && Number(part) <= 255);
+  return normalized === "localhost" || normalized.endsWith(".localhost") ||
+    normalized === "::1" || ipv4Loopback;
+}
+
 export function safeArtifactUrl(raw: string): string | null {
   try {
     const url = new URL(raw);
-    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) return null;
+    const secureProtocol = url.protocol === "https:";
+    const loopbackDevelopment = url.protocol === "http:" && isLoopbackArtifactHost(url.hostname);
+    if ((!secureProtocol && !loopbackDevelopment) || url.username || url.password) return null;
     return url.href;
   } catch {
     return null;

@@ -207,9 +207,14 @@ export function classifyBuildPhase(phase: unknown): OperationView {
 /** Only an explicit READY revision may feed the environment create form. */
 export function readyRevisionForBuild(status: {
   operation: { phase: string };
-  runtime_revision?: { revision_id: string; state: string } | null;
+  runtime_revision?: {
+    revision_id: string; state: string;
+    publication?: { complete?: boolean; platform_verified?: boolean } | null;
+  } | null;
 }): string | null {
   if (status.operation.phase !== "PUBLISHED" || status.runtime_revision == null ||
-      status.runtime_revision.state !== "READY" || !status.runtime_revision.revision_id) return null;
+      status.runtime_revision.state !== "READY" || !status.runtime_revision.revision_id ||
+      status.runtime_revision.publication?.complete !== true ||
+      status.runtime_revision.publication.platform_verified !== true) return null;
   return status.runtime_revision.revision_id;
 }
