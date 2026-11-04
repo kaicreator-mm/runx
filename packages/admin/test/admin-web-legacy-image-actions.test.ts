@@ -42,11 +42,15 @@ async function startHarness() {
     provider: string; region: string; zone?: string; name: string;
     script?: string; waitSeconds: number;
   }) => ({ id: "bake-created", ...input }));
+  const register = vi.fn(() => ({
+    revision_id: "rev-created", created_at: "2026-11-05T00:00:00.000Z",
+    build_source: "register", notes: "", images: [],
+  }));
   const nodeImages = {
     revisions: () => [],
     activeRevisionId: () => null,
     builds: () => [],
-    register: vi.fn(),
+    register,
     buildFromInstance,
     bakeFull,
   };
@@ -76,7 +80,7 @@ async function startHarness() {
   });
   return {
     app, store, dir, cookie, viewerCookie, csrf: bootstrap.json().csrfToken as string,
-    buildFromInstance, bakeFull, cpFetch,
+    register, buildFromInstance, bakeFull, cpFetch,
     close: async () => {
       store.close();
       await app.close();
@@ -86,6 +90,34 @@ async function startHarness() {
 }
 
 describe("legacy image build/bake compatibility actions", () => {
+  it("does not reflect provider or control-plane exception text in legacy image redirects", async () => {
+    const h = await startHarness();
+    try {
+      h.register.mockImplementationOnce(() => { throw new Error("provider token image-register-secret"); });
+      const failedRegister = await h.app.inject({
+        method: "POST", url: "/images/register",
+        headers: { cookie: h.cookie, origin: "http://localhost:80" },
+        payload: { _csrf: h.csrf, provider: "aliyun", region: "ap-southeast-1", image_id: "img-test" },
+      });
+      expect(failedRegister.statusCode).toBe(302);
+      expect(String(failedRegister.headers.location)).not.toContain("image-register-secret");
+      expect(String(failedRegister.headers.location)).toContain("镜像登记结果未确认");
+
+      h.cpFetch.mockRejectedValueOnce(new Error("control-plane bearer cp-lease-secret"));
+      const unavailableLease = await h.app.inject({
+        method: "POST", url: "/images/build",
+        headers: { cookie: h.cookie, origin: "http://localhost:80" },
+        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" },
+      });
+      expect(unavailableLease.statusCode).toBe(302);
+      expect(String(unavailableLease.headers.location)).not.toContain("cp-lease-secret");
+      expect(String(unavailableLease.headers.location)).toContain("无法确认实例归属");
+      expect(h.buildFromInstance).not.toHaveBeenCalled();
+    } finally {
+      await h.close();
+    }
+  });
+
   it("requires session CSRF and an active lease owned by the effective tenant before image build", async () => {
     const h = await startHarness();
     try {
