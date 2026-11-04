@@ -70,6 +70,12 @@ export interface TokenRow {id:number;name:string;role:AdminRole;createdAt:string
 export interface TokenFeed {ok:true;tokens:TokenRow[];schema:{revision:string;fields:readonly {
   name:string;label:string;kind:"text"|"select";required?:boolean;options?:readonly {value:string;label:string}[];
 }[]}}
+/** SEP04-C (#730) identity/admin feeds: passwords are write-only, never echoed. */
+export interface UserRow {username:string;role:AdminRole;tenant:string;disabled:boolean;createdAt:string}
+export interface UsersFeed {ok:true;users:UserRow[];tenant:string}
+export interface IdentityField {name:string;kind:"password";label:string;required:boolean}
+export interface IdentityForm {revision:string;fields:readonly IdentityField[]}
+export interface IdentityForms {ok:true;account:IdentityForm;reset?:IdentityForm}
 export interface SshKeyRow {
   name:string;source:"manual"|"env";isDefault:boolean;publicKeyPreview:string;
 }
@@ -95,7 +101,7 @@ export class ApiFailure extends Error {
 export async function requestJson<T>(
   path: string, options?: { method?: "GET" | "POST"; body?: Record<string, unknown> },
 ): Promise<T> {
-  if (!/^\/api\/(?:v1|v2)\/[a-zA-Z0-9/_?=&%-]*$/.test(path) || path.includes("//")) {
+  if (!/^\/api\/(?:v1|v2)\/[a-zA-Z0-9/_?=&%~-]*$/.test(path) || path.includes("//")) {
     throw new ApiFailure(400, "invalid_api_path");
   }
   const res = await fetch(path, {
@@ -116,6 +122,20 @@ export async function requestJson<T>(
     throw new ApiFailure(res.status, code);
   }
   return data as T;
+}
+/**
+ * SEP04-C P2 repair (#730 comment 6610492683, SEP04-C-P2-USERNAME-DOT-SEGMENT):
+ * the canonical username contract admits "..", but a path segment that IS a
+ * dot segment is normalized away by WHATWG URL parsing before fetch — the
+ * request never reaches the :name handler. Percent-encoding dots does NOT
+ * help: the parser treats a bare "%2e" run as a dot segment too
+ * (new URL("/api/v2/admin/users/%2E%2E/status").pathname ===
+ * "/api/v2/admin/status"). The "~" sentinel makes the segment opaque to
+ * dot-segment removal while staying inside the requestJson allowlist, so the
+ * exact canonical name is delivered to the backend handler unchanged.
+ */
+export function adminUserActionPath(name: string, action: "status" | "password"): string {
+  return "/api/v2/admin/users/~" + encodeURIComponent(name) + "/" + action;
 }
 export const api = {
   bootstrap: () => requestJson<Bootstrap>("/api/v2/admin/bootstrap"),
@@ -162,6 +182,19 @@ export const api = {
     requestJson<{ok:true;token:string}>("/api/v2/admin/tokens",{method:"POST",body}),
   revokeToken: (id:number,csrf:string) =>
     requestJson<{ok:true}>(`/api/v2/admin/tokens/${id}/revoke`,{method:"POST",body:{_csrf:csrf}}),
+  users: () => requestJson<UsersFeed>("/api/v2/admin/users"),
+  identityForms: () => requestJson<IdentityForms>("/api/v2/admin/identity/forms"),
+  setUserStatus: (name:string,csrf:string,disabled:boolean,expectedDisabled:boolean) =>
+    requestJson<{ok:true;disabled:boolean}>(
+      adminUserActionPath(name,"status"),
+      {method:"POST",body:{_csrf:csrf,revision:"user-status-json-v1",disabled,expectedDisabled}}),
+  resetUserPassword: (name:string,csrf:string,revision:string,password:string) =>
+    requestJson<{ok:true;reauthRequired:true}>(
+      adminUserActionPath(name,"password"),
+      {method:"POST",body:{_csrf:csrf,revision,password}}),
+  changeOwnPassword: (csrf:string,revision:string,oldPassword:string,newPassword:string) =>
+    requestJson<{ok:true;reauthRequired:true}>("/api/v2/admin/account/password",
+      {method:"POST",body:{_csrf:csrf,revision,oldPassword,newPassword}}),
   audit: () => requestJson<AuditFeed>("/api/v2/admin/audit"),
   settings: () => requestJson<SettingsFeed>("/api/v2/admin/settings/defaults"),
   saveSettings: (body: { _csrf: string; revision: string; provider: string; regions: string; confirmReplaceStale: boolean }) =>

@@ -1,0 +1,100 @@
+{
+  "schema": "runx-assurance-proof-inputs/v1",
+  "readback_date": "2026-11-03",
+  "common_inputs": {
+    "subject": {
+      "branch": "version/v0.6.3",
+      "commit_sha": "a31068044bf46261315314d35e54a6000a9fb964",
+      "tree_sha": "af6a7a86c731331ed3c58b8f179ae5750911bcd0"
+    },
+    "foundation": {
+      "task_issue": "#759",
+      "state": "closed",
+      "source_pr": "#765",
+      "source_head_sha": "8f3e707c531122586f33881395a299953b313f85",
+      "merge_sha": "31ed68179cbc77947c14f3b131a7838130a14ebc",
+      "completion_receipt": "kaicreator-mm/runx#759@6603890700"
+    },
+    "validation": {
+      "woodpecker_build": 309,
+      "exact_commit_sha": "a31068044bf46261315314d35e54a6000a9fb964",
+      "result": "SUCCESS",
+      "diagnostic_receipt": "kaicreator-mm/runx#769@6603381451"
+    },
+    "native_dependencies": [
+      {
+        "#728": [
+          "#759"
+        ]
+      },
+      {
+        "#729": [
+          "#759"
+        ]
+      },
+      {
+        "#730": [
+          "#759"
+        ]
+      },
+      {
+        "#731": [
+          "#759"
+        ]
+      },
+      {
+        "#759": []
+      },
+      {
+        "#760": [
+          "#728",
+          "#729",
+          "#730",
+          "#731"
+        ]
+      },
+      {
+        "#732": [
+          "#760"
+        ]
+      }
+    ],
+    "project_pin": {
+      "path": ".dev-standard/VERSION",
+      "blob_sha": "27c31b0835075af6c66cc42ea868f1d12dcfd225",
+      "version": "4.18.0",
+      "revision": "2c395c55569fe2edf3f4135f12d3d069e526d0b7"
+    },
+    "accepted_nonblocking_findings": [
+      {
+        "ref": "kaicreator-mm/runx#759@6600072460",
+        "finding": "P2-2 cosmetic test-title wording",
+        "disposition_ref": "kaicreator-mm/runx#759@6602479269",
+        "disposition": "OWNER_ACCEPTED_NON_BLOCKING"
+      },
+      {
+        "ref": "kaicreator-mm/runx#759@6600072460",
+        "finding": "P2-1 stale PR description",
+        "disposition_ref": "kaicreator-mm/runx#759@6600636697",
+        "disposition": "RESOLVED"
+      }
+    ]
+  },
+  "task_specific": [
+    {
+      "ref": "kaicreator-mm/runx#730@6569107296",
+      "kind": "unresolved-P2",
+      "finding": "Identity route username validator {3,64} conflicts with canonical AdminStore {2,48}; two-character existing usernames are rejected; 49-64 range incorrectly accepted."
+    },
+    {
+      "ref": "kaicreator-mm/runx#730@6569401862",
+      "kind": "bounded-remediation-proposal",
+      "required_fix": "^[A-Za-z0-9_.-]{2,48}$; two-character valid and one/49-character invalid boundary tests."
+    },
+    {
+      "ref": "kaicreator-mm/runx/pull/757@bb16a33a780ef82a7997be583f181c59bdb261ec",
+      "kind": "historical-candidate-input-only",
+      "status": "not integrated; no Claim/CI/Review transfer"
+    }
+  ]
+}
