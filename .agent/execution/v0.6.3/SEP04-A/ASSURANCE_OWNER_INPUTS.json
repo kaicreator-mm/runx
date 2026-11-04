@@ -1,0 +1,16 @@
+{
+  "schema": "runx-assurance-owner-inputs/v1",
+  "scope": "Admin-Web SEP04 / v0.6.3",
+  "references": [
+    {"ref":"kaicreator-mm/runx#725@6569657153","kind":"owner-freeze","identity":"SEP01 R1 Product/L2 freeze"},
+    {"ref":"kaicreator-mm/runx#725@6569401168","kind":"frozen-matrix","identity":"SEP01 R1 route-to-screen matrix"},
+    {"ref":"kaicreator-mm/runx#725@6569412738","kind":"ux-evidence","identity":"UX01 workflow evidence"},
+    {"ref":"kaicreator-mm/runx#725@6587095478","kind":"owner-execution-update","identity":"Local Agent may act as LOCAL_BUILDER/LOCAL_REPAIRER/LOCAL_VERIFIER/LOCAL_REVIEWER; Web remains primary; no write-set or release-scope expansion"},
+    {"ref":"gitblob:c19fa9b15e3368b44bf34d4353bdf1922821d198","kind":"frozen-product-l2-document","path":"docs/implementation/v0.6.3/admin-web/SEP01-FREEZE-R1.md"},
+    {"ref":"gitblob:7bab1ad79293d65ed9b82c3023dcced43d3f4d14","kind":"frozen-task-pack-set","path":"docs/implementation/v0.6.3/admin-web/TASK-PACKS-R1.md"},
+    {"ref":"gitblob:72fbe41dfea00868ac7917426818eb43e87480c3","kind":"frozen-task-dag","path":"docs/implementation/v0.6.3/admin-web/TASK-DAG-R1.md"},
+    {"ref":"runx:.dev-standard/VERSION@gitblob:27c31b0835075af6c66cc42ea868f1d12dcfd225","kind":"effective-project-pin","value":"ADS 4.18.0 @ 2c395c55569fe2edf3f4135f12d3d069e526d0b7"},
+    {"ref":"kaicreator-mm/ai-development-standard@2c395c55569fe2edf3f4135f12d3d069e526d0b7","kind":"pinned-standard"}
+  ],
+  "authority_resolution": "The Owner-approved SEP01 freeze and frozen Task Pack/DAG govern scope. The 2026-11-03 Owner execution update supersedes earlier Local-validation-only wording and permits Local Builder work, without retroactively accepting invalid claims or widening any Task write set. The version branch pin is ADS 4.18.0; main remains separately governed."
+}

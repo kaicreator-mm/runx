@@ -1,0 +1,28 @@
+version: 1
+failure_classes:
+  - id: SCOPE_OR_AUTHORITY
+    trigger: write outside the frozen Task write set, overlap with another active writer, stale Task Pack, missing/invalid Claim
+    action: STOP; no source mutation; record exact path and authority conflict; request Owner amendment when needed
+  - id: SYNTAX_OR_TYPECHECK
+    trigger: Node<24, AST/syntax error, backend/frontend typecheck failure
+    action: STOP before CI; repair only inside the same write set; rerun full preflight on the new exact SHA
+  - id: SECURITY_OR_TENANT
+    trigger: RBAC, session, CSRF, tenant/object-owner, secret-redaction, replay or idempotency negative fails
+    action: BLOCK; preserve zero-side-effect requirement; do not weaken tests or broaden authority
+  - id: UNKNOWN_OR_PARTIAL_EVIDENCE
+    trigger: unavailable provider/CP feed, partial response, ambiguous async operation, missing provenance
+    action: represent UNKNOWN/unavailable; never fabricate healthy/zero/success
+  - id: TEST_OR_BUILD
+    trigger: focused/full test or build fails
+    action: repair in-scope; publish new exact SHA; rerun syntax/AST and typecheck before any CI
+  - id: CI
+    trigger: Woodpecker not SUCCESS on the exact candidate SHA
+    action: keep gate NOT_RUN/FAIL/BLOCKED as evidenced; do not infer success from another SHA or sibling workflow
+  - id: ENVIRONMENT
+    trigger: local OS/browser/host requirement unavailable or unauthorized
+    action: BLOCK only the affected evidence; no host/cloud/provider/SSH side effect without separate authorization
+severity:
+  P0: stop all affected work; no workaround
+  P1: stop affected Task acceptance; repair before merge eligibility
+  P2: record and disposition explicitly; never silently erase
+  P3: optional unless frozen authority elevates it
