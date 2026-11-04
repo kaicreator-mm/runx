@@ -59,18 +59,23 @@ async function startHarness() {
     nodeImages,
     providers: [{ name: "aliyun", real: true }],
   } as never);
+  store.createUser("viewer-1", "viewer-password", "viewer", "default");
   await app.ready();
-  const login = await app.inject({
-    method: "POST", url: "/api/v2/admin/login",
-    headers: { origin: "http://localhost:80" },
-    payload: { username: "admin", password: "test-password" },
-  });
-  const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
+  const login = async (username: string, password: string): Promise<string> => {
+    const response = await app.inject({
+      method: "POST", url: "/api/v2/admin/login",
+      headers: { origin: "http://localhost:80" },
+      payload: { username, password },
+    });
+    return String(response.headers["set-cookie"]).split(";")[0]!;
+  };
+  const cookie = await login("admin", "test-password");
+  const viewerCookie = await login("viewer-1", "viewer-password");
   const bootstrap = await app.inject({
     method: "GET", url: "/api/v2/admin/bootstrap", headers: { cookie },
   });
   return {
-    app, store, dir, cookie, csrf: bootstrap.json().csrfToken as string,
+    app, store, dir, cookie, viewerCookie, csrf: bootstrap.json().csrfToken as string,
     buildFromInstance, bakeFull, cpFetch,
     close: async () => {
       store.close();
@@ -99,6 +104,23 @@ describe("legacy image build/bake compatibility actions", () => {
       });
       expect(foreign.statusCode).toBe(302);
       expect(String(foreign.headers.location)).toContain("err=");
+      expect(h.buildFromInstance).not.toHaveBeenCalled();
+
+      const absent = await h.app.inject({
+        method: "POST", url: "/images/build",
+        headers: { cookie: h.cookie, origin: "http://localhost:80" },
+        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-absent", name: "ni-test" },
+      });
+      expect(absent.statusCode).toBe(302);
+      expect(absent.headers.location).toBe(foreign.headers.location);
+      expect(h.buildFromInstance).not.toHaveBeenCalled();
+
+      const viewerBuild = await h.app.inject({
+        method: "POST", url: "/images/build",
+        headers: { cookie: h.viewerCookie, origin: "http://localhost:80" },
+        payload: { instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" },
+      });
+      expect(viewerBuild.statusCode).toBe(403);
       expect(h.buildFromInstance).not.toHaveBeenCalled();
 
       const malformed = await h.app.inject({
@@ -135,6 +157,14 @@ describe("legacy image build/bake compatibility actions", () => {
         payload: { provider: "aliyun", region: "ap-southeast-1", name: "ni-test", wait_minutes: "5" },
       });
       expect(noCsrf.statusCode).toBe(403);
+      expect(h.bakeFull).not.toHaveBeenCalled();
+
+      const viewerBake = await h.app.inject({
+        method: "POST", url: "/images/bake-full",
+        headers: { cookie: h.viewerCookie, origin: "http://localhost:80" },
+        payload: { provider: "aliyun", region: "ap-southeast-1", name: "ni-test", wait_minutes: "5" },
+      });
+      expect(viewerBake.statusCode).toBe(403);
       expect(h.bakeFull).not.toHaveBeenCalled();
 
       const fractional = await h.app.inject({
