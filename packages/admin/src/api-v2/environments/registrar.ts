@@ -248,7 +248,10 @@ export function registerEnvironmentsV2Routes(
 
   // -- build context + durable build operations -------------------------------
 
-  app.post("/api/v2/admin/environments/builds/context", { bodyLimit: CONTEXT_UPLOAD_HTTP_BODY_LIMIT_BYTES }, async (req, reply) => {
+  app.post(
+    "/api/v2/admin/environments/builds/context",
+    { bodyLimit: CONTEXT_UPLOAD_HTTP_BODY_LIMIT_BYTES },
+    async (req, reply) => {
     noStore(reply);
     const auth = requireJsonRole("operator")(req, reply);
     if (!auth) return reply;

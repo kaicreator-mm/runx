@@ -78,7 +78,7 @@ export interface BuildStatus {
   };
   runtime_revision?: {
     revision_id: string; state: string; manifest_digest?: string | null;
-    publication: { complete: boolean; platform_verified: boolean; verified_at?: string | null };
+    publication?: { complete: boolean; platform_verified: boolean; verified_at?: string | null };
   } | null;
   private_evidence?: { log_refs: string[]; evidence_ref?: string | null } | null;
 }

@@ -212,9 +212,10 @@ export function readyRevisionForBuild(status: {
     publication?: { complete?: boolean; platform_verified?: boolean } | null;
   } | null;
 }): string | null {
-  if (status.operation.phase !== "PUBLISHED" || status.runtime_revision == null ||
-      status.runtime_revision.state !== "READY" || !status.runtime_revision.revision_id ||
-      status.runtime_revision.publication?.complete !== true ||
-      status.runtime_revision.publication.platform_verified !== true) return null;
-  return status.runtime_revision.revision_id;
+  const revision = status.runtime_revision;
+  const publication = revision?.publication;
+  if (status.operation.phase !== "PUBLISHED" || revision == null ||
+      revision.state !== "READY" || !revision.revision_id ||
+      publication?.complete !== true || publication.platform_verified !== true) return null;
+  return revision.revision_id;
 }

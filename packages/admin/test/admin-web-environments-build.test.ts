@@ -41,7 +41,13 @@ function makeRuntimeRevision(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function makeBuild(buildId: string, requestId: string, sourceId: string, phase = "BUILDING", runtimeRevision: unknown = null) {
+function makeBuild(
+  buildId: string,
+  requestId: string,
+  sourceId: string,
+  phase = "BUILDING",
+  runtimeRevision: unknown = null,
+) {
   return {
     api_version: API_VERSION,
     operation: {
@@ -346,7 +352,6 @@ describe("SEP04-B build context/create/status parity", () => {
   });
 });
 
-
 describe("SEP04-B build runtime revision identity and publication readiness", () => {
   it("binds Dockerfile revisions to tenant/source/build and withholds incomplete publication", async () => {
     let latestBuild: ReturnType<typeof makeBuild> | null = null;
@@ -432,6 +437,15 @@ describe("SEP04-B build runtime revision identity and publication readiness", ()
         expect(unready.statusCode).toBe(200);
         expect(unready.json().runtime_revision).toBeNull();
       }
+
+      latestBuild = {
+        ...original,
+        operation: { ...original.operation, phase: "BUILDING" },
+        runtime_revision: revision,
+      };
+      const notPublished = await read();
+      expect(notPublished.statusCode).toBe(200);
+      expect(notPublished.json().runtime_revision).toBeNull();
     } finally {
       await stopHarness(h);
     }

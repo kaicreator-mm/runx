@@ -110,7 +110,6 @@ describe("SEP04-B environments v2 browser client", () => {
   });
 });
 
-
 describe("SEP04-B RT001 publication readiness projection", () => {
   it("offers a revision only when READY, PUBLISHED and fully published/platform-verified", () => {
     const ready = {
