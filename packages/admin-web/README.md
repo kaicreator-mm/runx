@@ -23,7 +23,7 @@ pnpm --filter @ecf/admin-web dev:serve
 - `/api`、`/api/**` 永不进入 SPA fallback，继续由现有 JSON/API registrars 处理；未知 API 路径保持 API 404。
 - `GET /market`、`GET /nodes`、`GET /selftest` 仅在 `Accept: application/json` 时进入受保护的兼容读取；普通浏览器导航返回 Admin-Web shell。对应 POST 仍使用原有 RBAC、session/CSRF 与审计权威，并以 JSON 响应供 Admin-Web 使用。
 - `POST /images/build` 与 `POST /images/bake-full` 保留为有明确 sunset 条件的兼容动作。Admin-Web 使用同源表单、会话 CSRF、管理员角色检查和显式费用确认；构建候选仅从当前租户可见的 Bound/Active lease 读取，服务端仍重新验证，不创建第二套云操作 authority。
-- `dev:serve` 仍是 loopback 开发/验收服务器，不是生产 TLS 终结器。它只代理 `/api/**` 与一组显式 allowlist 的同源兼容请求：`/market`、`/nodes`、`/selftest` 的 JSON 读取，市场轮询/本机节点/selftest 的受保护 POST，以及 `/images/build`、`/images/bake-full` 两个 CSRF 表单动作；普通 HTML 导航仍只返回 Admin-Web shell，不代理旧 SSR 页面或直接访问 CP。生产继续使用受信任的 TLS edge proxy；不得开启跨域携带 Cookie 的 CORS。Admin 后端只信任 loopback 代理的转发头。
+- `dev:serve` 仍是 loopback 开发/验收服务器，不是生产 TLS 终结器。它只代理 `/api`、`/api/**` 与一组显式 allowlist 的同源兼容请求：`/market`、`/nodes`、`/selftest` 的 JSON 读取，市场轮询/本机节点/selftest 的受保护 POST，以及 `/images/build`、`/images/bake-full` 两个 CSRF 表单动作；普通 HTML 导航仍只返回 Admin-Web shell，不代理旧 SSR 页面或直接访问 CP。生产继续使用受信任的 TLS edge proxy；不得开启跨域携带 Cookie 的 CORS。Admin 后端只信任 loopback 代理的转发头。
 - 静态响应使用严格 CSP、`no-store`、`nosniff` 与同源 referrer policy。缺少构建产物时返回明确 503，不回退到旧 SSR。
 
 ## 98 条 legacy route disposition
