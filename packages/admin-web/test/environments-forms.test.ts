@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyEnvironmentState,
+  classifyBuildPhase,
   classifyOutcome,
   classifyOutcomeFromStatus,
+  environmentActionsForState,
   projectEnvironmentRows,
   projectExecutionRows,
+  readyRevisionForBuild,
 } from "../src/screens/environments/projection/mod.js";
 import {
+  planBuildSubmission,
   planCreateSubmission,
   planExecuteSubmission,
   planLifecycleSubmission,
@@ -36,6 +40,8 @@ describe("SEP04-B environment/execution projections", () => {
     expect(classifyOutcome({ state: "running", terminal: true })).toMatchObject({ state: "running", terminal: false });
     expect(classifyOutcome({ state: "succeeded", terminal: false })).toMatchObject({ state: "succeeded", terminal: true });
     expect(classifyOutcome({ state: "failed", terminal: false })).toMatchObject({ state: "failed", terminal: true });
+    expect(classifyOutcome({ state: "queued", terminal: true })).toMatchObject({ state: "queued", terminal: false });
+    expect(classifyOutcome({ state: "cancelled", terminal: false })).toMatchObject({ state: "cancelled", terminal: true });
     expect(classifyOutcome({ state: "ambiguous", terminal: true })).toMatchObject({ state: "ambiguous", terminal: false });
     // HTTP acceptance alone never becomes success; unknown states land on ambiguous.
     expect(classifyOutcome(null)).toMatchObject({ state: "ambiguous", terminal: false });
@@ -43,12 +49,26 @@ describe("SEP04-B environment/execution projections", () => {
     expect(classifyOutcome(undefined)).toMatchObject({ state: "ambiguous" });
   });
 
-  it("execution statuses map truthfully (TERMINAL is not automatically success)", () => {
+  it("execution statuses require an explicit terminal result and never default TERMINAL to success", () => {
     expect(classifyOutcomeFromStatus("ACCEPTED")).toMatchObject({ state: "accepted", terminal: false });
     expect(classifyOutcomeFromStatus("STARTED")).toMatchObject({ state: "running", terminal: false });
-    expect(classifyOutcomeFromStatus("TERMINAL")).toMatchObject({ state: "succeeded", terminal: true });
+    expect(classifyOutcomeFromStatus("TERMINAL", { exitCode: 0 })).toMatchObject({ state: "succeeded", terminal: true, tone: "good" });
+    expect(classifyOutcomeFromStatus("TERMINAL", { exitCode: 1 })).toMatchObject({ state: "failed", terminal: true, tone: "bad" });
+    expect(classifyOutcomeFromStatus("TERMINAL", null)).toMatchObject({ state: "ambiguous", terminal: false, tone: "warn" });
+    expect(classifyOutcomeFromStatus("TERMINAL", {})).toMatchObject({ state: "ambiguous", terminal: false });
     expect(classifyOutcomeFromStatus("AMBIGUOUS")).toMatchObject({ state: "ambiguous", terminal: false });
     expect(classifyOutcomeFromStatus("LOST")).toMatchObject({ state: "ambiguous", terminal: false });
+  });
+
+  it("only exposes lifecycle actions that make sense for the authoritative state", () => {
+    expect(environmentActionsForState("READY", "current")).toEqual(["execute", "save", "save_then_release", "delete"]);
+    expect(environmentActionsForState("READY", "current")).not.toContain("resume_current");
+    expect(environmentActionsForState("RELEASED", "current")).toEqual(["resume_current", "delete"]);
+    expect(environmentActionsForState("RELEASED", "absent")).toEqual(["delete"]);
+    expect(environmentActionsForState("DELETED", "current")).toEqual([]);
+    for (const state of ["CREATING", "SAVING", "RELEASING", "RESUMING", "DELETING", "???", null]) {
+      expect(environmentActionsForState(state, "current")).toEqual([]);
+    }
   });
 
   it("environment states: READY is usable, transitions are busy, unknown is never READY", () => {
@@ -58,6 +78,25 @@ describe("SEP04-B environment/execution projections", () => {
     }
     expect(classifyEnvironmentState("???")).toMatchObject({ busy: true });
     expect(classifyEnvironmentState(null).label).toContain("未知");
+  });
+
+  it("build phases stay truthful and only PUBLISHED plus READY unlocks revision reuse", () => {
+    expect(classifyBuildPhase("BUILDING")).toMatchObject({ state: "running", terminal: false });
+    expect(classifyBuildPhase("PUSHING")).toMatchObject({ state: "running", terminal: false });
+    expect(classifyBuildPhase("PUBLISHED")).toMatchObject({ state: "succeeded", terminal: true });
+    expect(classifyBuildPhase("FAILED")).toMatchObject({ state: "failed", terminal: true, tone: "bad" });
+    expect(classifyBuildPhase("PUBLICATION_AMBIGUOUS")).toMatchObject({ state: "ambiguous", tone: "warn" });
+    expect(classifyBuildPhase("UNKNOWN")).toMatchObject({ state: "ambiguous", tone: "warn" });
+    expect(readyRevisionForBuild({
+      operation: { phase: "PUBLISHED" }, runtime_revision: { revision_id: "rev-1", state: "READY" },
+    })).toBe("rev-1");
+    expect(readyRevisionForBuild({
+      operation: { phase: "PUBLISHED" }, runtime_revision: { revision_id: "rev-1", state: "BUILDING" },
+    })).toBeNull();
+    expect(readyRevisionForBuild({ operation: { phase: "PUBLISHED" }, runtime_revision: null })).toBeNull();
+    expect(readyRevisionForBuild({
+      operation: { phase: "FAILED" }, runtime_revision: { revision_id: "rev-1", state: "READY" },
+    })).toBeNull();
   });
 
   it("projectEnvironmentRows mirrors the API002 tenant-poisoned semantics", () => {
@@ -81,12 +120,17 @@ describe("SEP04-B environment/execution projections", () => {
     expect(projectExecutionRows({ executions: [execution] })).toMatchObject({
       ok: true, rows: [{ id: "exec-1", operationId: "op-1", view: { state: "running" } }],
     });
+    expect(projectExecutionRows({ executions: [{ ...execution, status: "TERMINAL", result: { exitCode: 2 } }] }))
+      .toMatchObject({ ok: true, rows: [{ view: { state: "failed", tone: "bad" } }] });
+    expect(projectExecutionRows({ executions: [{ ...execution, status: "TERMINAL", result: null }] }))
+      .toMatchObject({ ok: true, rows: [{ view: { state: "ambiguous", tone: "warn" } }] });
     expect(projectExecutionRows({ executions: [{ execution_id: "x" }] }).ok).toBe(false);
     expect(projectExecutionRows(null).ok).toBe(false);
   });
 });
 
 describe("SEP04-B form submission plans", () => {
+  const buildForm = { revision: "environment-build-json-v1", impact: "上传后异步构建" };
   const createForm = { revision: "environment-create-json-v1", impact: "创建是异步的" };
   const executeForm = { revision: "environment-execute-json-v1", impact: "受理只代表排队" };
   const deleteForm = {
@@ -97,6 +141,30 @@ describe("SEP04-B form submission plans", () => {
     revision: "environment-lifecycle-json-v1", action: "save" as const,
     destructive: false, impact: "保存期间不可执行",
   };
+
+  it("build plan validates context/args and reviews metadata without echoing context bytes", () => {
+    const good = planBuildSubmission({
+      context_b64: "aGVsbG8=", dockerfile_path: "Dockerfile", source_revision: "src-1",
+      platform: "linux/amd64", target: "runner", args: "PUBLIC_VALUE=visible",
+    }, buildForm);
+    expect(good).toMatchObject({
+      ok: true,
+      payload: {
+        revision: "environment-build-json-v1", context_b64: "aGVsbG8=",
+        dockerfile_path: "Dockerfile", platform: "linux/amd64", target: "runner",
+      },
+    });
+    if (good.ok) {
+      expect(good.review.map((item) => item.value).join("|")).not.toContain("aGVsbG8=");
+      expect(good.review.map((item) => item.value).join("|")).toContain("PUBLIC_VALUE");
+    }
+    expect(planBuildSubmission({ context_b64: "not base64!", dockerfile_path: "Dockerfile", platform: "linux/amd64" }, buildForm))
+      .toMatchObject({ ok: false, code: "invalid_context" });
+    expect(planBuildSubmission({ context_b64: "aGVsbG8=", dockerfile_path: "../Dockerfile", platform: "linux/amd64" }, buildForm))
+      .toMatchObject({ ok: false, code: "invalid_context", field: "dockerfile_path" });
+    expect(planBuildSubmission({ context_b64: "aGVsbG8=", dockerfile_path: "Dockerfile", platform: "linux/amd64", args: "BROKEN" }, buildForm))
+      .toMatchObject({ ok: false, code: "invalid_build_args", field: "args" });
+  });
 
   it("create plan validates integers and echoes an impact review", () => {
     const good = planCreateSubmission({

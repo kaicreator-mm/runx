@@ -73,6 +73,31 @@ describe("SEP04-B environments v2 browser client", () => {
     expect(fetchMock.mock.calls[1]![0]).toBe("/api/v2/admin/environments/env-1/delete");
   });
 
+  it("uses the bounded build context/create/poll endpoints without a direct CP call", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => json({
+      ok: true, uploaded: true, context_ref: "ref", context_hash: "hash", uploaded_by: "user:1",
+      dockerfile_path: "Dockerfile", observedAt: "t",
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    await environmentsApi.uploadBuildContext({
+      _csrf: "csrf-1", revision: "environment-build-json-v1",
+      context_b64: "aGVsbG8=", dockerfile_path: "Dockerfile",
+    });
+    await environmentsApi.createBuild({
+      _csrf: "csrf-1", revision: "environment-build-json-v1",
+      context_ref: "ref", context_hash: "hash", uploaded_by: "user:1",
+      dockerfile_path: "Dockerfile", platform: "linux/amd64", args: "",
+    });
+    await environmentsApi.buildStatus("build.1");
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+      "/api/v2/admin/environments/builds/context",
+      "/api/v2/admin/environments/builds",
+      "/api/v2/admin/environments/builds/build%2E1",
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith("/api/v2/admin/environments/builds",
+      expect.objectContaining({ method: "POST", body: expect.stringContaining("\"_csrf\":\"csrf-1\"") }));
+  });
+
   it("encodes dotted and special ids in every path segment", async () => {
     const fetchMock = vi.fn(async (_url?: string, _init?: RequestInit) => json({
       ok: true, operation: { op_id: "p", phase: "ADMITTED" },

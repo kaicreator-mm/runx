@@ -10,6 +10,7 @@
 export const ENVIRONMENTS_SCHEMA_REVISION = "environments-json-v1";
 export const ENVIRONMENT_CREATE_REVISION = "environment-create-json-v1";
 export const ENVIRONMENT_EXECUTE_REVISION = "environment-execute-json-v1";
+export const ENVIRONMENT_BUILD_REVISION = "environment-build-json-v1";
 export const ENVIRONMENT_LIFECYCLE_REVISION = "environment-lifecycle-json-v1";
 
 export interface EnvironmentFormField {
@@ -60,6 +61,24 @@ export function createEnvironmentForm(): EnvironmentFormDescriptor {
       { name: "egress_class", label: "出站网络类别", kind: "select", required: true, options: EGRESS_CLASS_OPTIONS },
       { name: "provider", label: "云厂商固定（可留空）", kind: "text" },
       { name: "regions", label: "区域（逗号分隔，可留空）", kind: "text" },
+    ],
+  };
+}
+
+export function buildEnvironmentForm(): EnvironmentFormDescriptor {
+  return {
+    revision: ENVIRONMENT_BUILD_REVISION,
+    action: "build",
+    destructive: false,
+    title: "上传上下文并构建运行时",
+    impact: "将先把上下文写入租户隔离的持久对象存储，再提交异步构建；上传或受理均不等于发布成功。",
+    fields: [
+      { name: "context_b64", label: "构建上下文（标准 padded base64，解码后 ≤64MiB）", kind: "textarea", required: true },
+      { name: "dockerfile_path", label: "Dockerfile 相对路径", kind: "text", required: true },
+      { name: "source_revision", label: "源修订（可留空）", kind: "text" },
+      { name: "platform", label: "目标平台", kind: "text", required: true },
+      { name: "target", label: "构建 target（可留空）", kind: "text" },
+      { name: "args", label: "公开构建参数（每行 KEY=value，禁止秘密）", kind: "textarea" },
     ],
   };
 }

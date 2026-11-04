@@ -10,15 +10,18 @@ import { ApiFailure } from "../../../api.js";
 import { renderUiForm } from "../../../form.js";
 import type { UiField, UiFormSchema } from "../../../form.js";
 import { environmentsApi } from "../client/mod.js";
-import type { EnvironmentAccepted } from "../client/mod.js";
+import type { BuildStatus, EnvironmentAccepted } from "../client/mod.js";
 import {
   classifyEnvironmentState,
+  classifyBuildPhase,
   classifyOutcome,
+  environmentActionsForState,
   projectEnvironmentRows,
   projectExecutionRows,
+  readyRevisionForBuild,
 } from "../projection/mod.js";
-import type { OperationView } from "../projection/mod.js";
-import { planCreateSubmission, planExecuteSubmission, planLifecycleSubmission } from "../plans/mod.js";
+import type { EnvironmentAction, OperationView } from "../projection/mod.js";
+import { planBuildSubmission, planCreateSubmission, planExecuteSubmission, planLifecycleSubmission } from "../plans/mod.js";
 import type { LifecycleFormDescriptor } from "../plans/mod.js";
 
 export interface ScreenSession {
@@ -64,15 +67,15 @@ interface FormDescriptor {
  * -> review/impact confirmation -> POST. The submit only fires after the
  * review has been rendered and the operator confirmed it.
  */
-function mountReviewedForm(
+function mountReviewedForm<T>(
   host: HTMLElement,
   session: ScreenSession,
   descriptor: FormDescriptor,
   plan: (values: Readonly<Record<string, string>>) =>
     | { ok: true; payload: Record<string, unknown>; review: { label: string; value: string }[] }
     | { ok: false; code: string; field?: string },
-  submit: (payload: Record<string, unknown>) => Promise<EnvironmentAccepted>,
-  onAccepted: (accepted: EnvironmentAccepted) => void,
+  submit: (payload: Record<string, unknown>) => Promise<T>,
+  onAccepted: (accepted: T) => void,
 ): void {
   const feedback = el("p"); feedback.setAttribute("role", "status");
   const reviewBox = el("section", undefined, "panel");
@@ -86,7 +89,11 @@ function mountReviewedForm(
         ? "该操作具有破坏性：必须勾选确认后才能提交。"
         : planned.code === "invalid_integer"
           ? `字段 ${planned.field ?? ""} 需要合法整数。`
-          : planned.code === "invalid_command"
+          : planned.code === "invalid_context"
+            ? "上下文必须是标准 padded base64，Dockerfile 必须是无父目录跳转的相对路径。"
+            : planned.code === "invalid_build_args"
+              ? "构建参数必须每行使用唯一的 KEY=value，且 KEY 为合法标识符。"
+            : planned.code === "invalid_command"
             ? "命令不能为空。"
             : `字段 ${planned.field ?? ""} 为必填项。`;
       reviewBox.replaceChildren();
@@ -138,6 +145,53 @@ async function pollOperation(
   target.append(el("p", "轮询超时：操作仍未达终态，结果未知。", "warn"));
 }
 
+function renderBuildProgress(target: HTMLElement, status: BuildStatus, onReady: (revisionId: string) => void): void {
+  const view = classifyBuildPhase(status.operation.phase);
+  target.replaceChildren(
+    el("h3", `构建 ${status.operation.build_id}`),
+    el("p", view.label, `status-${view.tone}`),
+    el("p", `请求 ${status.operation.request_id}；源 ${status.operation.source_id}；平台 ${status.operation.platform}`, "muted"),
+  );
+  const evidenceRefs = status.private_evidence == null
+    ? []
+    : [...status.private_evidence.log_refs,
+      ...(status.private_evidence.evidence_ref == null ? [] : [status.private_evidence.evidence_ref])];
+  if (evidenceRefs.length > 0) {
+    target.append(el("p", `持久证据引用（不可 URL 化）：${evidenceRefs.join("；")}`, "muted"));
+  }
+  if (status.operation.error) target.append(el("p", status.operation.error, "error"));
+  const readyRevision = readyRevisionForBuild(status);
+  if (readyRevision != null) {
+    target.append(el("p", `运行时修订 ${readyRevision} 已明确 READY；创建环境仍需再次预览并由服务端检查。`, "status-good"));
+    const use = el("button", "将该 READY 修订填入创建环境表单");
+    use.setAttribute("data-ready-revision", readyRevision);
+    use.addEventListener("click", () => onReady(readyRevision));
+    target.append(use);
+  } else if (status.operation.phase === "PUBLISHED") {
+    target.append(el("p", "构建已发布，但 READY 修订详情不可用；不能据此创建环境。", "warn"));
+  }
+}
+
+async function pollBuild(
+  target: HTMLElement,
+  operationId: string,
+  onReady: (revisionId: string) => void,
+): Promise<void> {
+  for (let attempt = 0; attempt < 30; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    try {
+      const status = await environmentsApi.buildStatus(operationId);
+      renderBuildProgress(target, status, onReady);
+      const view = classifyBuildPhase(status.operation.phase);
+      if (view.terminal || view.state === "ambiguous") return;
+    } catch (error) {
+      target.replaceChildren(el("p", failureText("构建状态读取", error), "error"));
+      return;
+    }
+  }
+  target.append(el("p", "轮询超时：构建仍未达终态，结果未知。", "warn"));
+}
+
 function envIdOf(value: unknown): string | null {
   return typeof value === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : null;
 }
@@ -160,10 +214,10 @@ export async function renderEnvironmentsScreen(root: HTMLElement, session: Scree
   root.append(el("p", "状态来自 API002 权威投影；创建与生命周期操作均为异步受理，受理不等于完成。", "muted"));
   const panel = el("section");
   root.append(panel);
-  let forms: { create: FormDescriptor; lifecycle: Record<string, FormDescriptor> } | null = null;
+  let forms: { build: FormDescriptor; create: FormDescriptor; lifecycle: Record<string, FormDescriptor> } | null = null;
   try {
     const schemaFeed = await environmentsApi.schema();
-    forms = schemaFeed.forms as { create: FormDescriptor; lifecycle: Record<string, FormDescriptor> };
+    forms = schemaFeed.forms as { build: FormDescriptor; create: FormDescriptor; lifecycle: Record<string, FormDescriptor> };
   } catch {
     forms = null;
   }
@@ -216,7 +270,50 @@ export async function renderEnvironmentsScreen(root: HTMLElement, session: Scree
     return;
   }
   const createPanel = el("section", undefined, "panel");
-  createPanel.append(el("h2", "创建环境"));
+  createPanel.append(el("h2", "创建环境（需 READY 运行时修订）"));
+  const fillRevision = (revisionId: string): void => {
+    const input = createPanel.querySelector<HTMLInputElement>('[name="revision_id"]');
+    if (input) {
+      input.value = revisionId;
+      input.focus();
+    }
+  };
+  const buildPanel = el("section", undefined, "panel");
+  buildPanel.append(el("h2", "上传上下文并构建"));
+  mountReviewedForm(
+    buildPanel, session, forms.build,
+    (values) => planBuildSubmission(values, forms!.build),
+    async (payload) => {
+      const uploaded = await environmentsApi.uploadBuildContext({
+        _csrf: payload._csrf,
+        revision: payload.revision,
+        context_b64: payload.context_b64,
+        dockerfile_path: payload.dockerfile_path,
+        source_revision: payload.source_revision,
+      });
+      return environmentsApi.createBuild({
+        _csrf: payload._csrf,
+        revision: payload.revision,
+        context_ref: uploaded.context_ref,
+        context_hash: uploaded.context_hash,
+        uploaded_by: uploaded.uploaded_by,
+        dockerfile_path: uploaded.dockerfile_path,
+        source_revision: payload.source_revision,
+        platform: payload.platform,
+        target: payload.target,
+        args: payload.args,
+      });
+    },
+    (status) => {
+      const progress = el("div"); progress.setAttribute("role", "status");
+      buildPanel.append(progress);
+      renderBuildProgress(progress, status, fillRevision);
+      const view = classifyBuildPhase(status.operation.phase);
+      if (!view.terminal && view.state !== "ambiguous") {
+        void pollBuild(progress, status.operation.build_id, fillRevision);
+      }
+    },
+  );
   mountReviewedForm(
     createPanel, session, forms.create,
     (values) => planCreateSubmission(values, forms!.create),
@@ -230,7 +327,65 @@ export async function renderEnvironmentsScreen(root: HTMLElement, session: Scree
       });
     },
   );
-  root.append(createPanel);
+  root.append(buildPanel, createPanel);
+}
+
+async function renderExecutionEvidence(host: HTMLElement, envId: string, executionId: string): Promise<void> {
+  host.replaceChildren(el("p", "正在读取权威执行结果与日志……", "muted"));
+  try {
+    const result = await environmentsApi.executionResult(envId, executionId);
+    if (result.execution.execution_id !== executionId || result.execution.env_id !== envId ||
+        result.outcome.operation_id !== result.execution.op_id) {
+      throw new ApiFailure(503, "object_mismatch");
+    }
+    const execution = result.execution;
+    const outcome = classifyOutcome(result.outcome);
+    host.replaceChildren(
+      el("h3", `执行 ${executionId}`),
+      el("p", outcome.label, `status-${outcome.tone}`),
+      el("p", `环境 ${envId}；操作 ${execution.op_id}；owner ${execution.owner_id}；代 ${execution.generation}；化身 ${execution.agent_incarnation_id}`, "muted"),
+      el("p", `命令（argv）：${execution.spec.command.join(" ")}`),
+      el("p", `超时 ${execution.spec.timeout_seconds}s；副作用 ${execution.spec.side_effects}；环境变量键 ${Object.keys(execution.spec.env).join(", ") || "（无）"}（值不回显）`, "muted"),
+    );
+    const exitCode = execution.result != null && typeof execution.result === "object" &&
+      Number.isInteger((execution.result as { exitCode?: unknown }).exitCode)
+      ? (execution.result as { exitCode: number }).exitCode : null;
+    if (outcome.terminal && exitCode != null) host.append(el("p", `权威退出码：${exitCode}`));
+    const refs = [
+      ["stdout", execution.stdout_ref],
+      ["stderr", execution.stderr_ref],
+    ] as const;
+    for (const [stream, ref] of refs) {
+      if (ref != null) host.append(el("p", `${stream} 持久引用：${ref}（内容仅经日志包装读取）`, "muted"));
+    }
+    const logsPanel = el("section", undefined, "panel");
+    logsPanel.append(el("h4", "执行日志"));
+    try {
+      const logs = await environmentsApi.executionLogs(envId, executionId);
+      const visible = logs.entries.slice(-200);
+      logsPanel.append(el("p", `共 ${logs.entries.length} 条；显示最后 ${visible.length} 条。日志以纯文本渲染。`, "muted"));
+      for (const entry of visible) {
+        const row = el("div");
+        row.append(el("span", `${entry.at} ${entry.stream}`, "muted"), el("pre", entry.text));
+        logsPanel.append(row);
+      }
+    } catch (error) {
+      logsPanel.append(el("p", failureText("日志读取", error), "error"));
+    }
+    host.append(logsPanel);
+  } catch (error) {
+    showError(host, failureText("执行详情读取", error));
+  }
+}
+
+export function safeArtifactUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) return null;
+    return url.href;
+  } catch {
+    return null;
+  }
 }
 
 /** Environment detail screen: state, lifecycle forms, execute form, executions. */
@@ -266,6 +421,8 @@ export async function renderEnvironmentDetail(
     const record = recordOf(feed.environment);
     if (!record || record.env_id !== id) throw new ApiFailure(503, "invalid_authority_response");
     const state = classifyEnvironmentState(record.state);
+    const checkpointStatus = (feed.environment as { checkpoint?: { status?: unknown } }).checkpoint?.status;
+    const allowedActions = environmentActionsForState(record.state, checkpointStatus);
     const card = el("div", undefined, "card");
     card.append(el("span", "状态", "muted"), el("p", state.label, "metric"));
     const card2 = el("div", undefined, "card");
@@ -276,6 +433,45 @@ export async function renderEnvironmentDetail(
     panel.replaceChildren(el("p", `观测于 ${feed.observedAt}`, "muted"), cardsRow);
     panel.append(el("p", `状态读取时间 ${feed.observedAt}；忙碌状态下不应发起新的执行。`, "muted"));
 
+    const checkpoint = (feed.environment as {
+      checkpoint?: {
+        status?: unknown;
+        current_checkpoint?: { checkpoint_id?: unknown; archive?: { sha256?: unknown; size_bytes?: unknown } } | null;
+      };
+    }).checkpoint;
+    const checkpointId = checkpoint?.current_checkpoint?.checkpoint_id;
+    if (checkpoint?.status === "current" && typeof checkpointId === "string") {
+      const artifactPanel = el("section", undefined, "panel");
+      artifactPanel.append(el("h2", "检查点制品与来源"));
+      const archive = checkpoint.current_checkpoint?.archive;
+      artifactPanel.append(el("p",
+        `checkpoint ${checkpointId}；archive sha256=${String(archive?.sha256 ?? "未知")}；size=${String(archive?.size_bytes ?? "未知")} bytes`, "muted"));
+      const accessButton = el("button", "获取短时制品访问"); accessButton.className = "secondary";
+      const accessStatus = el("p"); accessStatus.setAttribute("role", "status");
+      accessButton.addEventListener("click", () => {
+        accessButton.disabled = true;
+        void environmentsApi.checkpointArtifact(id).then((access) => {
+          if (access.checkpoint_id !== checkpointId || access.artifact.durable_ref !== `checkpoint:${checkpointId}`) {
+            throw new ApiFailure(503, "object_mismatch");
+          }
+          const href = safeArtifactUrl(access.artifact.signed_url);
+          if (href == null) throw new ApiFailure(503, "invalid_authority_response");
+          const link = el("a", `打开短时制品（过期时间 ${access.artifact.expires_at}）`);
+          link.href = href;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer nofollow";
+          link.referrerPolicy = "no-referrer";
+          accessStatus.replaceChildren(link, el("span", "；URL 不在页面文本或审计中回显。", "muted"));
+        }).catch((error: unknown) => {
+          accessButton.disabled = false;
+          accessStatus.textContent = failureText("制品访问", error);
+          accessStatus.className = "error";
+        });
+      });
+      artifactPanel.append(accessButton, accessStatus);
+      panel.append(artifactPanel);
+    }
+
     if (session.principal.role === "viewer") {
       panel.append(el("p", "当前角色为只读。", "muted"));
     } else if (state.busy) {
@@ -285,24 +481,27 @@ export async function renderEnvironmentDetail(
       const stateVersion = typeof record.state_version === "number" ? String(record.state_version) : "";
       const initial = { expected_generation: generation, expected_state_version: stateVersion };
 
-      const execPanel = el("section", undefined, "panel");
-      execPanel.append(el("h2", "执行命令"));
-      mountReviewedForm(
-        execPanel, session, forms.execute,
-        (values) => planExecuteSubmission(values, forms!.execute),
-        (payload) => environmentsApi.execute(id, payload),
-        (accepted) => {
-          const status = el("p"); status.setAttribute("role", "status");
-          execPanel.append(status);
-          renderOperationState(status, classifyOutcome(accepted.outcome), accepted.operation.op_id);
-          void pollOperation(status, id, accepted.operation.op_id);
-        },
-      );
-      panel.append(execPanel);
+      if (allowedActions.includes("execute")) {
+        const execPanel = el("section", undefined, "panel");
+        execPanel.append(el("h2", "执行命令"));
+        mountReviewedForm(
+          execPanel, session, forms.execute,
+          (values) => planExecuteSubmission(values, forms!.execute),
+          (payload) => environmentsApi.execute(id, payload),
+          (accepted) => {
+            const status = el("p"); status.setAttribute("role", "status");
+            execPanel.append(status);
+            renderOperationState(status, classifyOutcome(accepted.outcome), accepted.operation.op_id);
+            void pollOperation(status, id, accepted.operation.op_id);
+          },
+        );
+        panel.append(execPanel);
+      }
 
       const lifecyclePanel = el("section", undefined, "panel");
       lifecyclePanel.append(el("h2", "生命周期操作"));
       for (const [action, descriptor] of Object.entries(forms.lifecycle)) {
+        if (!allowedActions.includes(action as EnvironmentAction)) continue;
         const box = el("div", undefined, "panel");
         box.append(el("h3", LIFECYCLE_LABELS[action] ?? action));
         const lifecycleDescriptor: LifecycleFormDescriptor = {
@@ -333,7 +532,11 @@ export async function renderEnvironmentDetail(
         );
         lifecyclePanel.append(box);
       }
-      panel.append(lifecyclePanel);
+      if (allowedActions.some((action) => action !== "execute")) {
+        panel.append(lifecyclePanel);
+      } else if (allowedActions.length === 0) {
+        panel.append(el("p", "当前状态没有可用的变更操作。", "muted"));
+      }
     }
 
     const historyPanel = el("section", undefined, "panel");
@@ -344,19 +547,26 @@ export async function renderEnvironmentDetail(
       if (!projected.ok) throw new ApiFailure(503, projected.code);
       const table = el("table");
       const head = el("tr");
-      for (const title of ["执行", "操作", "状态"]) head.append(el("th", title));
+      for (const title of ["执行", "操作", "状态", "证据"]) head.append(el("th", title));
       const thead = el("thead"); thead.append(head);
       const tbody = el("tbody");
+      const executionDetail = el("section", undefined, "panel");
       for (const row of projected.rows) {
         const tr = el("tr");
-        tr.append(el("td", row.id), el("td", row.operationId), el("td", row.view.label));
+        const evidenceAction = el("td");
+        const evidenceButton = el("button", "结果 / 日志"); evidenceButton.className = "secondary";
+        evidenceButton.addEventListener("click", () => {
+          void renderExecutionEvidence(executionDetail, id, row.id);
+        });
+        evidenceAction.append(evidenceButton);
+        tr.append(el("td", row.id), el("td", row.operationId), el("td", row.view.label), evidenceAction);
         tbody.append(tr);
       }
       if (!projected.rows.length) {
-        const tr = el("tr"), cell = el("td", "没有返回记录"); cell.colSpan = 3; tr.append(cell); tbody.append(tr);
+        const tr = el("tr"), cell = el("td", "没有返回记录"); cell.colSpan = 4; tr.append(cell); tbody.append(tr);
       }
       table.append(thead, tbody);
-      historyPanel.append(table);
+      historyPanel.append(table, executionDetail);
     } catch (error) {
       historyPanel.append(el("p", failureText("执行历史读取", error), "error"));
     }

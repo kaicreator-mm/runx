@@ -17,9 +17,11 @@ export interface OperationView {
 
 const OUTCOME_VIEWS: Record<string, OperationView> = {
   accepted: { state: "accepted", terminal: false, tone: "pending", label: "已受理（未开始）" },
+  queued: { state: "queued", terminal: false, tone: "pending", label: "排队中" },
   running: { state: "running", terminal: false, tone: "active", label: "运行中" },
   succeeded: { state: "succeeded", terminal: true, tone: "good", label: "已成功（终态）" },
   failed: { state: "failed", terminal: true, tone: "bad", label: "已失败（终态）" },
+  cancelled: { state: "cancelled", terminal: true, tone: "bad", label: "已取消（终态）" },
   ambiguous: { state: "ambiguous", terminal: false, tone: "warn", label: "结果不明（不可当作成功）" },
 };
 
@@ -32,7 +34,7 @@ export function classifyOutcome(outcome: { state?: unknown; terminal?: unknown }
   if (outcome && typeof outcome.state === "string" && outcome.state in OUTCOME_VIEWS) {
     const view = OUTCOME_VIEWS[outcome.state]!;
     // The terminal flag is derived from the state, never trusted from the wire.
-    return { ...view, terminal: view.state === "succeeded" || view.state === "failed" };
+    return { ...view, terminal: view.state === "succeeded" || view.state === "failed" || view.state === "cancelled" };
   }
   return { state: "ambiguous", terminal: false, tone: "warn", label: "结果不明（不可当作成功）" };
 }
@@ -56,6 +58,17 @@ const ENVIRONMENT_STATE_VIEWS: Record<string, EnvironmentStateView> = {
   RELEASED: { tone: "neutral", label: "RELEASED（已释放）", busy: false },
   DELETED: { tone: "neutral", label: "DELETED（已删除）", busy: false },
 };
+
+export type EnvironmentAction = "execute" | "save" | "save_then_release" | "resume_current" | "delete";
+
+/** Presentation-only admission hints; API002 remains the mutation authority. */
+export function environmentActionsForState(state: unknown, checkpointStatus?: unknown): readonly EnvironmentAction[] {
+  if (state === "READY") return ["execute", "save", "save_then_release", "delete"];
+  if (state === "RELEASED") {
+    return [...(checkpointStatus === "current" ? ["resume_current" as const] : []), "delete"];
+  }
+  return [];
+}
 
 /** Unknown environment states render as busy/unknown — never as READY. */
 export function classifyEnvironmentState(state: unknown): EnvironmentStateView {
@@ -153,19 +166,50 @@ export function projectExecutionRows(raw: unknown): ExecutionRowsResult {
     rows.push({
       id: execution.execution_id,
       operationId: execution.op_id,
-      view: classifyOutcomeFromStatus(execution.status),
+      view: classifyOutcomeFromStatus(execution.status, execution.result),
     });
   }
   return { ok: true, rows };
 }
 
-/** Execution record status (ACCEPTED/STARTED/TERMINAL/AMBIGUOUS) to outcome view. */
-export function classifyOutcomeFromStatus(status: unknown): OperationView {
+/** Execution history lacks an outcome DTO, so TERMINAL requires an explicit result. */
+export function classifyOutcomeFromStatus(status: unknown, result?: unknown): OperationView {
   switch (status) {
     case "ACCEPTED": return { state: "accepted", terminal: false, tone: "pending", label: "已受理（未开始）" };
     case "STARTED": return { state: "running", terminal: false, tone: "active", label: "运行中" };
-    case "TERMINAL": return { state: "succeeded", terminal: true, tone: "good", label: "已结束（终态）" };
+    case "TERMINAL": {
+      if (result != null && typeof result === "object" && !Array.isArray(result) &&
+          Number.isInteger((result as { exitCode?: unknown }).exitCode)) {
+        const exitCode = (result as { exitCode: number }).exitCode;
+        return exitCode === 0
+          ? { state: "succeeded", terminal: true, tone: "good", label: "已成功（退出码 0）" }
+          : { state: "failed", terminal: true, tone: "bad", label: `已失败（退出码 ${exitCode}）` };
+      }
+      return { state: "ambiguous", terminal: false, tone: "warn", label: "终态结果不明（缺少权威退出结果）" };
+    }
     case "AMBIGUOUS": return { state: "ambiguous", terminal: false, tone: "warn", label: "结果不明（不可当作成功）" };
     default: return { state: "ambiguous", terminal: false, tone: "warn", label: "结果不明（不可当作成功）" };
   }
+}
+
+export function classifyBuildPhase(phase: unknown): OperationView {
+  switch (phase) {
+    case "BUILDING": return { state: "running", terminal: false, tone: "active", label: "构建中（BUILDING）" };
+    case "PUSHING": return { state: "running", terminal: false, tone: "active", label: "推送中（PUSHING）" };
+    case "PUBLISHED": return { state: "succeeded", terminal: true, tone: "good", label: "已发布（PUBLISHED）" };
+    case "FAILED": return { state: "failed", terminal: true, tone: "bad", label: "构建失败（FAILED）" };
+    case "PUBLICATION_AMBIGUOUS":
+      return { state: "ambiguous", terminal: false, tone: "warn", label: "发布结果不明（不可当作成功或失败）" };
+    default: return { state: "ambiguous", terminal: false, tone: "warn", label: "构建状态不明（不可当作成功）" };
+  }
+}
+
+/** Only an explicit READY revision may feed the environment create form. */
+export function readyRevisionForBuild(status: {
+  operation: { phase: string };
+  runtime_revision?: { revision_id: string; state: string } | null;
+}): string | null {
+  if (status.operation.phase !== "PUBLISHED" || status.runtime_revision == null ||
+      status.runtime_revision.state !== "READY" || !status.runtime_revision.revision_id) return null;
+  return status.runtime_revision.revision_id;
 }

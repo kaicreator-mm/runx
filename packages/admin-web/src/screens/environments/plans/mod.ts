@@ -7,7 +7,7 @@
  * everything — these plans only prevent honest mistakes, never authority.
  */
 
-export type PlanErrorCode = "missing_field" | "invalid_integer" | "invalid_command" | "confirmation_required";
+export type PlanErrorCode = "missing_field" | "invalid_integer" | "invalid_command" | "invalid_context" | "invalid_build_args" | "confirmation_required";
 
 export type PlanResult =
   | { ok: true; payload: Record<string, unknown>; review: { label: string; value: string }[] }
@@ -71,6 +71,64 @@ export function planCreateSubmission(
       { label: "规格", value: `${cpu} CPU / ${memoryGiB} GiB / 最长 ${maxSeconds}s` },
       { label: "出站类别", value: egressClass },
       { label: "云厂商 / 区域", value: `${provider || "不限"} / ${regions || "不限"}` },
+    ],
+  };
+}
+
+export interface BuildFormDescriptor {
+  revision: string;
+  impact: string;
+}
+
+/** Plan the two-step upload + build flow without echoing context bytes into review HTML. */
+export function planBuildSubmission(
+  values: Readonly<Record<string, string>>,
+  form: BuildFormDescriptor,
+): PlanResult {
+  const contextB64 = (values["context_b64"] ?? "").trim();
+  if (!contextB64) return fail("missing_field", "context_b64");
+  if (contextB64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(contextB64)) {
+    return fail("invalid_context", "context_b64");
+  }
+  const dockerfilePath = requireText(values, "dockerfile_path");
+  if (typeof dockerfilePath !== "string") return dockerfilePath;
+  if (dockerfilePath.startsWith("/") || dockerfilePath.startsWith("\\") ||
+      /^[A-Za-z]:[\\/]/.test(dockerfilePath) || dockerfilePath.split(/[\\/]+/).includes("..")) {
+    return fail("invalid_context", "dockerfile_path");
+  }
+  const platform = requireText(values, "platform");
+  if (typeof platform !== "string") return platform;
+  const argsRaw = values["args"] ?? "";
+  const args: Record<string, string> = {};
+  for (const line of argsRaw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const equals = trimmed.indexOf("=");
+    if (equals <= 0) return fail("invalid_build_args", "args");
+    const key = trimmed.slice(0, equals);
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key) || Object.hasOwn(args, key)) {
+      return fail("invalid_build_args", "args");
+    }
+    args[key] = trimmed.slice(equals + 1);
+  }
+  const sourceRevision = (values["source_revision"] ?? "").trim();
+  const target = (values["target"] ?? "").trim();
+  return {
+    ok: true,
+    payload: {
+      revision: form.revision,
+      context_b64: contextB64,
+      dockerfile_path: dockerfilePath,
+      source_revision: sourceRevision,
+      platform,
+      target,
+      args: argsRaw,
+    },
+    review: [
+      { label: "影响", value: form.impact },
+      { label: "上下文", value: `base64 ${contextB64.length} 字符；内容不会在确认页回显` },
+      { label: "Dockerfile / 平台", value: `${dockerfilePath} / ${platform}` },
+      { label: "target / 公开参数", value: `${target || "（无）"} / ${Object.keys(args).join(", ") || "（无）"}` },
     ],
   };
 }

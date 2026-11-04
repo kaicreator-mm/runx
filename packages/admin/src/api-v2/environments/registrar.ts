@@ -22,9 +22,13 @@ import { createHash } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import {
   APPLICATION_API_CONTRACT_VERSION,
+  APPLICATION_CONTEXT_UPLOAD_MAX_B64_CHARS,
+  ApplicationBuildCreateRequestSchema,
+  ApplicationContextUploadRequestSchema,
   ApplicationEnvironmentCreateRequestSchema,
   ApplicationExecuteRequestSchema,
   ApplicationLifecycleMutationRequestSchema,
+  applicationPrincipalSubjectRef,
   WORKSPACE_ROOT,
 } from "@ecf/contracts";
 import type { AdminServerContext, AuthCtx } from "../../server-context.ts";
@@ -32,6 +36,7 @@ import type { ApplicationTransport } from "../../application-api.ts";
 import { resolveApplicationPrincipal } from "../../application-api.ts";
 import {
   ENVIRONMENTS_SCHEMA_REVISION,
+  buildEnvironmentForm,
   createEnvironmentForm,
   executeEnvironmentForm,
   lifecycleEnvironmentForm,
@@ -40,7 +45,10 @@ import {
 import type { LifecycleAction } from "./form-schema.ts";
 import {
   projectAcceptedOperation,
+  projectBuildStatus,
+  projectCheckpointArtifact,
   projectCheckpointSummary,
+  projectContextUpload,
   projectEnvironmentDetail,
   projectEnvironmentList,
   projectExecutionHistory,
@@ -129,6 +137,23 @@ function asOptionalText(raw: unknown, max: number): string | null {
   return raw;
 }
 
+function parseBuildArgs(raw: string): Record<string, string> | null {
+  if (raw.length > 65_536) return null;
+  const args: Record<string, string> = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed === "") continue;
+    const equals = trimmed.indexOf("=");
+    if (equals <= 0) return null;
+    const key = trimmed.slice(0, equals);
+    const value = trimmed.slice(equals + 1);
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(key) || value.length > 4096 ||
+        Object.keys(args).length >= 128 || Object.hasOwn(args, key)) return null;
+    args[key] = value;
+  }
+  return args;
+}
+
 /**
  * Deterministic, replay-safe idempotency key: re-submitting the same form
  * values observes the same durable operation instead of admitting a second
@@ -208,6 +233,7 @@ export function registerEnvironmentsV2Routes(
       revision: ENVIRONMENTS_SCHEMA_REVISION,
       observedAt: new Date().toISOString(),
       forms: {
+        build: buildEnvironmentForm(),
         create: createEnvironmentForm(),
         execute: executeEnvironmentForm(),
         lifecycle: Object.fromEntries(
@@ -215,6 +241,150 @@ export function registerEnvironmentsV2Routes(
         ),
       },
     });
+  });
+
+  // -- build context + durable build operations -------------------------------
+
+  app.post("/api/v2/admin/environments/builds/context", async (req, reply) => {
+    noStore(reply);
+    const auth = requireJsonRole("operator")(req, reply);
+    if (!auth) return reply;
+    if (!requireSessionMutation(auth, reply)) return reply;
+    const body = readBody(req);
+    if (!bodyHasOnly(body, ["_csrf", "revision", "context_b64", "dockerfile_path", "source_revision"]) ||
+        body.revision !== "environment-build-json-v1") {
+      return sendTypedError(reply, 400, "invalid_form");
+    }
+    const contextB64 = asOptionalText(body.context_b64, APPLICATION_CONTEXT_UPLOAD_MAX_B64_CHARS);
+    const dockerfilePath = asOptionalText(body.dockerfile_path, 1024);
+    const sourceRevision = asOptionalText(body.source_revision ?? "", 256);
+    if (contextB64 === null || dockerfilePath === null || sourceRevision === null) {
+      return sendTypedError(reply, 400, "invalid_form");
+    }
+    const parsed = ApplicationContextUploadRequestSchema.safeParse({
+      api_version: APPLICATION_API_CONTRACT_VERSION,
+      context_b64: contextB64,
+      dockerfile_path: dockerfilePath,
+      source_revision: sourceRevision === "" ? null : sourceRevision,
+    });
+    if (!parsed.success) return sendTypedError(reply, 400, "invalid_form");
+    const forwarded = await forward(reply, auth, {
+      operationKey: "build:context-upload",
+      method: "POST",
+      path: "/api/v1/builds/context",
+      body: JSON.stringify(parsed.data),
+    });
+    if (!forwarded.ok) return forwarded.reply;
+    const uploadedBy = applicationPrincipalSubjectRef(resolveApplicationPrincipal(auth).subject);
+    const projected = projectContextUpload(forwarded.result, {
+      tenant: tenantFilter(auth), uploadedBy, dockerfilePath,
+    });
+    if (!projected.ok) return sendTypedError(reply, 503, projected.code);
+    audit(auth, "environment.build_context", projected.value.context_hash,
+      "新 Admin-Web 经 API002 上传构建上下文并完成持久化回读");
+    return reply.send({ ok: true, uploaded: true, ...projected.value, observedAt: new Date().toISOString() });
+  });
+
+  app.post("/api/v2/admin/environments/builds", async (req, reply) => {
+    noStore(reply);
+    const auth = requireJsonRole("operator")(req, reply);
+    if (!auth) return reply;
+    if (!requireSessionMutation(auth, reply)) return reply;
+    const body = readBody(req);
+    if (!bodyHasOnly(body, [
+      "_csrf", "revision", "context_ref", "context_hash", "uploaded_by", "dockerfile_path",
+      "source_revision", "platform", "target", "args", "idempotency_key",
+    ]) || body.revision !== "environment-build-json-v1") {
+      return sendTypedError(reply, 400, "invalid_form");
+    }
+    const contextRef = asOptionalText(body.context_ref, 4096);
+    const contextHash = asOptionalText(body.context_hash, 64);
+    const uploadedBy = asOptionalText(body.uploaded_by, 512);
+    const dockerfilePath = asOptionalText(body.dockerfile_path, 1024);
+    const sourceRevision = asOptionalText(body.source_revision ?? "", 256);
+    const platform = asOptionalText(body.platform, 128);
+    const target = asOptionalText(body.target ?? "", 256);
+    const argsRaw = asOptionalText(body.args ?? "", 65_536);
+    if (contextRef === null || contextRef === "" || contextHash === null || !/^[0-9a-f]{64}$/.test(contextHash) ||
+        uploadedBy === null || uploadedBy === "" || dockerfilePath === null || dockerfilePath === "" ||
+        sourceRevision === null || platform === null || platform === "" || target === null || argsRaw === null) {
+      return sendTypedError(reply, 400, "invalid_form");
+    }
+    const args = parseBuildArgs(argsRaw);
+    if (args === null) return sendTypedError(reply, 422, "invalid_build_args");
+    const tenant = tenantFilter(auth);
+    const principalSubject = applicationPrincipalSubjectRef(resolveApplicationPrincipal(auth).subject);
+    const expectedRef = `build-contexts/tenants/${tenant}/sha256/${contextHash}/context.bin`;
+    if (contextRef !== expectedRef || uploadedBy !== principalSubject) {
+      return sendTypedError(reply, 403, "build_context_binding_mismatch");
+    }
+    let idempotencyKey = "envv2-auto";
+    if (body.idempotency_key !== undefined) {
+      if (typeof body.idempotency_key !== "string" || !IDEMPOTENCY_KEY_PATTERN.test(body.idempotency_key)) {
+        return sendTypedError(reply, 400, "invalid_form");
+      }
+      idempotencyKey = body.idempotency_key;
+    }
+    const scope = `${tenant}|${auth.user.username}|build`;
+    const buildInput = { contextRef, contextHash, dockerfilePath, sourceRevision, platform, target, args };
+    const requestKey = idempotencyKey === "envv2-auto"
+      ? mintIdempotencyKey(scope, buildInput) : idempotencyKey;
+    const requestId = mintIdempotencyKey(`${scope}|request`, requestKey);
+    const sourceId = mintIdempotencyKey(`${scope}|source`, requestKey);
+    const requestPayload = {
+      api_version: APPLICATION_API_CONTRACT_VERSION,
+      idempotency_key: requestKey,
+      build: {
+        request_id: requestId,
+        source: {
+          source_id: sourceId,
+          tenant,
+          context_ref: contextRef,
+          context_hash: contextHash,
+          dockerfile_path: dockerfilePath,
+          uploaded_by: uploadedBy,
+          source_revision: sourceRevision === "" ? null : sourceRevision,
+        },
+        target: target === "" ? null : target,
+        args,
+        platform,
+        secrets: [],
+      },
+    };
+    const parsed = ApplicationBuildCreateRequestSchema.safeParse(requestPayload);
+    if (!parsed.success) return sendTypedError(reply, 400, "invalid_form");
+    const forwarded = await forward(reply, auth, {
+      operationKey: "build:create",
+      method: "POST",
+      path: "/api/v1/builds",
+      body: JSON.stringify(parsed.data),
+    });
+    if (!forwarded.ok) return forwarded.reply;
+    const projected = projectBuildStatus(forwarded.result, { requestId, sourceId });
+    if (!projected.ok) return sendTypedError(reply, 503, projected.code);
+    audit(auth, "environment.build", projected.value.operation.build_id,
+      "新 Admin-Web 经 API002 提交运行时构建；进度以权威轮询为准");
+    return reply.send({ ok: true, ...projected.value, observedAt: new Date().toISOString() });
+  });
+
+  app.get("/api/v2/admin/environments/builds/:operationId", async (req, reply) => {
+    noStore(reply);
+    const auth = requireJsonRole("viewer")(req, reply);
+    if (!auth) return reply;
+    if (rejectQuery(req, reply)) return reply;
+    const operationId = (req.params as { operationId?: unknown }).operationId;
+    if (typeof operationId !== "string" || !ENV_ID_PATTERN.test(operationId)) {
+      return sendTypedError(reply, 400, "invalid_operation_id");
+    }
+    const forwarded = await forward(reply, auth, {
+      operationKey: "build:read",
+      method: "GET",
+      path: `/api/v1/builds/${encodeURIComponent(operationId)}`,
+    });
+    if (!forwarded.ok) return forwarded.reply;
+    const projected = projectBuildStatus(forwarded.result, { operationId });
+    if (!projected.ok) return sendTypedError(reply, 503, projected.code);
+    return reply.send({ ok: true, ...projected.value, observedAt: new Date().toISOString() });
   });
 
   // -- reads -------------------------------------------------------------------
@@ -269,7 +439,7 @@ export function registerEnvironmentsV2Routes(
       path: `/api/v1/environments/${encodeURIComponent(envId)}/operations/${encodeURIComponent(opId)}`,
     });
     if (!forwarded.ok) return forwarded.reply;
-    const projected = projectOperationPoll(forwarded.result, envId);
+    const projected = projectOperationPoll(forwarded.result, envId, opId);
     if (!projected.ok) return sendTypedError(reply, 503, projected.code);
     return reply.send({ ok: true, ...projected.value, observedAt: new Date().toISOString() });
   });
@@ -308,7 +478,7 @@ export function registerEnvironmentsV2Routes(
       path: `/api/v1/environments/${encodeURIComponent(envId)}/executions/${encodeURIComponent(executionId)}`,
     });
     if (!forwarded.ok) return forwarded.reply;
-    const projected = projectExecutionResult(forwarded.result, envId);
+    const projected = projectExecutionResult(forwarded.result, envId, executionId);
     if (!projected.ok) return sendTypedError(reply, 503, projected.code);
     return reply.send({ ok: true, ...projected.value, observedAt: new Date().toISOString() });
   });
@@ -329,7 +499,7 @@ export function registerEnvironmentsV2Routes(
       path: `/api/v1/environments/${encodeURIComponent(envId)}/executions/${encodeURIComponent(executionId)}/logs`,
     });
     if (!forwarded.ok) return forwarded.reply;
-    const projected = projectExecutionLogs(forwarded.result, envId);
+    const projected = projectExecutionLogs(forwarded.result, envId, executionId);
     if (!projected.ok) return sendTypedError(reply, 503, projected.code);
     return reply.send({ ok: true, ...projected.value, observedAt: new Date().toISOString() });
   });
@@ -347,9 +517,48 @@ export function registerEnvironmentsV2Routes(
       path: `/api/v1/environments/${encodeURIComponent(envId)}/checkpoint`,
     });
     if (!forwarded.ok) return forwarded.reply;
-    const projected = projectCheckpointSummary(forwarded.result, envId);
+    const projected = projectCheckpointSummary(forwarded.result, envId, tenantFilter(auth));
     if (!projected.ok) return sendTypedError(reply, 503, projected.code);
     return reply.send({ ok: true, ...projected.value, observedAt: new Date().toISOString() });
+  });
+
+  app.get("/api/v2/admin/environments/:envId/checkpoint/artifact", async (req, reply) => {
+    noStore(reply);
+    const auth = requireJsonRole("viewer")(req, reply);
+    if (!auth) return reply;
+    if (rejectQuery(req, reply)) return reply;
+    const envId = envIdOf(req);
+    if (envId === null) return sendTypedError(reply, 400, "invalid_env_id");
+    const summary = await forward(reply, auth, {
+      operationKey: "checkpoint:read",
+      method: "GET",
+      path: `/api/v1/environments/${encodeURIComponent(envId)}/checkpoint`,
+    });
+    if (!summary.ok) return summary.reply;
+    const projectedSummary = projectCheckpointSummary(summary.result, envId, tenantFilter(auth));
+    if (!projectedSummary.ok) return sendTypedError(reply, 503, projectedSummary.code);
+    const checkpoint = (projectedSummary.value.checkpoint as {
+      status: string;
+      current_checkpoint?: { checkpoint_id?: string } | null;
+    });
+    const checkpointId = checkpoint.current_checkpoint?.checkpoint_id;
+    if (checkpoint.status !== "current" || typeof checkpointId !== "string" || !ENV_ID_PATTERN.test(checkpointId)) {
+      return sendTypedError(reply, 404, "artifact_not_visible");
+    }
+    const forwarded = await forward(reply, auth, {
+      operationKey: "transient-evidence:read",
+      method: "GET",
+      path: `/api/v1/environments/${encodeURIComponent(envId)}/checkpoint/artifact`,
+    });
+    if (!forwarded.ok) return forwarded.reply;
+    const projected = projectCheckpointArtifact(forwarded.result, checkpointId);
+    if (!projected.ok) return sendTypedError(reply, 503, projected.code);
+    return reply.send({
+      ok: true,
+      checkpoint_id: checkpointId,
+      artifact: projected.value,
+      observedAt: new Date().toISOString(),
+    });
   });
 
   // -- mutations (session + CSRF + S0 contract validation before any CP byte) ---

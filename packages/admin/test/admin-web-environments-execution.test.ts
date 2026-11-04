@@ -396,6 +396,12 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       expect(wrongEnv.statusCode).toBe(503);
       expect(wrongEnv.json().error.code).toBe("object_mismatch");
 
+      // The operation envelope may be schema-valid and still belong to another URL object.
+      pollPayload = makePoll("env-1", "op-other", "ADMITTED", "accepted", "READY");
+      const wrongOperation = await app.inject({ method: "GET", url: "/api/v2/admin/environments/env-1/operations/op-1", headers: { cookie } });
+      expect(wrongOperation.statusCode).toBe(503);
+      expect(wrongOperation.json().error.code).toBe("object_mismatch");
+
       // Authority-side ambiguous error keeps the durable operation id for polling.
       const ambiguousError = {
         status: 409,
@@ -410,16 +416,17 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
   });
 
   it("execution history/result/logs are env-pinned and never mixed across environments", async () => {
-    const execution = {
+    let execution = {
       execution_id: "exec-1", env_id: "env-1", owner_id: "owner-1", generation: 1,
       agent_incarnation_id: "agent-1", op_id: "op-exec-1",
       spec: { command: ["echo", "hi"], timeout_seconds: 60, side_effects: "none", env: {}, workdir: null },
       status: "TERMINAL", gate_id: null, stdout_ref: "ref://stdout", stderr_ref: null, result: null,
     };
+    let logExecutionId = "exec-1";
     const h = await startHarness(async ({ path }) => {
       if (path === "/api/v1/environments/env-1/executions") return { status: 200, body: { ok: true, result: { api_version: API_VERSION, env_id: "env-1", executions: [execution] } } };
       if (path.endsWith("/executions/exec-1")) return { status: 200, body: { ok: true, result: { api_version: API_VERSION, execution, outcome: { operation_id: "op-exec-1", state: "succeeded", terminal: true, error: null } } } };
-      if (path.endsWith("/executions/exec-1/logs")) return { status: 200, body: { ok: true, result: { api_version: API_VERSION, env_id: "env-1", execution_id: "exec-1", entries: [{ at: "2026-11-03T00:00:00Z", stream: "stdout", text: "hi" }] } } };
+      if (path.endsWith("/executions/exec-1/logs")) return { status: 200, body: { ok: true, result: { api_version: API_VERSION, env_id: "env-1", execution_id: logExecutionId, entries: [{ at: "2026-11-03T00:00:00Z", stream: "stdout", text: "hi" }] } } };
       return unavailable;
     });
     const { app, cookie } = h;
@@ -435,6 +442,24 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       const logs = await app.inject({ method: "GET", url: "/api/v2/admin/environments/env-1/executions/exec-1/logs", headers: { cookie } });
       expect(logs.statusCode).toBe(200);
       expect(logs.json().entries).toEqual([{ at: "2026-11-03T00:00:00Z", stream: "stdout", text: "hi" }]);
+
+      // Schema-valid rows/responses for another URL object fail closed instead of projecting beneath the request.
+      execution = { ...execution, env_id: "env-other" };
+      const foreignHistoryRow = await app.inject({ method: "GET", url: "/api/v2/admin/environments/env-1/executions", headers: { cookie } });
+      expect(foreignHistoryRow.statusCode).toBe(503);
+      expect(foreignHistoryRow.json().error.code).toBe("object_mismatch");
+
+      execution = { ...execution, env_id: "env-1", execution_id: "exec-other" };
+      const wrongResultId = await app.inject({ method: "GET", url: "/api/v2/admin/environments/env-1/executions/exec-1", headers: { cookie } });
+      expect(wrongResultId.statusCode).toBe(503);
+      expect(wrongResultId.json().error.code).toBe("object_mismatch");
+      execution = { ...execution, execution_id: "exec-1" };
+
+      logExecutionId = "exec-other";
+      const wrongLogId = await app.inject({ method: "GET", url: "/api/v2/admin/environments/env-1/executions/exec-1/logs", headers: { cookie } });
+      expect(wrongLogId.statusCode).toBe(503);
+      expect(wrongLogId.json().error.code).toBe("object_mismatch");
+      logExecutionId = "exec-1";
 
       // Cross-environment execution record is refused.
       const foreign = await app.inject({ method: "GET", url: "/api/v2/admin/environments/env-2/executions/exec-1", headers: { cookie } });

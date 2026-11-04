@@ -48,6 +48,38 @@ export interface EnvironmentAccepted {
   outcome: { operation_id: string; state: string; terminal: boolean };
 }
 
+export interface ExecutionResult {
+  ok: true; observedAt: string;
+  execution: {
+    execution_id: string; env_id: string; owner_id: string; generation: number;
+    agent_incarnation_id: string; op_id: string; status: string;
+    spec: { command: string[]; timeout_seconds: number; side_effects: string; env: Record<string, string>; workdir?: string | null };
+    stdout_ref?: string | null; stderr_ref?: string | null; result?: unknown;
+  };
+  outcome: { operation_id: string; state: string; terminal: boolean; error?: { message?: string } | null };
+}
+
+export interface CheckpointArtifactAccess {
+  ok: true; checkpoint_id: string; observedAt: string;
+  artifact: { durable_ref: string; signed_url: string; expires_at: string };
+}
+
+export interface BuildContextUpload {
+  ok: true; uploaded: true; observedAt: string;
+  context_ref: string; context_hash: string; uploaded_by: string; dockerfile_path: string;
+}
+
+export interface BuildStatus {
+  ok: true; observedAt: string;
+  operation: {
+    build_id: string; source_id: string; request_id: string; phase: string;
+    platform: string; target?: string | null; args: Record<string, string>;
+    private_log_refs: string[]; private_evidence_ref?: string | null; error?: string | null;
+  };
+  runtime_revision?: { revision_id: string; state: string; manifest_digest?: string | null } | null;
+  private_evidence?: { log_refs: string[]; evidence_ref?: string | null } | null;
+}
+
 export const environmentsApi = {
   schema: () => requestEnvironmentJson<{ ok: true; revision: string; forms: unknown }>(
     "/api/v2/admin/environments/schema"),
@@ -55,6 +87,12 @@ export const environmentsApi = {
     "/api/v2/admin/environments"),
   detail: (envId: string) => requestEnvironmentJson<{ ok: true; environment: unknown; observedAt: string }>(
     `/api/v2/admin/environments/${enc(envId)}`),
+  uploadBuildContext: (payload: Record<string, unknown>) =>
+    requestEnvironmentJson<BuildContextUpload>("/api/v2/admin/environments/builds/context", { method: "POST", body: payload }),
+  createBuild: (payload: Record<string, unknown>) =>
+    requestEnvironmentJson<BuildStatus>("/api/v2/admin/environments/builds", { method: "POST", body: payload }),
+  buildStatus: (operationId: string) =>
+    requestEnvironmentJson<BuildStatus>(`/api/v2/admin/environments/builds/${enc(operationId)}`),
   create: (payload: Record<string, unknown>) =>
     requestEnvironmentJson<EnvironmentAccepted>("/api/v2/admin/environments", { method: "POST", body: payload }),
   execute: (envId: string, payload: Record<string, unknown>) =>
@@ -74,14 +112,15 @@ export const environmentsApi = {
     requestEnvironmentJson<{ ok: true; executions: unknown[]; observedAt: string }>(
       `/api/v2/admin/environments/${enc(envId)}/executions`),
   executionResult: (envId: string, executionId: string) =>
-    requestEnvironmentJson<{ ok: true; execution: unknown; outcome: unknown; observedAt: string }>(
-      `/api/v2/admin/environments/${enc(envId)}/executions/${enc(executionId)}`),
+    requestEnvironmentJson<ExecutionResult>(`/api/v2/admin/environments/${enc(envId)}/executions/${enc(executionId)}`),
   executionLogs: (envId: string, executionId: string) =>
     requestEnvironmentJson<{ ok: true; entries: { at: string; stream: string; text: string }[]; observedAt: string }>(
       `/api/v2/admin/environments/${enc(envId)}/executions/${enc(executionId)}/logs`),
   checkpoint: (envId: string) =>
     requestEnvironmentJson<{ ok: true; checkpoint: unknown; observedAt: string }>(
       `/api/v2/admin/environments/${enc(envId)}/checkpoint`),
+  checkpointArtifact: (envId: string) =>
+    requestEnvironmentJson<CheckpointArtifactAccess>(`/api/v2/admin/environments/${enc(envId)}/checkpoint/artifact`),
 };
 
 export type EnvironmentsApi = typeof environmentsApi;

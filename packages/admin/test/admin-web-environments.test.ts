@@ -91,6 +91,7 @@ describe("SEP04-B environments v2: schema, list/detail reads and route uniquenes
       expect(body).toMatchObject({
         ok: true, revision: "environments-json-v1",
         forms: {
+          build: { revision: "environment-build-json-v1", action: "build", destructive: false },
           create: { revision: "environment-create-json-v1", action: "create", destructive: false },
           execute: { revision: "environment-execute-json-v1" },
           lifecycle: {
