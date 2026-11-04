@@ -21,6 +21,8 @@ const revision = {
 
 describe("Job-from-Revision Admin-Web admission form", () => {
   it("accepts only an exact tenant-bound, completely platform-verified READY revision", () => {
+    const dotRevision = { runtime_revision: { ...revision.runtime_revision, revision_id: ".." } };
+    expect(verifiedReadyRevision(dotRevision, "tenant-a", "..")).toBeNull();
     expect(verifiedReadyRevision(revision, "tenant-a", "runtime-rev-01")?.revision_id).toBe("runtime-rev-01");
     expect(verifiedReadyRevision(revision, "tenant-b", "runtime-rev-01")).toBeNull();
     expect(verifiedReadyRevision(revision, "tenant-a", "other-revision")).toBeNull();
