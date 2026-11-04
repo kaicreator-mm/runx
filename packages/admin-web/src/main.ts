@@ -2,7 +2,7 @@ import { api, ApiFailure } from "./api.js";
 import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed, UsersFeed, IdentityForms } from "./api.js";
 import type { IdentityScreenHost } from "./screens/identity/types.js";
 import { ResourceLeasesScreen, ResourceNodesScreen, ResourceTopologyScreen } from "./screens/resources/screens.js";
-import { renderEnvironmentsScreen, renderEnvironmentDetail } from "./screens/environments/mod.js";
+import { renderEnvironmentsScreen, renderEnvironmentDetail, renderBuildDetail } from "./screens/environments/mod.js";
 import type { ScreenSession as EnvironmentScreenSession } from "./screens/environments/mod.js";
 import { renderMcpScreen } from "./screens/integrations/mcp.js";
 import { renderReportsScreen, renderReportDetail } from "./screens/integrations/reports.js";
@@ -225,7 +225,9 @@ async function jobCreate(main:HTMLElement):Promise<void> {
   main.append(panel);
   const checkRevision=async():Promise<boolean>=>{
     const id=revisionId.value.trim();
-    if(!id){status.className="error";status.textContent="请先填写 RuntimeRevision ID。";return false;}
+    if(!id||id==="."||id===".."||!/^[a-zA-Z0-9._:-]{1,256}$/.test(id)){
+      status.className="error";status.textContent="RuntimeRevision ID 无效；请填写合法 ID。";return false;
+    }
     check.disabled=true;
     try{
       const feed=await api.runtimeRevision(id);
@@ -520,14 +522,37 @@ async function environments(main:HTMLElement,executionView:boolean):Promise<void
     },
   };
   const query=new URLSearchParams(window.location.search);
+  const validId=(value:string|null):value is string =>
+    value!==null && value!=="." && value!==".." && /^[A-Za-z0-9_.:-]{1,128}$/.test(value);
   const envId=query.get("id");
-  if(envId!==null){
-    if(query.size!==1||!/^[A-Za-z0-9_.:-]{1,128}$/.test(envId)){
-      main.append(node("h1",executionView?"执行详情":"环境详情"));
-      displayError(main,"环境 ID 无效；请从环境列表进入。");
+  const executionId=query.get("execution");
+  const operationId=query.get("operation");
+  const buildId=query.get("build");
+  if(buildId!==null){
+    if(executionView||query.size!==1||!validId(buildId)){
+      main.append(node("h1","构建详情"));
+      displayError(main,"构建 ID 无效；请从构建历史进入。");
       return;
     }
-    await renderEnvironmentDetail(main,screenSession,envId);
+    await renderBuildDetail(main,buildId);
+    return;
+  }
+  if(envId!==null){
+    const hasExecution=executionId!==null;
+    const hasOperation=operationId!==null;
+    const expectedSize=1+(hasExecution?1:0)+(hasOperation?1:0);
+    const invalidSelection=
+      (hasExecution&&(!executionView||hasOperation||!validId(executionId)))||
+      (hasOperation&&(executionView||!validId(operationId)));
+    if(!validId(envId)||query.size!==expectedSize||invalidSelection){
+      main.append(node("h1",executionView?"执行详情":"环境详情"));
+      displayError(main,"环境或详情 ID 无效；请从环境列表进入。");
+      return;
+    }
+    await renderEnvironmentDetail(main,screenSession,envId,{
+      ...(hasExecution?{executionId:executionId!}:{}),
+      ...(hasOperation?{operationId:operationId!}:{}),
+    });
     return;
   }
   if(query.size!==0){
