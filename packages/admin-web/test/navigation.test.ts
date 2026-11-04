@@ -17,7 +17,7 @@ describe("SEP04-I standalone Admin-Web navigation and module serving",()=>{
       'else if(safeRoute==="/integrations")await integrations(main)',
       'else if(safeRoute==="/users")await identityUsers(main,identityHost)',
     ]) expect(main).toContain(fragment);
-    expect(main).toContain('(route!=="/users"||context.principal.role==="admin")');
+    expect(main).toContain('(route==="/users"&&context.principal.role!=="admin")');
   });
 
   it("serves each nested runtime module and the /users hard-refresh route",()=>{

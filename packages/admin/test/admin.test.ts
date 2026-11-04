@@ -807,7 +807,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
     }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
       { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "img.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-      { nodeImages: handle },
+      { nodeImages: handle, providers: [{ name: "aliyun", real: true }] },
     );
     try {
       await app.ready();

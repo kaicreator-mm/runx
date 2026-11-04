@@ -620,20 +620,14 @@ export function createAdminServer(
     return reply.status(answer.status).send(answer.body);
   });
 
-  // Transitional SSR UI is retained only for the legacy mode. When the
-  // Admin-Web shell is enabled, this entire router is omitted from composition.
-  if (!config.enableAdminWebShell) {
-    // ---- UX001 Environment Management UI (S4 SECOND holder, #129) -----------
-    // Additive registration only, through the shared ui/ seam: the legacy routes
-    // and the API002 block above are untouched. UX002 (S4 third holder) later
-    // registers with exactly one additional createUiRouter().use(...) call here.
-    // Nav: the registered modules' entries append through the EXISTING extraNav
-    // plumbing (same mechanism as 审计/自检) so every page — legacy and UI —
-    // renders the identical nav; the shared pages.ts NAV_GROUPS stay untouched.
-    // Data path (binding Q1-A): every UI read/mutation goes through the real
-    // API002 route stack via app.inject with the page request's session cookie
-    // (and Authorization) forwarded; forwarded mutations carry the page request's
-    // _csrf. UI code never imports domain services or the CP client.
+  // UX001/UX002/W01 UI modules register through the shared ui/ seam. In the
+  // legacy mode every module route (SSR GET pages + POST actions) lands on the
+  // app. In the Admin-Web shell composition the modules still register, but
+  // through the bounded route-registration filter (legacyRouteApp): their SSR
+  // GET pages are omitted while every legacy POST action (POST /environments
+  // and its lifecycle siblings, POST /workloads/new, ...) remains registered
+  // per the frozen 98-route disposition (COMPATIBILITY_API_WITH_SUNSET).
+  {
     const uiParseJson = (raw: string | Buffer | null): unknown => {
       if (raw == null) return undefined;
       try {
@@ -653,7 +647,7 @@ export function createAdminServer(
     // legacy /jobs/new and /environments routes unchanged.
     uiRouter.use(workloadCreateUiModule());
     uiRouter.registerAll({
-      app,
+      app: legacyRouteApp,
       page,
       requireRole,
       csrfField,
