@@ -24,6 +24,8 @@ const staticTypes = {
   "/form.js": "text/javascript; charset=utf-8",
   "/environment-projection.js": "text/javascript; charset=utf-8",
   "/search.js": "text/javascript; charset=utf-8",
+  "/legacy-route-map.js": "text/javascript; charset=utf-8",
+  "/screens/jobs/create.js": "text/javascript; charset=utf-8",
   "/app.css": "text/css; charset=utf-8",
   "/index.html": "text/html; charset=utf-8",
   "/screens/resources/screens.js": "text/javascript; charset=utf-8",
@@ -78,7 +80,11 @@ createServer(async (req,res)=>{
   }
   if (req.method !== "GET" && req.method !== "HEAD"){jsonError(res,405,"method_not_allowed");return;}
   const path=Object.hasOwn(staticTypes,url.pathname) ? url.pathname :
-    ["/","/jobs","/capabilities","/settings","/audit","/resources","/environments","/executions","/tokens","/integrations","/images","/ssh-keys","/pool","/search","/account","/users"].includes(url.pathname) ? "/index.html" : null;
+    (["/","/login","/jobs","/jobs/new","/capabilities","/settings","/audit","/resources","/environments","/executions","/tokens","/integrations","/images","/ssh-keys","/pool","/search","/account","/users"].includes(url.pathname) ||
+      /^\\/jobs\\/[^/]+$/.test(url.pathname) || /^\\/environments\\/[^/]+(?:\\/executions(?:\\/[^/]+)?|\\/operations\\/[^/]+)?$/.test(url.pathname) ||
+      /^\\/environments\\/builds\\/[^/]+$/.test(url.pathname) || /^\\/images\\/[^/]+$/.test(url.pathname) ||
+      /^\\/instances\\/[^/]+$/.test(url.pathname) || /^\\/reports\\/[^/]+$/.test(url.pathname) ||
+      ["/leases","/nodes","/network","/storage","/topo","/woodpecker","/market","/selftest","/reports","/v06","/workloads/new","/environments/new"].includes(url.pathname)) ? "/index.html" : null;
   if (!path){jsonError(res,404,"not_found");return;}
   try {
     const data=await readFile(join(dist,path.slice(1)));

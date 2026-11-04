@@ -5,18 +5,20 @@ import { ResourceLeasesScreen, ResourceNodesScreen, ResourceTopologyScreen } fro
 import { renderEnvironmentsScreen, renderEnvironmentDetail } from "./screens/environments/mod.js";
 import type { ScreenSession as EnvironmentScreenSession } from "./screens/environments/mod.js";
 import { renderMcpScreen } from "./screens/integrations/mcp.js";
-import { renderReportsScreen } from "./screens/integrations/reports.js";
+import { renderReportsScreen, renderReportDetail } from "./screens/integrations/reports.js";
 import { renderVerificationScreen } from "./screens/integrations/verification.js";
 import { renderCreateUserForm } from "./screens/identity/create-user.js";
 import { renderUiForm } from "./form.js";
 import { projectAdminSearch, validSearchQuery } from "./search.js";
+import { mapLegacyAdminPath } from "./legacy-route-map.js";
+import { buildJobFromRevisionRequest, parseAcceptedJobFromRevision, verifiedReadyRevision } from "./screens/jobs/create.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys" | "/pool" | "/search" | "/account";
+type Route = "/" | "/jobs" | "/jobs/new" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys" | "/pool" | "/search" | "/account";
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "Woodpecker", "/images": "镜像管理", "/ssh-keys": "SSH 公钥", "/pool": "固定资源池", "/search": "搜索", "/account": "我的账号",
+  "/": "总览", "/jobs": "任务", "/jobs/new": "创建任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "Woodpecker", "/images": "镜像管理", "/ssh-keys": "SSH 公钥", "/pool": "固定资源池", "/search": "搜索", "/account": "我的账号",
 };
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
@@ -89,6 +91,7 @@ function shell(context:Bootstrap):HTMLElement {
     if(route==="/audit"&&context.principal.role!=="admin")continue;
     if(route==="/users"&&context.principal.role!=="admin")continue;
     if(route==="/tokens"&&context.principal.role==="viewer")continue;
+    if(route==="/jobs/new"&&context.principal.role==="viewer")continue;
     const b=node("button",label);b.type="button";
     b.setAttribute("data-route",route);
     b.addEventListener("click",()=>{ window.history.pushState(null,"",route);void renderRoute(); });
@@ -156,6 +159,9 @@ async function overview(main:HTMLElement):Promise<void> {
 }
 async function jobs(main:HTMLElement):Promise<void> {
   main.append(node("h1","任务列表"));
+  const create=node("button","基于已验证修订创建任务");create.className="secondary";
+  create.addEventListener("click",()=>{window.history.pushState(null,"","/jobs/new");void renderRoute();});
+  main.append(create);
   const select=node("select");select.setAttribute("aria-label","按任务状态筛选");
   select.append(new Option("全部状态",""));
   for(const s of ["Queued","Placing","Acquiring","Preparing","Running","Collecting","Completed","Failed","Interrupted","Cancelled"])select.add(new Option(s,s));
@@ -180,6 +186,97 @@ async function jobs(main:HTMLElement):Promise<void> {
     content.replaceChildren(node("p",`观测时间：${data.observedAt}`,"muted"),table);
   });
   select.addEventListener("change",()=>{void draw();});await draw();
+}
+async function jobCreate(main:HTMLElement):Promise<void> {
+  if(session?.principal.role==="viewer") {
+    displayError(main,"当前只读角色不能创建任务。");
+    return;
+  }
+  main.append(node("h1","基于已验证修订创建任务"));
+  main.append(node("p","只接受当前租户已完整发布并经平台验证的 READY RuntimeRevision。镜像、digest、租户与角色均由服务端权威确定。","muted"));
+  const panel=node("section",undefined,"panel");
+  const status=node("p","先输入 RuntimeRevision ID 并检查权威 READY 状态。","muted");
+  const form=node("form",undefined,"form-grid");
+  const makeField=(labelText:string,type:string,value:string,min?:string,max?:string,step?:string)=>{
+    const label=node("label",undefined,"form-field");
+    label.append(node("span",labelText));
+    const input=node("input");input.type=type;input.value=value;
+    if(min!==undefined)input.min=min;if(max!==undefined)input.max=max;if(step!==undefined)input.step=step;
+    input.required=true;label.append(input);form.append(label);return input;
+  };
+  const revisionId=makeField("RuntimeRevision ID","text","","","","");
+  revisionId.maxLength=256;revisionId.autocomplete="off";
+  const idempotency=makeField("幂等键（失败重试保持不变）","text","ui-workload-"+window.crypto.randomUUID());
+  idempotency.maxLength=128;idempotency.readOnly=true;
+  const rotate=node("button","生成新的幂等键");rotate.type="button";rotate.className="secondary";
+  rotate.addEventListener("click",()=>{idempotency.value="ui-workload-"+window.crypto.randomUUID();});
+  form.append(rotate);
+  const cpu=makeField("vCPU","number","1","1","128","1");
+  const memory=makeField("内存 GiB","number","2","0.5","512","0.5");
+  const maxSeconds=makeField("最长运行秒数","number","600","1","86400","1");
+  const timeoutSeconds=makeField("命令超时秒数","number","600","1","86400","1");
+  const argvLabel=node("label",undefined,"form-field");argvLabel.append(node("span","执行参数（每行一个 argv token；不执行 shell 拼接）"));
+  const argv=node("textarea");argv.rows=4;argv.value="node\n--version";argv.required=true;argvLabel.append(argv);form.append(argvLabel);
+  const actions=node("div");actions.className="form-field";
+  const check=node("button","检查 READY 修订");check.type="button";check.className="secondary";
+  const submit=node("button","提交任务");submit.type="submit";
+  actions.append(check,submit);form.append(actions);
+  panel.append(status,form);
+  main.append(panel);
+  const checkRevision=async():Promise<boolean>=>{
+    const id=revisionId.value.trim();
+    if(!id){status.className="error";status.textContent="请先填写 RuntimeRevision ID。";return false;}
+    check.disabled=true;
+    try{
+      const feed=await api.runtimeRevision(id);
+      const ready=verifiedReadyRevision(feed,session!.principal.tenant,id);
+      if(!ready){status.className="error";status.textContent="修订不可见或尚未达到完整平台验证的 READY 状态；禁止提交。";return false;}
+      status.className="status-healthy";
+      status.textContent="已确认 READY 修订 "+ready.revision_id+"（验证时间 "+ready.verified_at+"）。提交时控制面仍会重新校验。";
+      return true;
+    }catch(error){
+      status.className="error";
+      status.textContent=error instanceof ApiFailure?
+        "无法确认修订状态（"+error.code+"）；不能将未知当作 READY。":
+        "管理 API 不可用；不能将未知当作 READY。";
+      return false;
+    }finally{check.disabled=false;}
+  };
+  check.addEventListener("click",()=>{void checkRevision();});
+  form.addEventListener("submit",event=>{
+    event.preventDefault();
+    void (async()=>{
+      const built=buildJobFromRevisionRequest({
+        revisionId:revisionId.value.trim(),idempotencyKey:idempotency.value,
+        cpu:cpu.value,memoryGiB:memory.value,maxSeconds:maxSeconds.value,
+        timeoutSeconds:timeoutSeconds.value,argv:argv.value,
+      });
+      if(!built.ok){
+        status.className="error";
+        status.textContent="任务参数无效（"+built.code+"）；请检查资源范围与 argv 行数。";
+        return;
+      }
+      if(!(await checkRevision()))return;
+      submit.disabled=true;
+      try{
+        const response=await api.createJobFromRevision({...built.request,_csrf:session!.csrfToken!});
+        const accepted=parseAcceptedJobFromRevision(response.result,{
+          revisionId:built.request.revision_id,idempotencyKey:built.request.idempotency_key,
+        });
+        if(!accepted)throw new Error("invalid_job_from_revision_acceptance");
+        status.className="status-healthy";
+        status.textContent=(accepted.created?"新任务已受理":"相同幂等键已存在，返回原任务")+
+          "（Queued，非终态；受理时间 "+accepted.acceptedAt+"）。";
+        const link=node("a","查看任务详情");link.href="/jobs?id="+encodeURIComponent(accepted.jobId);
+        panel.append(link);
+      }catch(error){
+        status.className="error";
+        status.textContent=error instanceof ApiFailure?
+          "提交未确认（"+error.code+"）。请先按同一幂等键重新读取任务状态，不要换键重复创建。":
+          "提交结果未知。请按同一幂等键重新读取任务状态，不要换键重复创建。";
+      }finally{submit.disabled=false;}
+    })();
+  });
 }
 async function jobDetail(main:HTMLElement,id:string):Promise<void> {
   main.append(node("h1","任务详情"));
@@ -279,6 +376,11 @@ async function images(main:HTMLElement):Promise<void> {
       !Array.isArray(feed.providers)||!feed.schema?.revision)throw Error("invalid_images");
     const note=node("p",
       `租户：${feed.tenant} · 当前激活修订：${feed.activeRevisionId??"未设置"} · 观测时间：${feed.observedAt}`,"muted");
+    const selectedRevision=new URLSearchParams(window.location.search).get("revision");
+    if(selectedRevision!==null){
+      const found=feed.revisions.some(rev=>rev.revision_id===selectedRevision);
+      note.textContent+=found?" · 已定位修订："+selectedRevision:" · 目标修订不可见或不存在："+selectedRevision;
+    }
     const rows=feed.revisions.flatMap(rev=>rev.images.map(image=>[
       rev.revision_id,image.provider,image.region,image.image_id,rev.created_at,
     ]));
@@ -361,6 +463,8 @@ async function resources(main:HTMLElement):Promise<void> {
   main.append(node("h1","资源、Lease 与拓扑"));
   main.append(node("p","租约、固定池节点与拓扑均来自服务端权威 JSON 投影；未知数据不会被显示为零或健康。","muted"));
   const principal={role:session!.principal.role,csrfToken:session!.csrfToken!};
+  const selectedInstance=new URLSearchParams(window.location.search).get("instance");
+  if(selectedInstance!==null)main.append(node("p","旧实例详情链接已映射到资源视图；目标实例："+selectedInstance+"。","muted"));
   const leases=node("section",undefined,"panel");
   leases.append(node("h2","租约与安全操作"));
   const nodes=node("section",undefined,"panel");
@@ -582,6 +686,11 @@ async function integrations(main:HTMLElement):Promise<void> {
   const reportsPanel=node("section",undefined,"panel");
   main.append(reportsPanel);
   await renderReportsScreen(reportsPanel);
+  const reportName=new URLSearchParams(window.location.search).get("report");
+  if(reportName!==null)await renderReportDetail(reportsPanel,reportName);
+  const panelKind=new URLSearchParams(window.location.search).get("panel");
+  if(panelKind==="market")reportsPanel.prepend(node("p","报价轮询的权威 JSON 控制契约尚未纳入 SEP05 冻结写集；当前状态为未知，未触发任何轮询操作。","error"));
+  if(panelKind==="selftest")reportsPanel.prepend(node("p","自检执行需要独立的 JSON 控制契约与安全门；当前 Admin-Web 不会通过旧 SSR 页面执行自检。","error"));
   const verificationPanel=node("section",undefined,"panel");
   main.append(verificationPanel);
   await renderVerificationScreen(verificationPanel);
@@ -764,18 +873,26 @@ async function identityAccount(main:HTMLElement,host:IdentityScreenHost):Promise
 async function renderRoute():Promise<void> {
   const context=session;
   if(!context){ loginView();return; }
+  const mapped=mapLegacyAdminPath(window.location.pathname);
+  if(mapped!==null&&mapped!==window.location.pathname)
+    window.history.replaceState(null,"",mapped);
   const route=window.location.pathname as Route;
-  const safeRoute=(route in ROUTES && (route!=="/capabilities"||context.capabilities.v06Projection) &&
-    (route!=="/audit"||context.principal.role==="admin") &&
-    (route!=="/users"||context.principal.role==="admin") &&
-    (route!=="/tokens"||context.principal.role!=="viewer"))
-    ? route:"/";
+  const knownRoute=Object.hasOwn(ROUTES,route);
+  const denied=(route==="/capabilities"&&!context.capabilities.v06Projection)||
+    (route==="/audit"&&context.principal.role!=="admin")||
+    (route==="/users"&&context.principal.role!=="admin")||
+    (route==="/tokens"&&context.principal.role==="viewer")||
+    (route==="/jobs/new"&&context.principal.role==="viewer");
+  const safeRoute=knownRoute&&!denied?route:null;
   const layout=shell(context);
   root!.replaceChildren(layout);
   for(const btn of layout.querySelectorAll<HTMLButtonElement>("[data-route]"))
     if(btn.dataset.route===safeRoute)btn.setAttribute("aria-current","page");
   const main=layout.querySelector<HTMLElement>("#main")!;
+  if(!knownRoute){displayError(main,"页面不存在或尚未迁移到 Admin-Web；未回退到旧 SSR 页面。");return;}
+  if(denied){displayError(main,"当前角色无权访问此页面。");return;}
   if(safeRoute==="/search")await searchPage(main);
+  else if(safeRoute==="/jobs/new")await jobCreate(main);
   else if(safeRoute==="/jobs"){
     const query=new URLSearchParams(window.location.search);
     const id=query.get("id");

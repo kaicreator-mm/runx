@@ -23,6 +23,10 @@ export interface JobLogsFeed {
   ok:true;observedAt:string;nextCursor:number|null;
   logs:{seq:number;stream:string;text:string;at:string|null}[];
 }
+export interface JobFromRevisionResult {
+  api_version:string;revision_id:string;idempotency_key:string;job_id:string;
+  fingerprint:string;created:boolean;accepted_at:string;
+}
 
 export interface EnvironmentFeed { environments:unknown[] }
 export interface ImageRevision {
@@ -151,6 +155,10 @@ export const api = {
   leases: () => requestJson<LeaseFeed>("/api/v2/admin/leases"),
   environments: () => requestJson<EnvironmentFeed>("/api/v1/environments"),
   jobs: (state = "") => requestJson<JobFeed>("/api/v2/admin/jobs" + (state ? "?state=" + encodeURIComponent(state) : "")),
+  runtimeRevision: (id:string) => requestJson<unknown>(
+    "/api/v1/runtime-revisions/"+encodeURIComponent(id).replace(/\\./g,"%2E")),
+  createJobFromRevision: (body:Record<string,unknown>) =>
+    requestJson<{ok:true;result:JobFromRevisionResult}>("/api/v1/jobs/from-revision",{method:"POST",body}),
   jobDetail: (id:string) => requestJson<JobDetailFeed>(
     "/api/v2/admin/jobs/"+encodeURIComponent(id).replace(/\./g,"%2E")),
   jobLogs: (id:string,afterSeq?:number) => requestJson<JobLogsFeed>(
