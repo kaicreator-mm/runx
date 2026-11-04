@@ -576,7 +576,7 @@ async function renderLocalNodesPanel(main:HTMLElement):Promise<void> {
         `${item.cpu}C / ${item.memory_gib}GiB`,item.arch,item.started_at??"—"])row.append(node("td",value));
       const actions=node("td");
       if(item.running&&canOperate){
-        const stop=node("button","停止");stop.className="danger";
+        const stop=node("button","停止");stop.type="button";stop.className="danger";
         stop.addEventListener("click",()=>{
           if(!window.confirm(`确认停止本机节点 ${item.node_id}？`))return;
           stop.disabled=true;
