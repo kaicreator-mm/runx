@@ -563,6 +563,7 @@ async function renderLocalNodesPanel(main:HTMLElement):Promise<void> {
       return;
     }
     const table=node("table"),thead=node("thead"),headRow=node("tr"),tbody=node("tbody");
+    const feedback=node("p");feedback.setAttribute("role","status");
     for(const label of ["节点","状态","容量","架构","启动时间","操作"])headRow.append(node("th",label));
     thead.append(headRow);
     const canOperate=session?.principal.role==="admin"||session?.principal.role==="operator";
@@ -595,7 +596,6 @@ async function renderLocalNodesPanel(main:HTMLElement):Promise<void> {
       row.append(actions);tbody.append(row);
     }
     table.append(thead,tbody);
-    const feedback=node("p");feedback.setAttribute("role","status");
     panel.replaceChildren(node("h2","本机 Agent 节点"),table);
     if(feed.nodes.length===0)panel.append(node("p","当前没有已启动的本机 Agent 节点。","muted"));
     if(!canOperate){
@@ -894,14 +894,15 @@ async function renderMarketPanel(main:HTMLElement):Promise<void> {
 async function renderSelfTestPanel(main:HTMLElement):Promise<void> {
   const panel=node("section",undefined,"panel");
   main.append(panel);
+  if(session?.principal.role!=="admin"){
+    panel.append(node("h2","本地自检"),node("p","自检仅对管理员开放。","muted"));
+    return;
+  }
   await requireData<SelfTestFeed>(panel,api.selfTestStatus,feed=>{
     panel.replaceChildren(node("h2","本地自检"));
     if(!feed.available){
       panel.append(node("p","UNKNOWN / unavailable：当前部署未注入本地自检运行时；没有执行任何测试。","error"));
       return;
-    }
-    if(session?.principal.role!=="admin"){
-      panel.append(node("p","自检仅对管理员开放。","muted"));return;
     }
     panel.append(node("p","在隔离临时环境中执行提交、调度、执行、日志、产物与释放检查；不会自动运行。","muted"));
     const button=node("button","运行本地自检");button.type="button";
