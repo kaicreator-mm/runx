@@ -279,6 +279,8 @@ export interface ScreenPrincipal { role: AdminRole; csrfToken: string }
 
 export interface ResourceScreenDeps {
   principal: ScreenPrincipal;
+  /** Optional resource ID selected by a legacy instance deep link. */
+  selectedResourceId?: string | null;
   /** Confirmation gate for release/SSH actions; defaults to window.confirm. */
   confirm?: (message: string) => boolean;
   /** Opens the WebSSH terminal URL; defaults to window.open(url, "_blank"). */
@@ -326,12 +328,14 @@ function failureMessage(error: unknown): string {
 abstract class ResourceScreen {
   protected readonly api: ResourceApi;
   protected readonly principal: ScreenPrincipal;
+  protected readonly selectedResourceId: string | null;
   private readonly confirmGate: (message: string) => boolean;
   protected readonly openUrl: (url: string) => void;
 
   constructor(deps: ResourceScreenDeps, api: ResourceApi = resourceApi) {
     this.api = api;
     this.principal = deps.principal;
+    this.selectedResourceId = deps.selectedResourceId ?? null;
     this.confirmGate = deps.confirm ?? ((message: string) => window.confirm(message));
     this.openUrl = deps.openUrl ?? ((url: string) => { window.open(url, "_blank", "noopener"); });
   }
@@ -366,7 +370,24 @@ export class ResourceLeasesScreen extends ResourceScreen {
     }));
     const tbodyRows = table.querySelectorAll<HTMLTableRowElement>("tbody tr");
     feed.leases.forEach((lease, index) => this.attachActions(tbodyRows[index]?.lastElementChild ?? null, lease, container));
+    const selectedPanel = this.selectedResourceId === null ? null : el("section", undefined, "panel");
+    if (selectedPanel && this.selectedResourceId !== null) {
+      const selected = feed.leases.filter(lease => lease.resourceId === this.selectedResourceId);
+      selectedPanel.append(el("h3", `实例 ${this.selectedResourceId}`));
+      if (selected.length === 0) {
+        selectedPanel.append(el("p", "目标实例不存在或当前租户不可见。", "error"));
+      } else {
+        for (const lease of selected) {
+          selectedPanel.append(
+            el("p", `租约 ${lease.id} · ${lease.state}`),
+            el("p", `${lease.provider} · ${lease.resourceClass} · ${lease.region ?? "未知区域"} · ${lease.purpose ?? "未知用途"}`, "muted"),
+            el("p", `到期时间：${lease.expiresAt ?? "未知"}`, "muted"),
+          );
+        }
+      }
+    }
     container.replaceChildren(head, table,
+      ...(selectedPanel ? [selectedPanel] : []),
       el("p", "释放、网页终端与 SSH 放行均需服务端重新鉴权；操作后请重新读取状态。", "muted"));
   }
 
