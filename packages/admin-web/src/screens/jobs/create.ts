@@ -38,7 +38,9 @@ function record(value: unknown): value is Record<string, unknown> {
 
 /** Client-side display gate only. The signed API/CP revalidates at admission. */
 export function verifiedReadyRevision(value: unknown, tenant: string, revisionId: string): VerifiedReadyRevision | null {
-  if (!record(value) || tenant.length === 0 || revisionId.length === 0) return null;
+  if (!record(value) || tenant.length === 0 || revisionId.length === 0 ||
+      revisionId === "." || revisionId === ".." || revisionId.length > 256 ||
+      !/^[a-zA-Z0-9._:-]+$/.test(revisionId)) return null;
   const revision = record(value["runtime_revision"]) ? value["runtime_revision"] : value;
   if (!record(revision) || revision["tenant"] !== tenant || revision["revision_id"] !== revisionId ||
       revision["state"] !== "READY") return null;
