@@ -187,7 +187,7 @@ export const registerMarketRoutes: AdminRouteRegistrar = (app, ctx) => {
     if (!runtime.marketPoller) return reply.status(404).send({ error: { code: "not_found", message: "market poller not injected" } });
     const body = (req.body ?? {}) as Record<string, string>;
     const seconds = Number(body.interval_seconds);
-    if (!Number.isFinite(seconds) || seconds < 30 || seconds > 86400) {
+    if (!Number.isSafeInteger(seconds) || seconds < 30 || seconds > 86400) {
       return json
         ? reply.status(422).send({ ok: false, error: { code: "invalid_interval" } })
         : reply.redirect("/market?err=" + encodeURIComponent("轮询间隔需在 30 秒 - 86400 秒之间"));
