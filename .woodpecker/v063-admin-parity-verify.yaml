@@ -3,14 +3,14 @@
 # Manual exact-SHA gate: do not run on push before the required local preflight.
 when:
   - event: manual
-    branch: "task/v0.6.3-sep04-i-r1"
+    branch: "task/v0.6.3-sep05-r1"
 
 steps:
   - name: json-web-boundary
     image: /bin/bash
     commands:
       - test "$CI_REPO" = "kaicreator-mm/runx"
-      - test "$CI_COMMIT_BRANCH" = "task/v0.6.3-sep04-i-r1"
+      - test "$CI_COMMIT_BRANCH" = "task/v0.6.3-sep05-r1"
       - test "$(git rev-parse HEAD)" = "$CI_COMMIT_SHA"
       - 'node -e "process.exit(parseInt(process.versions.node, 10) >= 24 ? 0 : 1)"'
       - export COREPACK_ENV_FILE=0 COREPACK_NPM_REGISTRY=http://host.docker.internal:14873 npm_config_registry=http://host.docker.internal:14873
