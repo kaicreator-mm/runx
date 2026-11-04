@@ -38,10 +38,14 @@ export interface MarketRegionOffer {
   instance_type:string;vcpu:number;memory_gib:number;price_per_hour:number;
   currency:string;billing:string;interruption_rate:number|null;
 }
+export interface MarketHistoryPoint {
+  at:string;regions:{provider:string;region:string;min_spot:number|null}[];
+}
 export interface MarketPollerStatus {
   running:boolean;intervalMs:number;runs:number;durationMs:number|null;
   lastRunAt:string|null;lastError:string|null;
   regions:{provider:string;region:string;offers:number;error:string|null;top:MarketRegionOffer[]}[];
+  history?:MarketHistoryPoint[];
 }
 export interface MarketPollerFeed {
   ok:true;available:boolean;status:MarketPollerStatus|null;
