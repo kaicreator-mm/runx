@@ -141,6 +141,12 @@ describe("bounded legacy JSON compatibility controls", () => {
       });
       expect(invalidNodeStart.statusCode).toBe(422);
       expect(startNode).not.toHaveBeenCalled();
+      const infiniteMemory = await server.app.inject({
+        method: "POST", url: "/nodes/start", headers,
+        payload: { _csrf: server.csrf, node_id: "local-infinite", cpu: 4, memory_gib: "Infinity", arch: "x86_64" },
+      });
+      expect(infiniteMemory.statusCode).toBe(422);
+      expect(startNode).not.toHaveBeenCalled();
 
       const nodeStart = await server.app.inject({
         method: "POST", url: "/nodes/start", headers,
