@@ -197,9 +197,12 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
     // without using the filtered GET select. Authorize the actual active
     // Lease BEFORE the cloud image side effect; foreign and absent targets
     // deliberately share the same denial (no existence oracle).
-    const targetLeasesRaw = (await cp.listLeases().catch((err) => {
-      throw new EcfError("provider_error", cpError(err));
-    })) as { leases?: LeaseLike[] } | LeaseLike[];
+    let targetLeasesRaw: { leases?: LeaseLike[] } | LeaseLike[];
+    try {
+      targetLeasesRaw = await cp.listLeases() as { leases?: LeaseLike[] } | LeaseLike[];
+    } catch {
+      return reply.redirect("/images?err=" + encodeURIComponent("无法确认实例归属；未发起构建"));
+    }
     const authorizedTarget = asArray<LeaseLike>(targetLeasesRaw, "leases").some((l) =>
       leaseTenant(l) === tenantFilter(auth) &&
       l.resource_id === instanceId &&
@@ -215,8 +218,8 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
       return reply.redirect(
         "/images?ok=" + encodeURIComponent(`构建已发起（${build.provider}/${build.region}，镜像 ${build.image_id ?? "创建中"}）——任务可能需要几分钟，点击“刷新镜像状态”查看进度`),
       );
-    } catch (err) {
-      return reply.redirect("/images?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    } catch {
+      return reply.redirect("/images?err=" + encodeURIComponent("构建结果未确认；请刷新镜像状态"));
     }
   });
 
@@ -252,8 +255,8 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
       });
       audit(auth, "image.bakeFull", name, `一键构建（${provider}/${region}，等待 ${waitMinutes} 分钟）`);
       return reply.redirect("/images?ok=" + encodeURIComponent(`一键构建已发起（${build.id}）：开临时实例 → 执行脚本 → 固化镜像，点击“刷新镜像状态”查看进度`));
-    } catch (err) {
-      return reply.redirect("/images?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    } catch {
+      return reply.redirect("/images?err=" + encodeURIComponent("一键构建结果未确认；请刷新镜像状态"));
     }
   });
 };
