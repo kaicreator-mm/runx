@@ -84,7 +84,7 @@ createServer(async (req,res)=>{
   let url;
   try { url = new URL(req.url ?? "/", "http://localhost"); }
   catch { jsonError(res,400,"invalid_url");return; }
-  if (url.pathname.startsWith("/api/")) {
+  if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
     if(!["GET","POST","HEAD"].includes(req.method??"")){jsonError(res,405,"method_not_allowed");return;}
     proxyApi(req,res);return;
   }
