@@ -19,7 +19,7 @@ pnpm --filter @ecf/admin-web dev:serve
 ## Admin 同源生产组合
 
 - Admin 进程设置 `ECF_ADMIN_WEB_JSON=1` 后，同时启用 successor JSON routes 与 Admin-Web 静态 shell。默认静态目录为 `packages/admin-web/dist/`；需要时可通过可信进程配置 `ECF_ADMIN_WEB_DIST_DIR` 指定，不接受请求参数覆盖。
-- Admin Fastify 在同一 origin 直接提供静态文件和 SPA shell。浏览器 GET 由 Admin-Web 接管；旧 Fastify SSR presentation 与 transitional `uiRouter` 不再向浏览器暴露。
+- Admin Fastify 在同一 origin 直接提供静态文件和 SPA shell。启用 shell 时，legacy SSR 页面 GET handler 不再注册，transitional `uiRouter` 也不再注册；仅保留 `/market`、`/nodes`、`/selftest` 三个 JSON-only 兼容读取以及 41 条受原有安全边界约束的 POST 兼容动作。浏览器 GET 由 Admin-Web 接管。
 - `/api`、`/api/**` 永不进入 SPA fallback，继续由现有 JSON/API registrars 处理；未知 API 路径保持 API 404。
 - `GET /market`、`GET /nodes`、`GET /selftest` 仅在 `Accept: application/json` 时进入受保护的兼容读取；普通浏览器导航返回 Admin-Web shell。对应 POST 仍使用原有 RBAC、session/CSRF 与审计权威，并以 JSON 响应供 Admin-Web 使用。
 - `POST /images/build` 与 `POST /images/bake-full` 保留为有明确 sunset 条件的兼容动作。Admin-Web 使用同源表单、会话 CSRF、管理员角色检查和显式费用确认；构建候选仅从当前租户可见的 Bound/Active lease 读取，服务端仍重新验证，不创建第二套云操作 authority。
