@@ -23,7 +23,7 @@ export const registerNodeRoutes: AdminRouteRegistrar = (app, ctx) => {
   app.get("/nodes", async (req, reply) => {
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
-    if (wantsJson(req)) {
+    if (wantsJson(req) || ctx.config.enableAdminWebShell) {
       reply.header("cache-control", "no-store");
       if (!runtime.localNodes) return reply.send({ ok: true, available: false, nodes: null });
       try {
