@@ -50,7 +50,7 @@ describe("Admin-Web production shell composition", () => {
         headers: { cookie, accept: "application/json" },
       });
       expect(bootstrap.statusCode).toBe(200);
-      expect(bootstrap.json()).toMatchObject({ ok: true, authenticated: true });
+      expect(bootstrap.json()).toMatchObject({ ok: true, session: true });
 
       const marketHtml = await app.inject({
         method: "GET", url: "/market",
