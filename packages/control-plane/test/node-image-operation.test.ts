@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { EcfError } from "@ecf/contracts";
 import { NodeImageRegistry, assertNodeImageLaunchSupported } from "../src/config.ts";
 import { NodeImageOperations, imageBuildFingerprint } from "../src/node-image-operations.ts";
-import { STORE_MIGRATIONS } from "../src/store/migrations.ts";
+import { STORE_MIGRATIONS, STORE_SCHEMA_VERSION_HEAD } from "../src/store/migrations.ts";
 import { SqliteStore } from "../src/store/sqlite.ts";
 import type { ResourceOperationRecord } from "../src/store/records.ts";
 import { makeNodeImage } from "./fakes.ts";
@@ -486,7 +486,7 @@ describe("M03 atomic image READY publication", () => {
 });
 
 describe("M03 additive v6 migration (after B02 v5)", () => {
-  it("M03-T12: a v5 database upgrades additively to v6 with existing data intact", () => {
+  it("M03-T12: a v5 database upgrades additively to the current schema head with existing data intact", () => {
     const path = tempDbPath();
     const legacyRevision = makeNodeImage({ revision_id: "ni-old" });
     const legacyJson = JSON.stringify(legacyRevision).replaceAll("'", "''");
@@ -524,7 +524,7 @@ describe("M03 additive v6 migration (after B02 v5)", () => {
       const raw = new DatabaseSync(path);
       try {
         const version = raw.prepare("PRAGMA user_version").get() as { user_version: number };
-        expect(version.user_version).toBe(6);
+        expect(version.user_version).toBe(STORE_SCHEMA_VERSION_HEAD);
       } finally {
         raw.close();
       }
