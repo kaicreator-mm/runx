@@ -469,7 +469,12 @@ async function images(main:HTMLElement):Promise<void> {
       const label2=node("label",undefined,"form-field");label2.append(node("span","镜像名称"),name);
       form.append(label1,label2,submit);
       form.addEventListener("submit",event=>{
-        if(!window.confirm("确认从所选运行实例创建云镜像？此操作会产生云侧费用。")){
+        const providerName=instance.value.split("|",1)[0]??"";
+        const selectedProvider=feed.providers.find(item=>item.name===providerName);
+        const effect=selectedProvider?.real===false
+          ?"当前厂商为模拟模式，不会创建真实云资源。"
+          :"此操作可能产生云侧费用。";
+        if(!window.confirm("确认从所选运行实例创建云镜像？"+effect)){
           event.preventDefault();return;
         }
         submit.disabled=true;
@@ -486,7 +491,7 @@ async function images(main:HTMLElement):Promise<void> {
     if(feed.providers.length===0){
       bakePanel.append(node("p","没有可验证的云厂商配置；一键构建不可用。","error"));
     }else{
-      bakePanel.append(node("p","启动临时实例、执行定制脚本并固化为镜像；确认后会产生云侧费用。","muted"));
+      bakePanel.append(node("p","启动临时实例、执行定制脚本并固化为镜像；真实云厂商会产生云侧费用，模拟厂商只运行模拟流程。","muted"));
       const form=node("form");form.method="post";form.action="/images/bake-full";form.className="form-grid";
       csrf(form);
       const provider=node("select");provider.name="provider";provider.required=true;
@@ -506,7 +511,11 @@ async function images(main:HTMLElement):Promise<void> {
       form.append(field("云厂商",provider),field("区域",region),field("可用区（可选）",zone),
         field("新镜像名称",name),field("定制脚本（可选）",script),field("脚本等待分钟（1–30）",wait),submit);
       form.addEventListener("submit",event=>{
-        if(!window.confirm("确认开通临时云实例并制作新镜像？这会产生云侧费用。")){
+        const selectedProvider=feed.providers.find(item=>item.name===provider.value);
+        const effect=selectedProvider?.real===false
+          ?"当前厂商为模拟模式，不会创建真实云资源。"
+          :"这会产生云侧费用。";
+        if(!window.confirm("确认开通临时云实例并制作新镜像？"+effect)){
           event.preventDefault();return;
         }
         submit.disabled=true;
