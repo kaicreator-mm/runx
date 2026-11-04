@@ -176,8 +176,8 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
       const rev = await runtime.nodeImages.register({ provider: body.provider, region: body.region, image_id: body.image_id.trim() });
       audit(auth, "image.register", body.image_id.trim(), `登记并激活镜像（${body.provider}/${body.region}，revision ${rev.revision_id}）`);
       return reply.redirect("/images?ok=" + encodeURIComponent(`镜像已登记并激活（revision ${rev.revision_id}）——弹性实例现在可以用 ${body.provider}/${body.region} 开机`));
-    } catch (err) {
-      return reply.redirect("/images?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+    } catch {
+      return reply.redirect("/images?err=" + encodeURIComponent("镜像登记结果未确认；请刷新镜像列表"));
     }
   });
 
