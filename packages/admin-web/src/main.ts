@@ -417,9 +417,16 @@ async function images(main:HTMLElement):Promise<void> {
       }
     }
     const buildHistory=node("section",undefined,"panel");
-    buildHistory.append(node("h2","镜像构建历史"),
-      renderTable(["任务","云厂商","区域","名称","状态"],
-        feed.builds.map(build=>[build.id,build.provider,build.region,build.name,build.state])));
+    const refreshBuilds=node("button","刷新镜像状态");refreshBuilds.type="button";refreshBuilds.className="secondary";
+    refreshBuilds.addEventListener("click",()=>{
+      refreshBuilds.disabled=true;
+      main.replaceChildren();
+      void images(main);
+    });
+    buildHistory.append(node("h2","镜像构建历史"),refreshBuilds,
+      renderTable(["任务","云厂商","区域","名称","状态","镜像 ID","错误"],
+        feed.builds.map(build=>[build.id,build.provider,build.region,build.name,build.state,
+          build.image_id??"—",build.error??"—"])));
     panel.append(buildHistory);
     if(session?.principal.role!=="admin"||!hasWriteSession()){
       panel.append(node("p",session?.principal.role==="admin"?"需要有效的交互式会话与 CSRF 才能执行镜像操作。":"当前账户只有读取权限。","muted"));
@@ -460,7 +467,10 @@ async function images(main:HTMLElement):Promise<void> {
       const label2=node("label",undefined,"form-field");label2.append(node("span","镜像名称"),name);
       form.append(label1,label2,submit);
       form.addEventListener("submit",event=>{
-        if(!window.confirm("确认从所选运行实例创建云镜像？此操作会产生云侧费用。"))event.preventDefault();
+        if(!window.confirm("确认从所选运行实例创建云镜像？此操作会产生云侧费用。")){
+          event.preventDefault();return;
+        }
+        submit.disabled=true;
       });
       buildPanel.append(form);
       if(candidates.length===0)buildPanel.append(node("p","当前租户没有可用运行实例；构建操作已禁用。","muted"));
@@ -478,7 +488,8 @@ async function images(main:HTMLElement):Promise<void> {
       const form=node("form");form.method="post";form.action="/images/bake-full";form.className="form-grid";
       csrf(form);
       const provider=node("select");provider.name="provider";provider.required=true;
-      for(const item of feed.providers)provider.add(new Option(item.name,item.name));
+      for(const item of feed.providers)provider.add(new Option(
+        item.real?item.name+"（真实云）":item.name+"（模拟）",item.name));
       const region=node("input");region.name="region";region.required=true;region.value="ap-southeast-1";
       const zone=node("input");zone.name="zone";zone.placeholder="可选，例如 ap-southeast-1d";
       const name=node("input");name.name="name";name.required=true;name.maxLength=128;
@@ -493,7 +504,10 @@ async function images(main:HTMLElement):Promise<void> {
       form.append(field("云厂商",provider),field("区域",region),field("可用区（可选）",zone),
         field("新镜像名称",name),field("定制脚本（可选）",script),field("脚本等待分钟（1–30）",wait),submit);
       form.addEventListener("submit",event=>{
-        if(!window.confirm("确认开通临时云实例并制作新镜像？这会产生云侧费用。"))event.preventDefault();
+        if(!window.confirm("确认开通临时云实例并制作新镜像？这会产生云侧费用。")){
+          event.preventDefault();return;
+        }
+        submit.disabled=true;
       });
       bakePanel.append(form);
     }
