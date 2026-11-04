@@ -12,6 +12,10 @@ import { esc, escAttr, fmtTime, pill, table, card, flash } from "../pages.ts";
 import { asArray, cpError, errFlash, leaseTenant } from "../views.ts";
 import type { AdminRouteRegistrar, LeaseLike } from "../server-context.ts";
 
+const IMAGE_PROVIDER_NAME = /^[a-z][a-z0-9_-]{0,63}$/;
+const IMAGE_REGION = /^[A-Za-z0-9_-]{1,96}$/;
+const IMAGE_ID = /^[A-Za-z0-9_.:/-]{1,192}$/;
+
 export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
   const { runtime, cp, requireRole, tenantFilter, page, csrfField, audit } = ctx;
 
@@ -168,14 +172,20 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
     if (!runtime.nodeImages) return reply.status(404).send({ error: { code: "not_found", message: "node images runtime not injected" } });
-    const body = (req.body ?? {}) as Record<string, string>;
-    if (!body.provider || !body.region || !body.image_id) {
-      return reply.redirect("/images?err=" + encodeURIComponent("厂商、区域、镜像 ID 都必填"));
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const provider = typeof body.provider === "string" ? body.provider.trim() : "";
+    const region = typeof body.region === "string" ? body.region.trim() : "";
+    const imageId = typeof body.image_id === "string" ? body.image_id.trim() : "";
+    const configuredProvider = runtime.providers?.some((item) => item.name === provider) === true;
+    if (Object.keys(body).some((key) => !["_csrf", "provider", "region", "image_id"].includes(key)) ||
+        !IMAGE_PROVIDER_NAME.test(provider) || !configuredProvider ||
+        !IMAGE_REGION.test(region) || !IMAGE_ID.test(imageId)) {
+      return reply.redirect("/images?err=" + encodeURIComponent("镜像登记参数无效或厂商未配置"));
     }
     try {
-      const rev = await runtime.nodeImages.register({ provider: body.provider, region: body.region, image_id: body.image_id.trim() });
-      audit(auth, "image.register", body.image_id.trim(), `登记并激活镜像（${body.provider}/${body.region}，revision ${rev.revision_id}）`);
-      return reply.redirect("/images?ok=" + encodeURIComponent(`镜像已登记并激活（revision ${rev.revision_id}）——弹性实例现在可以用 ${body.provider}/${body.region} 开机`));
+      const rev = await runtime.nodeImages.register({ provider, region, image_id: imageId });
+      audit(auth, "image.register", imageId, `登记并激活镜像（${provider}/${region}，revision ${rev.revision_id}）`);
+      return reply.redirect("/images?ok=" + encodeURIComponent(`镜像已登记并激活（revision ${rev.revision_id}）——弹性实例现在可以用 ${provider}/${region} 开机`));
     } catch {
       return reply.redirect("/images?err=" + encodeURIComponent("镜像登记结果未确认；请刷新镜像列表"));
     }
