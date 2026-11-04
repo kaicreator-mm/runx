@@ -34,10 +34,14 @@ export interface ImageRevision {
   revision_id:string;created_at:string;build_source:string;
   images:{provider:string;region:string;image_id:string}[];
 }
+export interface MarketRegionOffer {
+  instance_type:string;vcpu:number;memory_gib:number;price_per_hour:string;
+  currency:string;billing:string;interruption_rate:number|null;
+}
 export interface MarketPollerStatus {
   running:boolean;intervalMs:number;runs:number;durationMs:number|null;
   lastRunAt:string|null;lastError:string|null;
-  regions:{provider:string;region:string;offers:number;error?:string|null}[];
+  regions:{provider:string;region:string;offers:number;error?:string|null;top:MarketRegionOffer[]}[];
 }
 export interface MarketPollerFeed {
   ok:true;available:boolean;status:MarketPollerStatus|null;
