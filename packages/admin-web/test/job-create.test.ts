@@ -57,6 +57,8 @@ describe("Job-from-Revision Admin-Web admission form", () => {
     expect(buildJobFromRevisionRequest({...base,argv:""})).toMatchObject({ok:false,code:"invalid_argv"});
     expect(buildJobFromRevisionRequest({...base,argv:Array.from({length:21},()=>"x").join("\n")})).toMatchObject({ok:false,code:"invalid_argv"});
     expect(buildJobFromRevisionRequest({...base,revisionId:"../foreign"})).toMatchObject({ok:false,code:"invalid_revision"});
+    expect(buildJobFromRevisionRequest({...base,revisionId:"."})).toMatchObject({ok:false,code:"invalid_revision"});
+    expect(buildJobFromRevisionRequest({...base,revisionId:".."})).toMatchObject({ok:false,code:"invalid_revision"});
     expect(buildJobFromRevisionRequest({...base,idempotencyKey:"x".repeat(129)})).toMatchObject({ok:false,code:"invalid_idempotency_key"});
   });
 
