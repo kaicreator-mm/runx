@@ -185,11 +185,13 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
     if (!runtime.nodeImages) return reply.status(404).send({ error: { code: "not_found", message: "node images runtime not injected" } });
-    const body = (req.body ?? {}) as Record<string, string>;
-    const [provider, region = "", instanceId] = (body.instance ?? "").split("|");
-    const name = (body.name ?? "").trim();
-    if (!provider || !instanceId || !name) {
-      return reply.redirect("/images?err=" + encodeURIComponent("请选择实例并填写镜像名"));
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const instanceParts = typeof body.instance === "string" ? body.instance.split("|") : [];
+    const [provider, region = "", instanceId] = instanceParts;
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (instanceParts.length !== 3 || !provider || !instanceId || !name ||
+        name.length > 128 || /[\u0000-\u001f\u007f]/.test(name)) {
+      return reply.redirect("/images?err=" + encodeURIComponent("请选择有效实例并填写不超过 128 字符的镜像名"));
     }
     // F299-01: an attacker can POST a guessed provider|region|instance_id
     // without using the filtered GET select. Authorize the actual active
@@ -222,21 +224,30 @@ export const registerImageRoutes: AdminRouteRegistrar = (app, ctx) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
     if (!runtime.nodeImages) return reply.status(404).send({ error: { code: "not_found", message: "node images runtime not injected" } });
-    const body = (req.body ?? {}) as Record<string, string>;
-    const name = (body.name ?? "").trim();
-    const region = (body.region ?? "").trim();
-    const provider = (body.provider ?? "").trim();
-    if (!name || !region || !provider) {
-      return reply.redirect("/images?err=" + encodeURIComponent("镜像名、厂商、区域必填"));
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    const region = typeof body.region === "string" ? body.region.trim() : "";
+    const provider = typeof body.provider === "string" ? body.provider.trim() : "";
+    const zone = typeof body.zone === "string" ? body.zone.trim() : "";
+    const script = typeof body.script === "string" ? body.script : "";
+    const waitRaw = body.wait_minutes === undefined ? "5" :
+      typeof body.wait_minutes === "string" ? body.wait_minutes : "";
+    const validLocation = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+    const configuredProvider = runtime.providers?.some((item) => item.name === provider) === true;
+    if (!name || name.length > 128 || /[\u0000-\u001f\u007f]/.test(name) ||
+        !validLocation.test(region) || (zone !== "" && !validLocation.test(zone)) ||
+        !configuredProvider || script.length > 16384 || script.includes("\u0000") ||
+        !/^(?:[1-9]|[12][0-9]|30)$/.test(waitRaw)) {
+      return reply.redirect("/images?err=" + encodeURIComponent("镜像名称、已配置厂商、区域或构建参数无效；等待时间必须为 1–30 分钟整数"));
     }
-    const waitMinutes = Math.min(30, Math.max(1, Number.parseInt(body.wait_minutes ?? "5", 10) || 5));
+    const waitMinutes = Number(waitRaw);
     try {
       const build = await runtime.nodeImages.bakeFull({
         provider,
         region,
-        zone: (body.zone ?? "").trim() || undefined,
+        zone: zone || undefined,
         name,
-        script: (body.script ?? "").trim() || undefined,
+        script: script.trim() || undefined,
         waitSeconds: waitMinutes * 60,
       });
       audit(auth, "image.bakeFull", name, `一键构建（${provider}/${region}，等待 ${waitMinutes} 分钟）`);
