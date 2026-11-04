@@ -73,9 +73,9 @@ export interface TokenFeed {ok:true;tokens:TokenRow[];schema:{revision:string;fi
 /** SEP04-C (#730) identity/admin feeds: passwords are write-only, never echoed. */
 export interface UserRow {username:string;role:AdminRole;tenant:string;disabled:boolean;createdAt:string}
 export interface UsersFeed {ok:true;users:UserRow[];tenant:string}
-export interface IdentityField {name:string;kind:"password";label:string;required:boolean}
+export interface IdentityField {name:string;kind:"text"|"password"|"select";label:string;required:boolean;options?:readonly {value:string;label:string}[]}
 export interface IdentityForm {revision:string;fields:readonly IdentityField[]}
-export interface IdentityForms {ok:true;account:IdentityForm;reset?:IdentityForm}
+export interface IdentityForms {ok:true;account:IdentityForm;reset?:IdentityForm;create?:IdentityForm}
 export interface SshKeyRow {
   name:string;source:"manual"|"env";isDefault:boolean;publicKeyPreview:string;
 }
