@@ -27,12 +27,14 @@ security_policy:
   execution_history_and_result:
     env: "preserve keys; replace every value with [REDACTED]"
     command: "replace every argv element with [REDACTED]; argv may contain credentials and is not returned verbatim"
+    result: "preserve only a numeric exitCode; discard arbitrary result fields from execution history/result reads"
   execution_logs:
     viewer: "preserve entry metadata; replace every text payload with [REDACTED]"
     operator_admin: "retain existing privileged raw-log access"
   writes: "do not modify write-side routes or contracts; operator execute command/timeout/side_effects/workdir inputs remain forwarded unchanged; ExecutionSpecSchema retains its existing env field unchanged"
 acceptance:
-  - "viewer history and exact-result JSON never contain env-value or argv sentinels"
+  - "viewer history and exact-result JSON never contain env-value, argv or arbitrary result-field sentinels"
+  - "execution result retains only the numeric exitCode consumed by Admin-Web; arbitrary result payload fields are omitted"
   - "viewer log JSON never contains raw log sentinels"
   - "operator execute route still forwards the exact submitted command/timeout/side_effects/workdir unchanged"
   - "ExecutionSpecSchema still accepts env values unchanged; no contract or write-path mutation"
