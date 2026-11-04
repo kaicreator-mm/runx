@@ -20,6 +20,9 @@ type Route = "/" | "/jobs" | "/jobs/new" | "/capabilities" | "/settings" | "/aud
 const ROUTES: Readonly<Record<Route,string>> = {
   "/": "总览", "/jobs": "任务", "/jobs/new": "创建任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "Woodpecker", "/images": "镜像管理", "/ssh-keys": "SSH 公钥", "/pool": "固定资源池", "/search": "搜索", "/account": "我的账号",
 };
+const hasWriteSession = (): boolean =>
+  session?.session === true && typeof session.csrfToken === "string" && session.csrfToken.length > 0;
+
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
   if (text!==undefined) el.textContent=text; // never interpolate server data into HTML
@@ -408,8 +411,8 @@ async function images(main:HTMLElement):Promise<void> {
       renderTable(["任务","云厂商","区域","名称","状态"],
         feed.builds.map(build=>[build.id,build.provider,build.region,build.name,build.state])));
     panel.append(buildHistory);
-    if(session?.principal.role!=="admin"){
-      panel.append(node("p","当前账户只有读取权限。","muted"));
+    if(session?.principal.role!=="admin"||!hasWriteSession()){
+      panel.append(node("p",session?.principal.role==="admin"?"需要有效的交互式会话与 CSRF 才能执行镜像操作。":"当前账户只有读取权限。","muted"));
       return;
     }
 
@@ -566,7 +569,7 @@ async function renderLocalNodesPanel(main:HTMLElement):Promise<void> {
     const feedback=node("p");feedback.setAttribute("role","status");
     for(const label of ["节点","状态","容量","架构","启动时间","操作"])headRow.append(node("th",label));
     thead.append(headRow);
-    const canOperate=session?.principal.role==="admin"||session?.principal.role==="operator";
+    const canOperate=hasWriteSession()&&(session?.principal.role==="admin"||session?.principal.role==="operator");
     for(const item of feed.nodes){
       const row=node("tr");
       for(const value of [item.node_id,item.running?"运行中":"已停止",
@@ -599,7 +602,7 @@ async function renderLocalNodesPanel(main:HTMLElement):Promise<void> {
     panel.replaceChildren(node("h2","本机 Agent 节点"),table);
     if(feed.nodes.length===0)panel.append(node("p","当前没有已启动的本机 Agent 节点。","muted"));
     if(!canOperate){
-      panel.append(node("p","当前角色只有读取权限。","muted"));
+      panel.append(node("p",hasWriteSession()?"当前角色只有读取权限。":"需要有效的交互式会话与 CSRF 才能控制本机节点。","muted"));
       return;
     }
     const form=node("form");form.className="form-grid";
@@ -843,8 +846,8 @@ async function renderMarketPanel(main:HTMLElement):Promise<void> {
     const query=new URLSearchParams(window.location.search);
     if(query.get("ok"))panel.append(node("p",query.get("ok")!,"status-healthy"));
     if(query.get("err"))panel.append(node("p",query.get("err")!,"error"));
-    if(session?.principal.role!=="admin"){
-      panel.append(node("p","当前角色只有读取权限。","muted"));return;
+    if(session?.principal.role!=="admin"||!hasWriteSession()){
+      panel.append(node("p",session?.principal.role==="admin"?"需要有效的交互式会话与 CSRF 才能控制报价轮询。":"当前角色只有读取权限。","muted"));return;
     }
     const interval=node("input");interval.type="number";interval.min="30";interval.max="86400";interval.step="1";
     const requestedInterval=legacyInterval!==null?Number(legacyInterval):NaN;
@@ -906,6 +909,10 @@ async function renderSelfTestPanel(main:HTMLElement):Promise<void> {
   main.append(panel);
   if(session?.principal.role!=="admin"){
     panel.append(node("h2","本地自检"),node("p","自检仅对管理员开放。","muted"));
+    return;
+  }
+  if(!hasWriteSession()){
+    panel.append(node("h2","本地自检"),node("p","需要有效的交互式会话与 CSRF 才能执行自检。","muted"));
     return;
   }
   await requireData<SelfTestFeed>(panel,api.selfTestStatus,feed=>{
