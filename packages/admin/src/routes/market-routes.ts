@@ -19,7 +19,7 @@ export const registerMarketRoutes: AdminRouteRegistrar = (app, ctx) => {
   app.get("/market", async (req, reply) => {
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
-    if (wantsJson(req)) {
+    if (wantsJson(req) || ctx.config.enableAdminWebShell) {
       reply.header("cache-control", "no-store");
       if (!runtime.marketPoller) {
         return reply.send({ ok: true, available: false, status: null, savedIntervalSeconds: null,
