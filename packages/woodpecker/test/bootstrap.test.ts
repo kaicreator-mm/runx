@@ -358,6 +358,12 @@ describe("C03 trusted Cell proxy bootstrap", () => {
   const trustedEnv = {
     HTTP_PROXY: "http://10.12.1.8:3128/",
     HTTPS_PROXY: "http://10.12.1.8:3129/",
+    http_proxy: "http://10.12.1.8:3128/",
+    https_proxy: "http://10.12.1.8:3129/",
+    ALL_PROXY: "http://10.12.1.8:3129/",
+    all_proxy: "http://10.12.1.8:3129/",
+    NO_PROXY: "",
+    no_proxy: "",
     ECF_CELL_ID: "cell-c03",
     ECF_CELL_CONFIG_REVISION: "a".repeat(64),
     ECF_CELL_PROXY_HTTPS_URL: "http://10.12.1.8:3129/",
@@ -379,11 +385,17 @@ describe("C03 trusted Cell proxy bootstrap", () => {
     expect(ud).toContain("ECF_WORKER_READINESS_ENABLED=1");
   });
 
-  it("rejects caller attempts to override trusted proxy, bypass and Cell identity values", () => {
-    for (const key of ["HTTP_PROXY", "https_proxy", "ALL_PROXY", "NO_PROXY", "ECF_CELL_ID"]) {
-      expect(() => renderUserData(spec({ env: { [key]: "caller-value" } }), trustedEnv)).toThrow(EcfError);
-      expect(() => renderPoolCommand(spec({ env: { [key]: "caller-value" } }), trustedEnv)).toThrow(EcfError);
+  it("overrides caller proxy/bypass values with the trusted plan and rejects caller Cell identity", () => {
+    for (const key of ["HTTP_PROXY", "https_proxy", "ALL_PROXY", "NO_PROXY"]) {
+      const userData = renderUserData(spec({ env: { [key]: "caller-value" } }), trustedEnv);
+      const poolCommand = renderPoolCommand(spec({ env: { [key]: "caller-value" } }), trustedEnv);
+      expect(userData).toContain("HTTPS_PROXY=\\"http://10.12.1.8:3129/\\"");
+      expect(poolCommand).toContain("-e HTTPS_PROXY='http://10.12.1.8:3129/'");
+      expect(userData).not.toContain("caller-value");
+      expect(poolCommand).not.toContain("caller-value");
     }
+    expect(() => renderUserData(spec({ env: { ECF_CELL_ID: "attacker-cell" } }), trustedEnv)).toThrow(EcfError);
+    expect(() => renderPoolCommand(spec({ env: { ECF_CELL_ID: "attacker-cell" } }), trustedEnv)).toThrow(EcfError);
   });
 
   it("keeps legacy request-owned proxy env compatible when no trusted Cell plan exists", () => {
