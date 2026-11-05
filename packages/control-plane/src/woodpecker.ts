@@ -232,6 +232,7 @@ export function renderWoodpeckerPoolCommand(
   bp: BootstrapSpec,
   trustedEnv: Readonly<Record<string, string>> = {},
 ): string {
+  assertNoCallerWorkerReadinessOverride(bp.env, trustedEnv);
   if (!bp.agent_image_digest) {
     throw new EcfError("validation", "woodpecker bootstrap image must be pinned by digest (G3)");
   }
@@ -271,6 +272,7 @@ export function renderElasticAgentUserData(
   leaseId: string,
   trustedEnv: Readonly<Record<string, string>> = {},
 ): string {
+  assertNoCallerWorkerReadinessOverride(bp.env, trustedEnv);
   const pinned = `${bp.agent_image}@${bp.agent_image_digest}`;
   const port = sshPortFor(leaseId);
   const env: Record<string, string> = {
@@ -310,20 +312,34 @@ export function renderElasticAgentUserData(
   const proxyDaemonDropIn = proxyDaemonEnv.length === 0
     ? ""
     : ["[Service]", ...proxyDaemonEnv.map(([key, value]) => `Environment="${key}=${escapeSystemdEnvFileValue(value)}"`)].join("\n");
+  const proxyOpenRcEnv = proxyDaemonEnv.map(([key, value]) => "export " + key + "=" + shQuote(value)).join("\n");
   const proxyRuntimeSetup = [
     "configure_ecf_runtime_proxy() {",
     "  local runtime=\"$1\"",
     "  if [ -z \"${HTTPS_PROXY:-}\" ] && [ -z \"${HTTP_PROXY:-}\" ]; then return 0; fi",
-    "  if ! command -v systemctl >/dev/null 2>&1; then echo 'ecf-bootstrap: proxy_runtime_config_unavailable' >&2; return 1; fi",
-    "  if [ \"$runtime\" = docker ]; then unit=docker.service; dropin=/etc/systemd/system/docker.service.d/99-ecf-cell-proxy.conf",
-    "  elif [ \"$runtime\" = nerdctl ]; then unit=containerd.service; dropin=/etc/systemd/system/containerd.service.d/99-ecf-cell-proxy.conf",
+    "  if [ \"$runtime\" = docker ]; then unit=docker.service; openrc_service=docker; openrc_conf=/etc/conf.d/docker; dropin=/etc/systemd/system/docker.service.d/99-ecf-cell-proxy.conf",
+    "  elif [ \"$runtime\" = nerdctl ]; then unit=containerd.service; openrc_service=containerd; openrc_conf=/etc/conf.d/containerd; dropin=/etc/systemd/system/containerd.service.d/99-ecf-cell-proxy.conf",
     "  else echo 'ecf-bootstrap: proxy_runtime_unknown' >&2; return 1; fi",
-    "  install -d -m 755 \"$(dirname \"$dropin\")\"",
-    "  cat > \"$dropin\" <<'ECF_PROXY_EOF'",
+    "  if command -v systemctl >/dev/null 2>&1; then",
+    "    install -d -m 755 \"$(dirname \"$dropin\")\"",
+    "    cat > \"$dropin\" <<'ECF_PROXY_SYSTEMD_EOF'",
     proxyDaemonDropIn,
-    "ECF_PROXY_EOF",
-    "  systemctl daemon-reload",
-    "  systemctl restart \"$unit\"",
+    "ECF_PROXY_SYSTEMD_EOF",
+    "    systemctl daemon-reload",
+    "    systemctl restart \"$unit\"",
+    "  elif command -v rc-service >/dev/null 2>&1; then",
+    "    install -d -m 755 /etc/conf.d",
+    "    tmp=$(mktemp)",
+    "    if [ -f \"$openrc_conf\" ]; then sed '/# BEGIN ECF CELL PROXY/,/# END ECF CELL PROXY/d' \"$openrc_conf\" > \"$tmp\"; else : > \"$tmp\"; fi",
+    "    cat >> \"$tmp\" <<'ECF_PROXY_OPENRC_EOF'",
+    "# BEGIN ECF CELL PROXY",
+    proxyOpenRcEnv,
+    "# END ECF CELL PROXY",
+    "ECF_PROXY_OPENRC_EOF",
+    "    install -m 0644 \"$tmp\" \"$openrc_conf\"",
+    "    rm -f \"$tmp\"",
+    "    rc-service \"$openrc_service\" restart",
+    "  else echo 'ecf-bootstrap: proxy_runtime_config_unavailable' >&2; return 1; fi",
     "}",
   ];
   return [
