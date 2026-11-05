@@ -728,7 +728,8 @@ export async function main(
   env: Record<string, string | undefined> = process.env,
   argv: readonly string[] = process.argv.slice(2),
   ports: AgentMainPorts = {},
-): Promise<AgentLoop> {  const config = loadAgentConfig(env, argv);
+): Promise<AgentLoop> {
+  const config = loadAgentConfig(env, argv);
   // C03: readiness is a hard admission gate. It must precede every heartbeat,
   // assignment poll, environment poll and any worker claim.
   await runWorkerReadiness(config, ports.workerReadiness);
