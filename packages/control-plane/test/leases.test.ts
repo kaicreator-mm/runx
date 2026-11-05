@@ -466,6 +466,31 @@ describe("C02-A trusted Cell plan persistence and pre-acquire capability gate", 
     expect(engine.callsOf("acquire")).toHaveLength(0);
   });
 
+  it("never performs provider SG reconciliation for fixed-pool leases even through acquire()", async () => {
+    const workerLaunchPlanFactory = vi.fn((leaseId: string) => buildWorkerLaunchPlan({ profile: profile(), leaseId }));
+    const capability = {
+      name: "aliyun",
+      account: "acc-test",
+      reconcileCellSecurityGroupIngress: vi.fn(),
+    };
+    const cellLeases = new LeaseManager({
+      store, engine, jobs, clock: clock.fn, config,
+      providers: [capability as unknown as Provider], workerLaunchPlanFactory,
+    });
+    const created = cellLeases.createWriteAhead({
+      provider: "fixed_pool",
+      resource_class: "fixed_pool",
+      purpose: "woodpecker",
+      resource_id: "node-2",
+      region: "cn-home",
+      zone: "cn-home-a",
+    });
+    const result = await cellLeases.acquire(created.lease_id, launchSpec());
+    expect(result.status).toBe("acquired");
+    expect(capability.reconcileCellSecurityGroupIngress).not.toHaveBeenCalled();
+    expect(engine.callsOf("acquire")).toHaveLength(1);
+  });
+
   it("reconciles the trusted Cell plan for elastic Woodpecker before provider acquire", async () => {
     const events: string[] = [];
     const workerLaunchPlanFactory = vi.fn((leaseId: string) => buildWorkerLaunchPlan({ profile: profile(), leaseId }));
