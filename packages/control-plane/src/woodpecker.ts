@@ -44,7 +44,7 @@ import { NodeImageRegistry, addSeconds, defaultClock } from "./config.ts";
 import type { Clock, ControlPlaneConfig } from "./config.ts";
 import type { JobService } from "./jobs.ts";
 import { buildLaunchSpec, launchTtlMinutes } from "./launch.ts";
-import { workerReadinessEnvFromPlan } from "./worker-readiness.ts";
+import { assertNoCallerWorkerReadinessOverride, workerReadinessEnvFromPlan } from "./worker-readiness.ts";
 import type { LeaseManager } from "./leases.ts";
 import { PoolManager } from "./pool.ts";
 import type { Store } from "./store/sqlite.ts";
@@ -671,6 +671,7 @@ export class WoodpeckerService {
         const trustedEnv = lease.worker_launch_plan == null
           ? {}
           : workerReadinessEnvFromPlan({ plan: lease.worker_launch_plan, leaseId: lease.lease_id });
+        assertNoCallerWorkerReadinessOverride(req.bootstrap.env, trustedEnv);
 
         // Internal launcher job: flows through the normal assignment path so
         // the pool node's agent starts the woodpecker container (§14).
@@ -826,6 +827,7 @@ export class WoodpeckerService {
         const trustedEnv = lease.worker_launch_plan == null
           ? {}
           : workerReadinessEnvFromPlan({ plan: lease.worker_launch_plan, leaseId: lease.lease_id });
+        assertNoCallerWorkerReadinessOverride(req.bootstrap.env, trustedEnv);
         // The VM boots straight into the agent bootstrap script. The trusted
         // plan is retained in the durable lease and projected into the script;
         // it is never reconstructed from caller bootstrap env.
