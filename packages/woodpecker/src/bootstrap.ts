@@ -301,7 +301,8 @@ export function renderUserData(
       .filter(([key]) => key === "HTTP_PROXY" || key === "HTTPS_PROXY" || key === "NO_PROXY")
       .map(([key, value]) => `export ${key}=${shQuote(value)}`),
     "export DEBIAN_FRONTEND=noninteractive",
-    "if ! command -v docker >/dev/null 2>&1 && ! command -v nerdctl >/dev/null 2>&1; then",
+    "if [ -x /usr/local/bin/woodpecker-agent ] && (systemctl cat ecf-woodpecker-agent >/dev/null 2>&1 || [ -f /etc/init.d/ecf-woodpecker-agent ]); then HOST_AGENT=1; else HOST_AGENT=0; fi",
+    "if [ \"$HOST_AGENT\" = 0 ] && ! command -v docker >/dev/null 2>&1 && ! command -v nerdctl >/dev/null 2>&1; then",
     "  echo 'ecf-bootstrap: installing docker (public base image)' >&2",
     "  apt-get update -qq",
     "  apt-get install -y -qq ca-certificates curl gnupg >/dev/null",
@@ -313,10 +314,10 @@ export function renderUserData(
     "fi",
     "if command -v docker >/dev/null 2>&1; then RUNTIME=docker",
     "elif command -v nerdctl >/dev/null 2>&1; then RUNTIME=nerdctl",
-    'else echo "ecf-bootstrap: no container runtime available after install" >&2; exit 1',
+    "else RUNTIME=''",
     "fi",
     ...proxyRuntimeSetup,
-    "configure_ecf_runtime_proxy \"$RUNTIME\"",
+    "if [ -n \"$RUNTIME\" ]; then configure_ecf_runtime_proxy \"$RUNTIME\"; elif [ \"$HOST_AGENT\" = 0 ]; then echo 'ecf-bootstrap: no container runtime available after install' >&2; exit 1; fi",
     "",
     `IMAGE=${shQuote(pinnedAgentImage(spec))}`,
   ];
@@ -335,7 +336,7 @@ export function renderUserData(
   }
   lines.push(
     "",
-    "if [ -x /usr/local/bin/woodpecker-agent ] && (systemctl cat ecf-woodpecker-agent >/dev/null 2>&1 || [ -f /etc/init.d/ecf-woodpecker-agent ]); then",
+    "if [ \"$HOST_AGENT\" = 1 ]; then",
     "  # Baked image: agent as a HOST service (systemd or OpenRC/Alpine);",
     "  # docker only runs steps.",
     "  install -d -m 700 /etc/ecf-agent",
