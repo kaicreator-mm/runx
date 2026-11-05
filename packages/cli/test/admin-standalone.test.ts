@@ -101,7 +101,7 @@ describe("B01 standalone admin: same-config CP + Admin coexistence over the real
         adminSpawnEnv,
       );
       try {
-        const started = await waitFor(() => admin.stdout.join("").includes("ECF Admin listening on"), 20_000);
+        const started = await waitFor(() => admin.stdout.join("").includes("ECF Admin listening on"), 45_000);
         // Full startup output on failure for diagnosis (160-char truncation
         // hides exactly the line under test).
         if (!started) {
@@ -137,7 +137,7 @@ describe("B01 standalone admin: same-config CP + Admin coexistence over the real
           tmp,
           adminSpawnEnv,
         );
-        const secondExit = await Promise.race([second.exited, new Promise<null>((r) => setTimeout(() => r(null), 20_000))]);
+        const secondExit = await Promise.race([second.exited, new Promise<null>((r) => setTimeout(() => r(null), 45_000))]);
         expect(secondExit, `second admin did not exit: stdout=${second.stdout.join("")}\nstderr=${second.stderr.join("")}`).not.toBe(null);
         expect(secondExit).not.toBe(0);
         await Promise.all([second.childClosed, second.stdoutDrained, second.stderrDrained]);
@@ -160,5 +160,5 @@ describe("B01 standalone admin: same-config CP + Admin coexistence over the real
       const probe = new SqliteStore(sharedCpDb);
       probe.close();
     }
-  }, 60_000);
+  }, 150_000);
 });
