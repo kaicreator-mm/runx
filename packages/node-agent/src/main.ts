@@ -42,6 +42,9 @@ import { mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/pro
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
+import { connect as netConnect } from "node:net";
+import { connect as tlsConnect } from "node:tls";
+import { execFile } from "node:child_process";
 import { EcfError, type StorageBackend, type StorageObjectMeta } from "@ecf/contracts";
 import { RuntimeRevisionRecordSchema } from "@ecf/contracts";
 import type { JobAssignment, RuntimeRevisionRecord, WorkspaceManifestLimits } from "@ecf/contracts";
@@ -193,11 +196,187 @@ export const CHECKPOINT_PUT_AUTHORITY_UNAVAILABLE = "checkpoint_put_authority_un
 export const RUNTIME_REVISION_LOOKUP_UNAVAILABLE = "runtime_revision_lookup_unavailable";
 
 /** Composition ports the node entry accepts (additive; optional by default). */
+export type WorkerReadinessStage = "proxy_https_connect" | "controller_tcp" | "runtime_capability";
+
+export interface WorkerReadinessPorts {
+  /** Injectable deterministic probes; omitted ports use bounded Node/OS probes. */
+  probeProxyHttpsConnect?: (proxyUrl: string, targetUrl: string, timeoutMs: number) => Promise<boolean>;
+  probeControllerTcp?: (targetUrl: string, timeoutMs: number) => Promise<boolean>;
+  probeRuntimeCapability?: (backend: AgentConfig["runtime_backend"], timeoutMs: number) => Promise<boolean>;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export class WorkerReadinessError extends EcfError {
+  readonly stage: WorkerReadinessStage;
+  readonly attempts: number;
+  readonly retryAfterMs: number;
+
+  constructor(stage: WorkerReadinessStage, attempts: number, retryAfterMs: number) {
+    super("validation", `worker readiness failed at ${stage} after ${attempts} bounded attempts`, {
+      stage,
+      attempts,
+      retry_after_ms: retryAfterMs,
+    });
+    this.stage = stage;
+    this.attempts = attempts;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+interface NetworkEndpoint {
+  host: string;
+  port: number;
+}
+
+function endpointFromUrl(value: string): NetworkEndpoint | null {
+  try {
+    const url = new URL(value);
+    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    const host = url.hostname.replace(/^\\[|\\]$/g, "");
+    const port = url.port ? Number(url.port) : url.protocol === "https:" ? 443 : 80;
+    if (!host || !Number.isInteger(port) || port < 1 || port > 65_535) return null;
+    return { host, port };
+  } catch {
+    return null;
+  }
+}
+
+function probeTcpEndpoint(targetUrl: string, timeoutMs: number): Promise<boolean> {
+  const endpoint = endpointFromUrl(targetUrl);
+  if (!endpoint) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const socket = netConnect(endpoint);
+    let settled = false;
+    const finish = (ok: boolean): void => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs, () => finish(false));
+    socket.once("connect", () => finish(true));
+    socket.once("error", () => finish(false));
+  });
+}
+
+function probeProxyConnect(proxyUrl: string, targetUrl: string, timeoutMs: number): Promise<boolean> {
+  let proxy: URL;
+  let target: URL;
+  try {
+    proxy = new URL(proxyUrl);
+    target = new URL(targetUrl);
+  } catch {
+    return Promise.resolve(false);
+  }
+  if ((proxy.protocol !== "http:" && proxy.protocol !== "https:") ||
+      proxy.username !== "" || proxy.password !== "" || proxy.pathname !== "/" ||
+      proxy.search !== "" || proxy.hash !== "" || target.protocol !== "https:") {
+    return Promise.resolve(false);
+  }
+  const proxyHost = proxy.hostname.replace(/^\\[|\\]$/g, "");
+  const targetHost = target.hostname;
+  const targetPort = target.port ? Number(target.port) : 443;
+  const proxyPort = proxy.port ? Number(proxy.port) : proxy.protocol === "https:" ? 443 : 80;
+  if (!proxyHost || !Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65_535 ||
+      !Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65_535) {
+    return Promise.resolve(false);
+  }
+  const authority = targetHost.includes(":") ? `[${targetHost.replace(/^\\[|\\]$/g, "")}]:${targetPort}` : `${targetHost}:${targetPort}`;
+  return new Promise((resolve) => {
+    const socket = proxy.protocol === "https:"
+      ? tlsConnect({ host: proxyHost, port: proxyPort, ...(proxyHost.includes(":") ? {} : { servername: proxyHost }) })
+      : netConnect({ host: proxyHost, port: proxyPort });
+    let settled = false;
+    let response = "";
+    const finish = (ok: boolean): void => {
+      if (settled) return;
+      settled = true;
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(timeoutMs, () => finish(false));
+    socket.once("error", () => finish(false));
+    socket.once(proxy.protocol === "https:" ? "secureConnect" : "connect", () => {
+      socket.write(`CONNECT ${authority} HTTP/1.1\\r\\nHost: ${authority}\\r\\nProxy-Connection: Keep-Alive\\r\\n\\r\\n`);
+    });
+    socket.on("data", (chunk: Buffer) => {
+      if (settled) return;
+      response += chunk.toString("latin1");
+      if (response.length > 8_192) return finish(false);
+      const lineEnd = response.indexOf("\\r\\n");
+      if (lineEnd < 0) return;
+      finish(/^HTTP\\/1\\.[01] 200(?:\\s|$)/.test(response.slice(0, lineEnd)));
+    });
+  });
+}
+
+function probeRuntime(backend: AgentConfig["runtime_backend"], timeoutMs: number): Promise<boolean> {
+  const command = backend === "process" ? process.execPath : backend === "docker" ? "docker" : "nerdctl";
+  const args = backend === "process" ? ["--version"] : backend === "docker"
+    ? ["version", "--format", "{{.Server.Version}}"]
+    : ["info"];
+  return new Promise((resolve) => {
+    execFile(command, args, { timeout: timeoutMs, windowsHide: true }, (error, stdout) => {
+      resolve(!error && stdout.trim().length > 0);
+    });
+  });
+}
+
+/**
+ * Cell admission gate. It runs before NetworkAccountant, environment polling,
+ * watchdog startup and AgentLoop.start(), so a failed probe cannot emit the
+ * first heartbeat or claim a job. Retries are bounded and exponentially
+ * backed off; probe errors are intentionally collapsed to a typed stage so
+ * proxy URLs and other configuration never leak into logs/errors.
+ */
+export async function runWorkerReadiness(
+  config: AgentConfig,
+  ports: WorkerReadinessPorts = {},
+): Promise<void> {
+  if (!config.worker_readiness_enabled) return;
+  if (!config.cell_id || !config.cell_config_revision || !config.cell_proxy_https_url) {
+    throw new WorkerReadinessError("proxy_https_connect", 0, 0);
+  }
+  const timeoutMs = config.worker_readiness_timeout_ms;
+  const baseMs = config.worker_readiness_backoff_base_ms;
+  const maxMs = config.worker_readiness_backoff_max_ms;
+  const checks: Array<[WorkerReadinessStage, () => Promise<boolean>]> = [
+    ["proxy_https_connect", () => (ports.probeProxyHttpsConnect ?? probeProxyConnect)(
+      config.cell_proxy_https_url!, config.control_plane_url, timeoutMs,
+    )],
+    ["controller_tcp", () => (ports.probeControllerTcp ?? probeTcpEndpoint)(config.control_plane_url, timeoutMs)],
+    ["runtime_capability", () => (ports.probeRuntimeCapability ?? probeRuntime)(config.runtime_backend, timeoutMs)],
+  ];
+  const sleep = ports.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  let failedStage: WorkerReadinessStage = "proxy_https_connect";
+  let retryAfterMs = 0;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    let ready = true;
+    for (const [stage, check] of checks) {
+      try {
+        if (await check()) continue;
+      } catch {
+        // A typed stage is the only diagnostic surface; raw errors may contain
+        // proxy endpoint/userdata and are never forwarded.
+      }
+      failedStage = stage;
+      ready = false;
+      break;
+    }
+    if (ready) return;
+    retryAfterMs = Math.min(baseMs * 2 ** (attempt - 1), maxMs);
+    if (attempt < 3) await sleep(retryAfterMs);
+  }
+  throw new WorkerReadinessError(failedStage, 3, retryAfterMs);
+}
+
 export interface AgentMainPorts {
   /** CHK002 node-side checkpoint put authority (owner surface, e.g. @ecf/storage CheckpointObjectTransport). */
   checkpointPut?: CheckpointPutAuthority;
   /** RT003 revision lookup for CHK003 restore validation. */
   resolveRuntimeRevision?: (revisionId: string) => RuntimeRevisionRecord | undefined | Promise<RuntimeRevisionRecord | undefined>;
+  /** C03 worker-side admission probes; omitted uses bounded production probes. */
+  workerReadiness?: WorkerReadinessPorts;
 }
 
 /**
@@ -550,6 +729,9 @@ export async function main(
   argv: readonly string[] = process.argv.slice(2),
   ports: AgentMainPorts = {},
 ): Promise<AgentLoop> {  const config = loadAgentConfig(env, argv);
+  // C03: readiness is a hard admission gate. It must precede every heartbeat,
+  // assignment poll, environment poll and any worker claim.
+  await runWorkerReadiness(config, ports.workerReadiness);
   const storageDir = env.ECF_STORAGE_DIR ?? path.join(config.work_dir, "storage");
   const storage = createFsStorage(storageDir);
   const runtime = createRuntimeFor(config);
