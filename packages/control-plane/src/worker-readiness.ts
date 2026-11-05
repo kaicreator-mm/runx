@@ -50,8 +50,15 @@ export function workerReadinessEnvFromPlan(
     throw new EcfError("validation", "worker readiness backoff max must be >= base and <= 300000 ms");
   }
 
+  const httpProxy = proxy.workerEnv.HTTP_PROXY;
   return Object.freeze({
     ...proxy.workerEnv,
+    ...(httpProxy != null ? { http_proxy: httpProxy } : {}),
+    https_proxy: httpsProxy,
+    ALL_PROXY: httpsProxy,
+    all_proxy: httpsProxy,
+    NO_PROXY: "",
+    no_proxy: "",
     ECF_CELL_ID: plan.cellId,
     ECF_CELL_CONFIG_REVISION: plan.configRevision,
     ECF_CELL_PROXY_HTTPS_URL: httpsProxy,
@@ -69,11 +76,10 @@ export function assertNoCallerWorkerReadinessOverride(
   trustedEnv: Readonly<Record<string, string>>,
 ): void {
   if (trustedEnv.ECF_WORKER_READINESS_ENABLED !== "1") return;
+  // Proxy variables are projected from the trusted plan after request env,
+  // including empty NO_PROXY values that prevent caller bypass. Only identity
+  // and readiness-control metadata are rejected rather than overridden.
   const forbidden = new Set([
-    "HTTP_PROXY",
-    "HTTPS_PROXY",
-    "ALL_PROXY",
-    "NO_PROXY",
     "ECF_CELL_ID",
     "ECF_CELL_CONFIG_REVISION",
     "ECF_CELL_PROXY_HTTPS_URL",
