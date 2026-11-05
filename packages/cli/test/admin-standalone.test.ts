@@ -137,7 +137,13 @@ describe("B01 standalone admin: same-config CP + Admin coexistence over the real
           tmp,
           adminSpawnEnv,
         );
-        const secondExit = await Promise.race([second.exited, new Promise<null>((r) => setTimeout(() => r(null), 45_000))]);
+        const secondExit = await new Promise<number | null>((resolve) => {
+          const timeout = setTimeout(() => resolve(null), 45_000);
+          void second.exited.then((code) => {
+            clearTimeout(timeout);
+            resolve(code);
+          });
+        });
         expect(secondExit, `second admin did not exit: stdout=${second.stdout.join("")}\nstderr=${second.stderr.join("")}`).not.toBe(null);
         expect(secondExit).not.toBe(0);
         await Promise.all([second.childClosed, second.stdoutDrained, second.stderrDrained]);
