@@ -26,7 +26,7 @@ forbidden:
   - wildcard or prefix branch admission
   - any other workflow/path
   - GitHub Actions
-  - main/version merge, release, tag, deployment, production or live provider effects
+  - merge to main, release, tag, deployment, production or live provider effects
 acceptance:
   - Woodpecker 3.18.1 lint
   - actual When.Match: three exact manual branches admitted, other task branch rejected
