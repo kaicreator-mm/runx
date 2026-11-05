@@ -232,7 +232,7 @@ function endpointFromUrl(value: string): NetworkEndpoint | null {
   try {
     const url = new URL(value);
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-    const host = url.hostname.replace(/^\\[|\\]$/g, "");
+    const host = url.hostname.replace(/^\[|\]$/g, "");
     const port = url.port ? Number(url.port) : url.protocol === "https:" ? 443 : 80;
     if (!host || !Number.isInteger(port) || port < 1 || port > 65_535) return null;
     return { host, port };
@@ -273,7 +273,7 @@ function probeProxyConnect(proxyUrl: string, targetUrl: string, timeoutMs: numbe
       proxy.search !== "" || proxy.hash !== "" || target.protocol !== "https:") {
     return Promise.resolve(false);
   }
-  const proxyHost = proxy.hostname.replace(/^\\[|\\]$/g, "");
+  const proxyHost = proxy.hostname.replace(/^\[|\]$/g, "");
   const targetHost = target.hostname;
   const targetPort = target.port ? Number(target.port) : 443;
   const proxyPort = proxy.port ? Number(proxy.port) : proxy.protocol === "https:" ? 443 : 80;
@@ -281,7 +281,7 @@ function probeProxyConnect(proxyUrl: string, targetUrl: string, timeoutMs: numbe
       !Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65_535) {
     return Promise.resolve(false);
   }
-  const authority = targetHost.includes(":") ? `[${targetHost.replace(/^\\[|\\]$/g, "")}]:${targetPort}` : `${targetHost}:${targetPort}`;
+  const authority = targetHost.includes(":") ? `[${targetHost.replace(/^\[|\]$/g, "")}]:${targetPort}` : `${targetHost}:${targetPort}`;
   return new Promise((resolve) => {
     const socket = proxy.protocol === "https:"
       ? tlsConnect({ host: proxyHost, port: proxyPort, ...(proxyHost.includes(":") ? {} : { servername: proxyHost }) })
@@ -297,15 +297,15 @@ function probeProxyConnect(proxyUrl: string, targetUrl: string, timeoutMs: numbe
     socket.setTimeout(timeoutMs, () => finish(false));
     socket.once("error", () => finish(false));
     socket.once(proxy.protocol === "https:" ? "secureConnect" : "connect", () => {
-      socket.write(`CONNECT ${authority} HTTP/1.1\\r\\nHost: ${authority}\\r\\nProxy-Connection: Keep-Alive\\r\\n\\r\\n`);
+      socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\nProxy-Connection: Keep-Alive\r\n\r\n`);
     });
     socket.on("data", (chunk: Buffer) => {
       if (settled) return;
       response += chunk.toString("latin1");
       if (response.length > 8_192) return finish(false);
-      const lineEnd = response.indexOf("\\r\\n");
+      const lineEnd = response.indexOf("\r\n");
       if (lineEnd < 0) return;
-      finish(/^HTTP\\/1\\.[01] 200(?:\\s|$)/.test(response.slice(0, lineEnd)));
+      finish(/^HTTP\/1\.[01] 200(?:\s|$)/.test(response.slice(0, lineEnd)));
     });
   });
 }
