@@ -130,12 +130,14 @@ export class LeaseManager {
     const now = this.clock();
     const ttl = input.ttl_seconds ?? this.config.leaseTtlSeconds ?? 3_600;
     const leaseId = newId("lease");
-    // Woodpecker still uses its legacy fixed-pool/elastic launcher; attaching a
-    // Cell snapshot would incorrectly opt it into Cell SG reconciliation.
-    const workerLaunchPlan = this.workerLaunchPlanFactory == null || input.purpose === "woodpecker"
+    // Woodpecker workers also consume the immutable Cell bootstrap snapshot.
+    // Fixed-pool leases persist it for trusted worker env only; they do not call
+    // LeaseManager.acquire and therefore never enter provider SG reconciliation.
+    const workerLaunchPlan = this.workerLaunchPlanFactory == null
       ? null
       : freezeWorkerLaunchPlan(parseWorkerLaunchPlanSnapshot(this.workerLaunchPlanFactory(leaseId), leaseId));
-    if (workerLaunchPlan != null && workerLaunchPlan.backend !== input.provider) {
+    const fixedPool = input.resource_class === "fixed_pool";
+    if (workerLaunchPlan != null && !fixedPool && workerLaunchPlan.backend !== input.provider) {
       throw new EcfError("validation", "trusted Cell plan backend conflicts with the selected lease provider");
     }
     const requestedRegion = input.region ?? input.offer?.region ?? null;
@@ -145,7 +147,8 @@ export class LeaseManager {
       throw new EcfError("validation", "trusted Cell plan region conflicts with the selected lease offer");
     }
     if (workerLaunchPlan != null &&
-        requestedZone != null && requestedZone !== (workerLaunchPlan.topology.zone ?? null)) {
+        (requestedZone != null || fixedPool) &&
+        requestedZone !== (workerLaunchPlan.topology.zone ?? null)) {
       throw new EcfError("validation", "trusted Cell plan zone conflicts with the selected lease offer");
     }
     const region = requestedRegion ?? workerLaunchPlan?.topology.region ?? null;
