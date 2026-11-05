@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CellProfileSchema, buildWorkerLaunchPlan } from "@ecf/contracts";
-import { workerReadinessEnvFromPlan } from "../src/worker-readiness.ts";
+import { assertNoCallerWorkerReadinessOverride, workerReadinessEnvFromPlan } from "../src/worker-readiness.ts";
 
 const image = `registry.internal/ecf/node-agent@sha256:${"a".repeat(64)}`;
 
@@ -91,4 +91,17 @@ describe("workerReadinessEnvFromPlan", () => {
     expect(() => workerReadinessEnvFromPlan({ plan, leaseId: "lease-bounds", backoffBaseMs: 0 })).toThrow(/backoff base/i);
     expect(() => workerReadinessEnvFromPlan({ plan, leaseId: "lease-bounds", backoffBaseMs: 2_000, backoffMaxMs: 1_000 })).toThrow(/backoff max/i);
   });
+
+  it("rejects caller proxy and Cell identity overrides only when a trusted proxy plan is active", () => {
+    const plan = buildWorkerLaunchPlan({ profile: profile([httpProxy, httpsProxy]), leaseId: "lease-override" });
+    const trusted = workerReadinessEnvFromPlan({ plan, leaseId: "lease-override" });
+    expect(() => assertNoCallerWorkerReadinessOverride({ https_proxy: "http://attacker:3128/" }, trusted))
+      .toThrow(/reserved by the trusted Cell worker-readiness plan/i);
+    expect(() => assertNoCallerWorkerReadinessOverride({ NO_PROXY: "cp.internal" }, trusted))
+      .toThrow(/reserved by the trusted Cell worker-readiness plan/i);
+    expect(() => assertNoCallerWorkerReadinessOverride({ ECF_CELL_ID: "attacker-cell" }, trusted))
+      .toThrow(/reserved by the trusted Cell worker-readiness plan/i);
+    expect(() => assertNoCallerWorkerReadinessOverride({ HTTPS_PROXY: "http://legacy:3128/" }, {})).not.toThrow();
+  });
+
 });
