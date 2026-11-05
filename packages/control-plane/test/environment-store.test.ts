@@ -1430,14 +1430,36 @@ describe.skipIf(!FILE_SQLITE_ENABLED)("ENV002 file-backed persistence (RUNX_ENV0
       .run("lease-v03", "legacy-provider", NOW, "lease-key", NOW, NOW, '{"legacy":"unchanged"}');
     legacy.prepare("INSERT INTO assignments (lease_id,job_id,issued_at) VALUES (?,?,?)").run("lease-v03", "job-v03", NOW);
     const oldTables = ["jobs", "leases", "assignments", "runtime_revisions", "runtime_consumer_references"];
+    // Additive migrations may append columns; preserve the original schema's
+    // column values and order, not the obsolete assumption that SELECT * shape
+    // is identical after a later owner adds nullable lease metadata.
+    const legacyColumns = oldTables.map((table) =>
+      (legacy.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>)
+        .map(({ name }) => name));
     const legacyRows = oldTables.map((table) => legacy.prepare(`SELECT * FROM ${table}`).all());
+    const readLegacyProjection = (db: DatabaseSync) => oldTables.map((table, index) => {
+      const columns = legacyColumns[index]!;
+      const identifiers = columns.map((name) => `"${name.replaceAll('"', '""')}"`).join(", ");
+      return db.prepare(`SELECT ${identifiers} FROM ${table}`).all();
+    });
+    const assertLegacyCellFieldsNull = (db: DatabaseSync) => {
+      const cellColumns = [
+        "cell_id", "cell_config_revision", "worker_launch_plan_revision",
+        "worker_launch_plan_digest", "worker_launch_plan_json",
+      ];
+      const row = db.prepare(`SELECT ${cellColumns.join(", ")} FROM leases WHERE lease_id = ?`)
+        .get("lease-v03") as Record<string, unknown> | undefined;
+      expect(row).toBeDefined();
+      for (const column of cellColumns) expect(row?.[column]).toBeNull();
+    };
     legacy.close();
 
     let store = openStore(path);
     store.close();
     let raw = openRaw(path);
     expect(raw.prepare("PRAGMA user_version").get()?.user_version).toBe(ENV002_SCHEMA_VERSION);
-    expect(oldTables.map((table) => raw.prepare(`SELECT * FROM ${table}`).all())).toStrictEqual(legacyRows);
+    expect(readLegacyProjection(raw)).toStrictEqual(legacyRows);
+    assertLegacyCellFieldsNull(raw);
     raw.close();
 
     store = openStore(path);
@@ -1458,7 +1480,8 @@ describe.skipIf(!FILE_SQLITE_ENABLED)("ENV002 file-backed persistence (RUNX_ENV0
     raw = openRaw(path);
     expect(raw.prepare("PRAGMA user_version").get()?.user_version).toBe(ENV002_SCHEMA_VERSION);
     expect(raw.prepare("SELECT COUNT(*) AS n FROM environments").get()?.n).toBe(0);
-    expect(oldTables.map((table) => raw.prepare(`SELECT * FROM ${table}`).all())).toStrictEqual(legacyRows);
+    expect(readLegacyProjection(raw)).toStrictEqual(legacyRows);
+    assertLegacyCellFieldsNull(raw);
     raw.close();
   });
 
