@@ -13,6 +13,14 @@ when:
   - event: push
     branch: version/v0.6.3
   - event: manual
+    branch:
+      - main
+      - version/v0.6.2
+      - version/v0.6.3
+      - task/v0.6.3-sep04-b-r1
+      - task/v0.6.3-sep05-r1
+      - task/v0.6.3-sec-env-redaction-r1
+      - task/v0.6.3-c02a-env002-f4-oracle-r1
 
 steps:
   - name: node24-linux-full-regression
