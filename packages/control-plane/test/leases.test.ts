@@ -437,10 +437,16 @@ describe("C02-A trusted Cell plan persistence and pre-acquire capability gate", 
     store.close();
   });
 
-  it("keeps fixed-pool Woodpecker leases on the legacy no-Cell path", () => {
+  it("persists the trusted Cell plan for fixed-pool Woodpecker leases without provider SG effects", () => {
     const workerLaunchPlanFactory = vi.fn((leaseId: string) => buildWorkerLaunchPlan({ profile: profile(), leaseId }));
+    const capability = {
+      name: "aliyun",
+      account: "acc-test",
+      reconcileCellSecurityGroupIngress: vi.fn(),
+    };
     const cellLeases = new LeaseManager({
-      store, engine, jobs, clock: clock.fn, config, workerLaunchPlanFactory,
+      store, engine, jobs, clock: clock.fn, config,
+      providers: [capability as unknown as Provider], workerLaunchPlanFactory,
     });
     const created = cellLeases.createWriteAhead({
       provider: "fixed_pool",
@@ -451,34 +457,47 @@ describe("C02-A trusted Cell plan persistence and pre-acquire capability gate", 
       zone: "cn-home-a",
     });
 
-    expect(created.cell_id).toBeNull();
-    expect(created.worker_launch_plan).toBeNull();
-    expect(workerLaunchPlanFactory).not.toHaveBeenCalled();
+    expect(created.cell_id).toBe("cell-lease-plan");
+    expect(created.worker_launch_plan?.leaseId).toBe(created.lease_id);
+    expect(store.getLease(created.lease_id)?.worker_launch_plan).toEqual(created.worker_launch_plan);
+    expect(workerLaunchPlanFactory).toHaveBeenCalledOnce();
     expect(cellLeases.bindFixedPool(created.lease_id, { resource_id: "node-1" }).state).toBe("Bound");
+    expect(capability.reconcileCellSecurityGroupIngress).not.toHaveBeenCalled();
+    expect(engine.callsOf("acquire")).toHaveLength(0);
   });
 
-  it("keeps elastic Woodpecker leases legacy and skips Cell SG reconciliation", async () => {
+  it("reconciles the trusted Cell plan for elastic Woodpecker before provider acquire", async () => {
+    const events: string[] = [];
     const workerLaunchPlanFactory = vi.fn((leaseId: string) => buildWorkerLaunchPlan({ profile: profile(), leaseId }));
     const capability = {
       name: "aliyun",
       account: "acc-test",
-      reconcileCellSecurityGroupIngress: vi.fn(async () => ({
-        marker: "ecf-cell-proxy:cell-lease-plan", authorize: [], revoke: [],
-      })),
+      reconcileCellSecurityGroupIngress: vi.fn(async () => {
+        events.push("cell-sg");
+        return {
+          marker: "ecf-cell-proxy:cell-lease-plan",
+          authorize: [],
+          revoke: [],
+        };
+      }),
     };
     const cellLeases = new LeaseManager({
       store, engine, jobs, clock: clock.fn, config,
       providers: [capability as unknown as Provider], workerLaunchPlanFactory,
     });
+    engine.onAcquire.push(() => {
+      events.push("provider");
+      return undefined;
+    });
     const created = cellLeases.createWriteAhead({
       provider: "aliyun", offer: makeOffer(), purpose: "woodpecker",
     });
 
-    expect(created.cell_id).toBeNull();
-    expect(created.worker_launch_plan).toBeNull();
-    expect(workerLaunchPlanFactory).not.toHaveBeenCalled();
+    expect(created.cell_id).toBe("cell-lease-plan");
+    expect(created.worker_launch_plan?.leaseId).toBe(created.lease_id);
+    expect(workerLaunchPlanFactory).toHaveBeenCalledOnce();
     expect((await cellLeases.acquire(created.lease_id, launchSpec())).status).toBe("acquired");
-    expect(capability.reconcileCellSecurityGroupIngress).not.toHaveBeenCalled();
+    expect(events).toEqual(["cell-sg", "provider"]);
     expect(engine.callsOf("acquire")).toHaveLength(1);
   });
 
