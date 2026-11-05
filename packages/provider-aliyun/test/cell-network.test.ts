@@ -3,10 +3,12 @@ import { describe, expect, it, vi } from "vitest";
 import { CellProfileSchema, CellSecurityGroupPlanSchema, buildWorkerLaunchPlan, isCellNetworkProvider, specHash } from "@ecf/contracts";
 import { NetworkTopologySchema } from "../../control-plane/src/config.ts";
 import { compileCellProxyLaunchPlan, compileCellProxyLaunchPlanFromWorkerPlan, selectCellLaunchNetwork, selectCellLaunchNetworkFromWorkerPlan } from "../../control-plane/src/cell-network.ts";
-import { planCellScopedIngressReconcile, reconcileCellSecurityGroupIngress } from "../src/ops.ts";
+import { ensureSecurityGroup, planCellScopedIngressReconcile, readCompleteIngressSecurityGroupPermissions, reconcileCellSecurityGroupIngress } from "../src/ops.ts";
+import { AliyunLifecycle } from "../src/lifecycle.ts";
+import { FakeEcs } from "./fakes.ts";
 import { createAliyunProvider } from "../src/index.ts";
 import { wrapEcsClient } from "../src/client.ts";
-import type { AliyunClients } from "../src/client.ts";
+import type { AliyunClients, VpcClientLike } from "../src/client.ts";
 
 const base = {
   regionId: "ap-southeast-1",
@@ -682,5 +684,217 @@ describe("C02 Aliyun optional CellNetworkProvider capability (fake API only)", (
     const provider = createAliyunProvider({ deployment: "other-deploy", clientFactory: clientFactory as never });
     await expect(provider.reconcileCellSecurityGroupIngress(input)).rejects.toThrow(/deployment does not match/);
     expect(clientFactory).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("C02R2 shared complete ingress readback", () => {
+  const regionId = "cn-test";
+  const securityGroupId = "sg-readback";
+  const operationId = "bg-0123456789abcdef01234567-g1";
+  const staleSshRule = {
+    ipProtocol: "tcp",
+    portRange: "22/22",
+    sourceCidrIp: "5.6.7.8/32",
+    description: "ecf break-glass",
+    direction: "ingress",
+  };
+  const requestedSshRule = {
+    ipProtocol: "tcp",
+    portRange: "35217/35217",
+    sourceCidrIp: "1.2.3.4/32",
+    description: "ecf break-glass",
+    direction: "ingress",
+  };
+  const page = (nextToken: string, permissions: unknown[] = []) => ({
+    regionId,
+    securityGroupId,
+    nextToken,
+    permissions,
+  });
+
+  function incompleteReadEcs() {
+    let call = 0;
+    return new FakeEcs()
+      .on("describeSecurityGroupAttribute", () => {
+        call += 1;
+        if (call === 1) return page("cursor-2", [staleSshRule]);
+        // An own undefined marker deliberately models a provider response
+        // which omitted the required explicit terminal-page proof.
+        return { regionId, securityGroupId, nextToken: undefined, permissions: [requestedSshRule] };
+      })
+      .on("describeSecurityGroups", () => ({
+        securityGroups: [{ securityGroupId, securityGroupName: "ecf-worker" }],
+      }))
+      .on("describeInstances", () => ({
+        instances: [{
+          instanceId: "i-readback",
+          status: "Running",
+          publicIpAddress: null,
+          securityGroupIds: [securityGroupId],
+          lockReasons: [],
+          tags: {},
+        }],
+      }))
+      .on("authorizeSecurityGroup", () => undefined)
+      .on("revokeSecurityGroup", () => undefined);
+  }
+
+  function fakeVpc() {
+    return {
+      createVSwitch: vi.fn(async () => ({ vSwitchId: "vsw-readback" })),
+      allocateEipAddress: vi.fn(async () => ({ allocationId: "eip-readback", eipAddress: "203.0.113.20" })),
+      describeEipAddresses: vi.fn(async () => ({ eips: [] })),
+      associateEipAddress: vi.fn(async () => undefined),
+      unassociateEipAddress: vi.fn(async () => undefined),
+      releaseEipAddress: vi.fn(async () => undefined),
+    } as unknown as VpcClientLike & {
+      allocateEipAddress: ReturnType<typeof vi.fn>;
+      describeEipAddresses: ReturnType<typeof vi.fn>;
+      associateEipAddress: ReturnType<typeof vi.fn>;
+      unassociateEipAddress: ReturnType<typeof vi.fn>;
+      releaseEipAddress: ReturnType<typeof vi.fn>;
+    };
+  }
+
+  it("reads every page with a bounded cursor and requires the explicit empty terminal marker", async () => {
+    const calls: Array<Record<string, unknown>> = [];
+    const ecs = new FakeEcs().on("describeSecurityGroupAttribute", (params) => {
+      calls.push(params);
+      if (params.nextToken === undefined) return page("cursor-2", [staleSshRule]);
+      return page("", [requestedSshRule]);
+    });
+    const permissions = await readCompleteIngressSecurityGroupPermissions(
+      { ecs, vpc: {} as VpcClientLike },
+      { regionId, securityGroupId },
+    );
+    expect(permissions).toHaveLength(2);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatchObject({ regionId, securityGroupId, direction: "ingress", maxResults: 500 });
+    expect(calls[1]).toMatchObject({ regionId, securityGroupId, direction: "ingress", maxResults: 500, nextToken: "cursor-2" });
+  });
+
+  it("fails closed on missing terminal metadata, wrong identity and malformed rules", async () => {
+    const missingMarker = new FakeEcs().on("describeSecurityGroupAttribute", () => ({
+      regionId, securityGroupId, nextToken: undefined, permissions: [],
+    }));
+    await expect(readCompleteIngressSecurityGroupPermissions(
+      { ecs: missingMarker, vpc: {} as VpcClientLike }, { regionId, securityGroupId },
+    )).rejects.toThrow(/terminal metadata/);
+
+    const wrongIdentity = new FakeEcs().on("describeSecurityGroupAttribute", () => ({
+      ...page("", []), securityGroupId: "sg-other",
+    }));
+    await expect(readCompleteIngressSecurityGroupPermissions(
+      { ecs: wrongIdentity, vpc: {} as VpcClientLike }, { regionId, securityGroupId },
+    )).rejects.toThrow(/identity/);
+
+    const malformedRule = new FakeEcs().on("describeSecurityGroupAttribute", () => page("", [{
+      ipProtocol: "tcp", portRange: "22/22", direction: "egress",
+    }]));
+    await expect(readCompleteIngressSecurityGroupPermissions(
+      { ecs: malformedRule, vpc: {} as VpcClientLike }, { regionId, securityGroupId },
+    )).rejects.toThrow(/malformed or non-ingress/);
+  });
+
+  it("fails closed on cyclic cursors, provider errors and page/rule budget exhaustion", async () => {
+    let cycleCall = 0;
+    const cyclic = new FakeEcs().on("describeSecurityGroupAttribute", () => {
+      cycleCall += 1;
+      return page("same-cursor", []);
+    });
+    await expect(readCompleteIngressSecurityGroupPermissions(
+      { ecs: cyclic, vpc: {} as VpcClientLike }, { regionId, securityGroupId },
+    )).rejects.toThrow(/repeated pagination token/);
+    expect(cycleCall).toBe(2);
+
+    const providerFailure = new FakeEcs().on("describeSecurityGroupAttribute", () => {
+      throw new Error("provider unavailable");
+    });
+    await expect(readCompleteIngressSecurityGroupPermissions(
+      { ecs: providerFailure, vpc: {} as VpcClientLike }, { regionId, securityGroupId },
+    )).rejects.toThrow(/provider unavailable/);
+
+    let pageIndex = 0;
+    const overPageBudget = new FakeEcs().on("describeSecurityGroupAttribute", () => {
+      pageIndex += 1;
+      return page(`cursor-${pageIndex}`, []);
+    });
+    await expect(readCompleteIngressSecurityGroupPermissions(
+      { ecs: overPageBudget, vpc: {} as VpcClientLike }, { regionId, securityGroupId },
+    )).rejects.toThrow(/page budget/);
+    expect(pageIndex).toBe(20);
+
+    const overRuleBudget = new FakeEcs().on("describeSecurityGroupAttribute", () =>
+      page("", Array.from({ length: 10_001 }, () => staleSshRule)));
+    await expect(readCompleteIngressSecurityGroupPermissions(
+      { ecs: overRuleBudget, vpc: {} as VpcClientLike }, { regionId, securityGroupId },
+    )).rejects.toThrow(/rule budget/);
+  });
+
+  it("ensureSecurityGroup performs no authorize/revoke until all ingress pages are proven complete", async () => {
+    const ecs = incompleteReadEcs();
+    await expect(ensureSecurityGroup(
+      { ecs, vpc: {} as VpcClientLike }, regionId, "vpc-readback",
+      { deployment: "test-deploy", breakGlassIp: "1.2.3.4" },
+    )).rejects.toThrow(/terminal metadata/);
+    expect(ecs.countCalls("describeSecurityGroupAttribute")).toBe(2);
+    expect(ecs.countCalls("authorizeSecurityGroup")).toBe(0);
+    expect(ecs.countCalls("revokeSecurityGroup")).toBe(0);
+  });
+
+  it("openSsh performs no SG or EIP mutation when ingress pagination is incomplete", async () => {
+    const ecs = incompleteReadEcs();
+    const vpc = fakeVpc();
+    const lifecycle = new AliyunLifecycle({
+      clientFactory: async () => ({ ecs, vpc }),
+      deployment: "test-deploy",
+      defaultRegion: regionId,
+    });
+    await expect(lifecycle.openSsh({
+      region: regionId, instanceId: "i-readback", port: 35217,
+      sourceCidr: "1.2.3.4/32", operationId,
+    })).rejects.toThrow(/terminal metadata/);
+    expect(ecs.countCalls("authorizeSecurityGroup")).toBe(0);
+    expect(ecs.countCalls("revokeSecurityGroup")).toBe(0);
+    expect(vpc.allocateEipAddress).not.toHaveBeenCalled();
+    expect(vpc.associateEipAddress).not.toHaveBeenCalled();
+  });
+
+  it("closeSsh performs no SG or EIP mutation when ingress pagination is incomplete", async () => {
+    const ecs = incompleteReadEcs();
+    const vpc = fakeVpc();
+    const lifecycle = new AliyunLifecycle({
+      clientFactory: async () => ({ ecs, vpc }),
+      deployment: "test-deploy",
+      defaultRegion: regionId,
+    });
+    await expect(lifecycle.closeSsh({
+      region: regionId, instanceId: "i-readback", port: 35217, operationId,
+      allocationId: "eip-readback", providerIdentity: `ecf-ssh-${operationId}`,
+    })).rejects.toThrow(/terminal metadata/);
+    expect(ecs.countCalls("revokeSecurityGroup")).toBe(0);
+    expect(vpc.describeEipAddresses).not.toHaveBeenCalled();
+    expect(vpc.unassociateEipAddress).not.toHaveBeenCalled();
+    expect(vpc.releaseEipAddress).not.toHaveBeenCalled();
+  });
+
+  it("FakeEcs normalizes only legacy single-page fixtures and preserves explicit malformed markers", async () => {
+    const legacy = new FakeEcs().on("describeSecurityGroupAttribute", () => ({
+      permissions: [{ ipProtocol: "tcp", portRange: "22/22" }],
+    }));
+    await expect(legacy.describeSecurityGroupAttribute({
+      regionId, securityGroupId, direction: "ingress", maxResults: 500,
+    })).resolves.toMatchObject({
+      regionId, securityGroupId, nextToken: "",
+      permissions: [{ direction: "ingress" }],
+    });
+
+    const malformed = new FakeEcs().on("describeSecurityGroupAttribute", () => ({
+      regionId, securityGroupId, nextToken: undefined, permissions: [],
+    }));
+    await expect(malformed.describeSecurityGroupAttribute({
+      regionId, securityGroupId, direction: "ingress", maxResults: 500,
+    })).resolves.toMatchObject({ nextToken: undefined });
   });
 });
