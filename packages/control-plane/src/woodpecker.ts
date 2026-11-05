@@ -44,6 +44,7 @@ import { NodeImageRegistry, addSeconds, defaultClock } from "./config.ts";
 import type { Clock, ControlPlaneConfig } from "./config.ts";
 import type { JobService } from "./jobs.ts";
 import { buildLaunchSpec, launchTtlMinutes } from "./launch.ts";
+import { workerReadinessEnvFromPlan } from "./worker-readiness.ts";
 import type { LeaseManager } from "./leases.ts";
 import { PoolManager } from "./pool.ts";
 import type { Store } from "./store/sqlite.ts";
@@ -93,6 +94,14 @@ export const BootstrapSpecSchema = z.object({
   // @ecf/woodpecker package's BootstrapSpecSchema (one shared policy,
   // contracts/woodpecker-bootstrap.ts).
   for (const [key, value] of Object.entries(spec.env)) {
+    if (/^ECF_(?:CELL_|WORKER_READINESS_)/i.test(key)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["env", key],
+        message: `env key ${key} is reserved for the trusted Cell worker-readiness plan and cannot be supplied via bootstrap env`,
+      });
+      continue;
+    }
     if (isReservedWoodpeckerEnvKey(key)) {
       ctx.addIssue({
         code: "custom",
@@ -219,7 +228,10 @@ function shQuote(value: string): string {
  * the socket ban applies to USER job containers; this launcher job is
  * platform infrastructure running in the pool's single trust domain (§16.5).
  */
-export function renderWoodpeckerPoolCommand(bp: BootstrapSpec): string {
+export function renderWoodpeckerPoolCommand(
+  bp: BootstrapSpec,
+  trustedEnv: Readonly<Record<string, string>> = {},
+): string {
   if (!bp.agent_image_digest) {
     throw new EcfError("validation", "woodpecker bootstrap image must be pinned by digest (G3)");
   }
@@ -237,7 +249,7 @@ export function renderWoodpeckerPoolCommand(bp: BootstrapSpec): string {
     // woodpecker package's own renderer (#96).
     "-e WOODPECKER_MAX_WORKFLOWS=1",
   ];
-  for (const [key, value] of Object.entries(withoutReservedEnv(bp.env))) {
+  for (const [key, value] of Object.entries({ ...withoutReservedEnv(bp.env), ...trustedEnv })) {
     parts.push(`-e ${key}=${shQuote(value)}`);
   }
   parts.push(shQuote(`${bp.agent_image}@${bp.agent_image_digest}`));
@@ -254,7 +266,11 @@ export function renderWoodpeckerPoolCommand(bp: BootstrapSpec): string {
  * Mirrors packages/woodpecker/src/bootstrap.ts renderUserData (rule 4: no
  * cross-package imports) + mounts the host docker socket (sibling containers).
  */
-export function renderElasticAgentUserData(bp: BootstrapSpec, leaseId: string): string {
+export function renderElasticAgentUserData(
+  bp: BootstrapSpec,
+  leaseId: string,
+  trustedEnv: Readonly<Record<string, string>> = {},
+): string {
   const pinned = `${bp.agent_image}@${bp.agent_image_digest}`;
   const port = sshPortFor(leaseId);
   const env: Record<string, string> = {
@@ -272,6 +288,9 @@ export function renderElasticAgentUserData(bp: BootstrapSpec, leaseId: string): 
     // reserved keys are dropped before the spread, so the fixed token and
     // one-workflow invariants win structurally even for unvalidated input
     ...withoutReservedEnv(bp.env),
+    // Trusted Cell/readiness values are applied last; request env cannot
+    // select or override the persisted proxy endpoint or Cell identity.
+    ...trustedEnv,
   };
   const envFlags = Object.entries(env).map(([k, v]) => `  -e ${k}=${shQuote(v)}`).join(" \\\n");
   // systemd EnvironmentFile: KEY=value per line; values outside the plain-token
@@ -620,10 +639,13 @@ export class WoodpeckerService {
         });
         const bound = this.leases.bindFixedPool(lease.lease_id, { resource_id: node.node_id, region, zone: node.zone ?? null });
         leaseId = bound.lease_id;
+        const trustedEnv = lease.worker_launch_plan == null
+          ? {}
+          : workerReadinessEnvFromPlan({ plan: lease.worker_launch_plan, leaseId: lease.lease_id });
 
         // Internal launcher job: flows through the normal assignment path so
         // the pool node's agent starts the woodpecker container (§14).
-        const { job } = this.jobs.submit(this.buildLauncherJobSpec(req, leaseId));
+        const { job } = this.jobs.submit(this.buildLauncherJobSpec(req, leaseId, trustedEnv));
         this.jobs.transition(job.job_id, "Placing");
         this.jobs.transition(job.job_id, "Acquiring");
         this.store.insertAssignment({ lease_id: node.node_id, job_id: job.job_id, issued_at: this.clock(), delivered: false });
@@ -647,7 +669,11 @@ export class WoodpeckerService {
     return null;
   }
 
-  private buildLauncherJobSpec(req: AcquireAgentLeaseRequest, leaseId: string) {
+  private buildLauncherJobSpec(
+    req: AcquireAgentLeaseRequest,
+    leaseId: string,
+    trustedEnv: Readonly<Record<string, string>> = {},
+  ) {
     // G3: refuse unpinned bootstrap images even if a caller bypassed the schema.
     if (!req.bootstrap.agent_image_digest) {
       throw new EcfError("validation", "woodpecker bootstrap image must be pinned by digest (G3)");
@@ -678,10 +704,10 @@ export class WoodpeckerService {
       storage: {},
       network: { egress_class: req.bootstrap.egress_class },
       execution: {
-        command: ["/bin/sh", "-c", renderWoodpeckerPoolCommand(req.bootstrap)],
+        command: ["/bin/sh", "-c", renderWoodpeckerPoolCommand(req.bootstrap, trustedEnv)],
         timeout_seconds: req.max_seconds,
         side_effects: "none", // launcher is idempotent: docker run -d --rm
-        env: {},
+        env: { ...trustedEnv },
       },
     });
   }
@@ -764,13 +790,17 @@ export class WoodpeckerService {
             egressClass: req.bootstrap.egress_class as EgressClass,
             tenant: WOODPECKER_TENANT,
             purpose: "woodpecker",
+            ...(lease.worker_launch_plan != null ? { workerLaunchPlan: lease.worker_launch_plan } : {}),
             userDataExtra: { woodpecker: { ...req.bootstrap } },
           },
         );
-        // The VM boots straight into the agent bootstrap script — no ECF-aware
-        // node image required (a baked image with docker pre-installed makes
-        // it near-instant; a public base image self-installs docker).
-        spec.user_data = renderElasticAgentUserData(req.bootstrap, lease.lease_id);
+        const trustedEnv = lease.worker_launch_plan == null
+          ? {}
+          : workerReadinessEnvFromPlan({ plan: lease.worker_launch_plan, leaseId: lease.lease_id });
+        // The VM boots straight into the agent bootstrap script. The trusted
+        // plan is retained in the durable lease and projected into the script;
+        // it is never reconstructed from caller bootstrap env.
+        spec.user_data = renderElasticAgentUserData(req.bootstrap, lease.lease_id, trustedEnv);
         const result = await this.leases.acquire(lease.lease_id, spec);
         // F-C08: "retry_later" is an INDETERMINATE outcome — the first effect
         // may still materialize. The durable Acquiring lease stays for the
