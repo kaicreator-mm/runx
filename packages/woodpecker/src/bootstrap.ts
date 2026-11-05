@@ -76,6 +76,14 @@ export const BootstrapSpecSchema = z.object({
   // neither renderer can be reached by newline/shell/EnvironmentFile injection
   // shapes or reserved-key variants.
   for (const [key, value] of Object.entries(spec.env)) {
+    if (/^ECF_(?:CELL_|WORKER_READINESS_)/i.test(key)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["env", key],
+        message: `env key ${key} is reserved for the trusted Cell worker-readiness plan and cannot be supplied via bootstrap env`,
+      });
+      continue;
+    }
     if (isReservedWoodpeckerEnvKey(key)) {
       ctx.addIssue({
         code: "custom",
@@ -174,7 +182,10 @@ function shQuote(value: string): string {
  * `WOODPECKER_AGENT_TOKEN` is intentionally NOT emitted: v3.18.1 authenticates
  * the agent through WOODPECKER_AGENT_SECRET (or its *_FILE variant).
  */
-function envAssignments(spec: BootstrapSpec): string[] {
+function envAssignments(
+  spec: BootstrapSpec,
+  trustedEnv: Readonly<Record<string, string>> = {},
+): string[] {
   const env: Record<string, string> = {
     WOODPECKER_SERVER: spec.woodpecker_server,
     WOODPECKER_AGENT_SECRET: spec.agent_token,
@@ -184,6 +195,7 @@ function envAssignments(spec: BootstrapSpec): string[] {
     // reserved keys are dropped before the spread: the fixed token and
     // one-workflow invariants win structurally even for unvalidated input
     ...withoutReservedEnv(spec.env),
+    ...trustedEnv,
   };
   return Object.entries(env).map(([key, value]) => `-e ${key}=${shQuote(value)}`);
 }
@@ -194,8 +206,11 @@ function envAssignments(spec: BootstrapSpec): string[] {
  * break-glass SSH port, then runs the digest-pinned agent image with
  * restart=on-failure. No custom node image required.
  */
-export function renderUserData(spec: BootstrapSpec): string {
-  const envFlags = envAssignments(spec)
+export function renderUserData(
+  spec: BootstrapSpec,
+  trustedEnv: Readonly<Record<string, string>> = {},
+): string {
+  const envFlags = envAssignments(spec, trustedEnv)
     .map((flag) => `  ${flag}`)
     .join(" \\\n");
   // systemd EnvironmentFile form (host-agent path on baked images). Values
@@ -214,6 +229,7 @@ export function renderUserData(spec: BootstrapSpec): string {
     // reserved keys are dropped before the spread: the fixed token and
     // one-workflow invariants win structurally even for unvalidated input
     ...withoutReservedEnv(spec.env),
+    ...trustedEnv,
   })
     .map(([k, v]) =>
       SYSTEMD_ENV_FILE_PLAIN_VALUE_PATTERN.test(v) ? `${k}=${v}` : `${k}="${escapeSystemdEnvFileValue(v)}"`,
@@ -227,6 +243,9 @@ export function renderUserData(spec: BootstrapSpec): string {
     "# credentials — only the per-lease Woodpecker agent token below.",
     "set -euo pipefail",
     "",
+    ...Object.entries(trustedEnv)
+      .filter(([key]) => key === "HTTP_PROXY" || key === "HTTPS_PROXY" || key === "NO_PROXY")
+      .map(([key, value]) => `export ${key}=${shQuote(value)}`),
     "export DEBIAN_FRONTEND=noninteractive",
     "if ! command -v docker >/dev/null 2>&1 && ! command -v nerdctl >/dev/null 2>&1; then",
     "  echo 'ecf-bootstrap: installing docker (public base image)' >&2",
@@ -285,11 +304,14 @@ export function renderUserData(spec: BootstrapSpec): string {
  * job through the normal job pipeline (foreground; the pipeline owns retries
  * and cleanup, hence --rm and no --restart).
  */
-export function renderPoolCommand(spec: BootstrapSpec): string {
+export function renderPoolCommand(
+  spec: BootstrapSpec,
+  trustedEnv: Readonly<Record<string, string>> = {},
+): string {
   return [
-    "docker run --rm",
+    "docker run --pull=never --rm",
     `--name ${shQuote(spec.agent_name)}`,
-    ...envAssignments(spec),
+    ...envAssignments(spec, trustedEnv),
     shQuote(pinnedAgentImage(spec)),
   ].join(" ");
 }
