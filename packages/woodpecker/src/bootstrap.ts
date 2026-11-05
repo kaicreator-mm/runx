@@ -182,10 +182,28 @@ function shQuote(value: string): string {
  * `WOODPECKER_AGENT_TOKEN` is intentionally NOT emitted: v3.18.1 authenticates
  * the agent through WOODPECKER_AGENT_SECRET (or its *_FILE variant).
  */
+function assertNoTrustedEnvOverride(
+  spec: BootstrapSpec,
+  trustedEnv: Readonly<Record<string, string>>,
+): void {
+  if (trustedEnv.ECF_WORKER_READINESS_ENABLED !== "1") return;
+  const reserved = new Set([
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+    "ECF_CELL_ID", "ECF_CELL_CONFIG_REVISION", "ECF_CELL_PROXY_HTTPS_URL",
+    "ECF_WORKER_READINESS_ENABLED", "ECF_WORKER_READINESS_TIMEOUT_MS",
+    "ECF_WORKER_READINESS_BACKOFF_BASE_MS", "ECF_WORKER_READINESS_BACKOFF_MAX_MS",
+  ]);
+  const attempted = Object.keys(spec.env).find((key) => reserved.has(key.toUpperCase()));
+  if (attempted) {
+    throw new EcfError("validation", "bootstrap env key " + attempted + " is reserved by the trusted Cell worker-readiness plan");
+  }
+}
+
 function envAssignments(
   spec: BootstrapSpec,
   trustedEnv: Readonly<Record<string, string>> = {},
 ): string[] {
+  assertNoTrustedEnvOverride(spec, trustedEnv);
   const env: Record<string, string> = {
     WOODPECKER_SERVER: spec.woodpecker_server,
     WOODPECKER_AGENT_SECRET: spec.agent_token,
@@ -241,20 +259,34 @@ export function renderUserData(
   const proxyDaemonDropIn = proxyDaemonEnv.length === 0
     ? ""
     : ["[Service]", ...proxyDaemonEnv.map(([key, value]) => `Environment="${key}=${escapeSystemdEnvFileValue(value)}"`)].join("\n");
+  const proxyOpenRcEnv = proxyDaemonEnv.map(([key, value]) => "export " + key + "=" + shQuote(value)).join("\n");
   const proxyRuntimeSetup = [
     "configure_ecf_runtime_proxy() {",
     "  local runtime=\"$1\"",
     "  if [ -z \"${HTTPS_PROXY:-}\" ] && [ -z \"${HTTP_PROXY:-}\" ]; then return 0; fi",
-    "  if ! command -v systemctl >/dev/null 2>&1; then echo 'ecf-bootstrap: proxy_runtime_config_unavailable' >&2; return 1; fi",
-    "  if [ \"$runtime\" = docker ]; then unit=docker.service; dropin=/etc/systemd/system/docker.service.d/99-ecf-cell-proxy.conf",
-    "  elif [ \"$runtime\" = nerdctl ]; then unit=containerd.service; dropin=/etc/systemd/system/containerd.service.d/99-ecf-cell-proxy.conf",
+    "  if [ \"$runtime\" = docker ]; then unit=docker.service; openrc_service=docker; openrc_conf=/etc/conf.d/docker; dropin=/etc/systemd/system/docker.service.d/99-ecf-cell-proxy.conf",
+    "  elif [ \"$runtime\" = nerdctl ]; then unit=containerd.service; openrc_service=containerd; openrc_conf=/etc/conf.d/containerd; dropin=/etc/systemd/system/containerd.service.d/99-ecf-cell-proxy.conf",
     "  else echo 'ecf-bootstrap: proxy_runtime_unknown' >&2; return 1; fi",
-    "  install -d -m 755 \"$(dirname \"$dropin\")\"",
-    "  cat > \"$dropin\" <<'ECF_PROXY_EOF'",
+    "  if command -v systemctl >/dev/null 2>&1; then",
+    "    install -d -m 755 \"$(dirname \"$dropin\")\"",
+    "    cat > \"$dropin\" <<'ECF_PROXY_SYSTEMD_EOF'",
     proxyDaemonDropIn,
-    "ECF_PROXY_EOF",
-    "  systemctl daemon-reload",
-    "  systemctl restart \"$unit\"",
+    "ECF_PROXY_SYSTEMD_EOF",
+    "    systemctl daemon-reload",
+    "    systemctl restart \"$unit\"",
+    "  elif command -v rc-service >/dev/null 2>&1; then",
+    "    install -d -m 755 /etc/conf.d",
+    "    tmp=$(mktemp)",
+    "    if [ -f \"$openrc_conf\" ]; then sed '/# BEGIN ECF CELL PROXY/,/# END ECF CELL PROXY/d' \"$openrc_conf\" > \"$tmp\"; else : > \"$tmp\"; fi",
+    "    cat >> \"$tmp\" <<'ECF_PROXY_OPENRC_EOF'",
+    "# BEGIN ECF CELL PROXY",
+    proxyOpenRcEnv,
+    "# END ECF CELL PROXY",
+    "ECF_PROXY_OPENRC_EOF",
+    "    install -m 0644 \"$tmp\" \"$openrc_conf\"",
+    "    rm -f \"$tmp\"",
+    "    rc-service \"$openrc_service\" restart",
+    "  else echo 'ecf-bootstrap: proxy_runtime_config_unavailable' >&2; return 1; fi",
     "}",
   ];
   const lines: string[] = [
