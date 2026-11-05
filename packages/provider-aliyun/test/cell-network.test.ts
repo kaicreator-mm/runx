@@ -861,6 +861,29 @@ describe("C02R2 shared complete ingress readback", () => {
     expect(vpc.associateEipAddress).not.toHaveBeenCalled();
   });
 
+  it("openSsh does not resume a recorded EIP before complete ingress readback", async () => {
+    const ecs = incompleteReadEcs();
+    const vpc = fakeVpc();
+    vpc.describeEipAddresses.mockResolvedValue({ eips: [{
+      allocationId: "eip-readback", ipAddress: "203.0.113.20",
+      name: `ecf-ssh-${operationId}`, status: "Available", instanceId: null,
+      tags: { "ecf:managed": "true", "ecf:breakglass-op": operationId },
+    }] });
+    const lifecycle = new AliyunLifecycle({
+      clientFactory: async () => ({ ecs, vpc }), deployment: "test-deploy", defaultRegion: regionId,
+    });
+    await expect(lifecycle.openSsh({
+      region: regionId, instanceId: "i-readback", port: 35217,
+      sourceCidr: "1.2.3.4/32", operationId, allocationId: "eip-readback",
+    })).rejects.toThrow(/terminal metadata/);
+    expect(ecs.countCalls("describeSecurityGroupAttribute")).toBe(2);
+    expect(ecs.countCalls("authorizeSecurityGroup")).toBe(0);
+    expect(ecs.countCalls("revokeSecurityGroup")).toBe(0);
+    expect(vpc.describeEipAddresses).not.toHaveBeenCalled();
+    expect(vpc.allocateEipAddress).not.toHaveBeenCalled();
+    expect(vpc.associateEipAddress).not.toHaveBeenCalled();
+  });
+
   it("closeSsh performs no SG or EIP mutation when ingress pagination is incomplete", async () => {
     const ecs = incompleteReadEcs();
     const vpc = fakeVpc();
@@ -873,6 +896,21 @@ describe("C02R2 shared complete ingress readback", () => {
       region: regionId, instanceId: "i-readback", port: 35217, operationId,
       allocationId: "eip-readback", providerIdentity: `ecf-ssh-${operationId}`,
     })).rejects.toThrow(/terminal metadata/);
+    expect(ecs.countCalls("revokeSecurityGroup")).toBe(0);
+    expect(vpc.describeEipAddresses).not.toHaveBeenCalled();
+    expect(vpc.unassociateEipAddress).not.toHaveBeenCalled();
+    expect(vpc.releaseEipAddress).not.toHaveBeenCalled();
+  });
+
+  it("closeSsh fails closed when the instance security group cannot be observed", async () => {
+    const ecs = new FakeEcs().on("describeInstances", () => ({ instances: [] }));
+    const vpc = fakeVpc();
+    const lifecycle = new AliyunLifecycle({
+      clientFactory: async () => ({ ecs, vpc }), deployment: "test-deploy", defaultRegion: regionId,
+    });
+    await expect(lifecycle.closeSsh({
+      region: regionId, instanceId: "i-readback", port: 35217, operationId, allocationId: "eip-readback",
+    })).rejects.toThrow(/安全组不可观察/);
     expect(ecs.countCalls("revokeSecurityGroup")).toBe(0);
     expect(vpc.describeEipAddresses).not.toHaveBeenCalled();
     expect(vpc.unassociateEipAddress).not.toHaveBeenCalled();
@@ -896,5 +934,13 @@ describe("C02R2 shared complete ingress readback", () => {
     await expect(malformed.describeSecurityGroupAttribute({
       regionId, securityGroupId, direction: "ingress", maxResults: 500,
     })).resolves.toMatchObject({ nextToken: undefined });
+
+    for (const metadata of [{ regionId: null }, { securityGroupId: null }, { permissions: [{ direction: "egress" }] }]) {
+      const response = { permissions: [], ...metadata };
+      const invalid = new FakeEcs().on("describeSecurityGroupAttribute", () => response);
+      expect(await invalid.describeSecurityGroupAttribute({
+        regionId, securityGroupId, direction: "ingress", maxResults: 500,
+      })).toBe(response);
+    }
   });
 });

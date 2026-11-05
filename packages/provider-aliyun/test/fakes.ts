@@ -135,6 +135,16 @@ export class FakeEcs implements EcsClientLike {
         return response;
       }
       const raw = response as Record<string, unknown>;
+      if (
+        (Object.prototype.hasOwnProperty.call(raw, "regionId") && raw.regionId !== params.regionId) ||
+        (Object.prototype.hasOwnProperty.call(raw, "securityGroupId") && raw.securityGroupId !== params.securityGroupId) ||
+        (Array.isArray(raw.permissions) && raw.permissions.some((permission) =>
+          permission != null && typeof permission === "object" &&
+          Object.prototype.hasOwnProperty.call(permission, "direction") &&
+          permission.direction !== (params.direction ?? "ingress")))
+      ) {
+        return response;
+      }
       const permissions = Array.isArray(raw.permissions)
         ? raw.permissions.map((permission) => {
             if (
@@ -150,8 +160,8 @@ export class FakeEcs implements EcsClientLike {
         : raw.permissions;
       return {
         ...raw,
-        regionId: raw.regionId ?? params.regionId,
-        securityGroupId: raw.securityGroupId ?? params.securityGroupId,
+        regionId: Object.prototype.hasOwnProperty.call(raw, "regionId") ? raw.regionId : params.regionId,
+        securityGroupId: Object.prototype.hasOwnProperty.call(raw, "securityGroupId") ? raw.securityGroupId : params.securityGroupId,
         nextToken: "",
         permissions,
       };
