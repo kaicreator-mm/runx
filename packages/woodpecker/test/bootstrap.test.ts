@@ -352,3 +352,43 @@ describe("portable env grammar (F-E03: newline/shell/EnvironmentFile injection)"
     expect(ud).toContain(`@sha256:${DIGEST}`);
   });
 });
+
+
+describe("C03 trusted Cell proxy bootstrap", () => {
+  const trustedEnv = {
+    HTTP_PROXY: "http://10.12.1.8:3128/",
+    HTTPS_PROXY: "http://10.12.1.8:3129/",
+    ECF_CELL_ID: "cell-c03",
+    ECF_CELL_CONFIG_REVISION: "a".repeat(64),
+    ECF_CELL_PROXY_HTTPS_URL: "http://10.12.1.8:3129/",
+    ECF_WORKER_READINESS_ENABLED: "1",
+    ECF_WORKER_READINESS_TIMEOUT_MS: "5000",
+    ECF_WORKER_READINESS_BACKOFF_BASE_MS: "1000",
+    ECF_WORKER_READINESS_BACKOFF_MAX_MS: "30000",
+  };
+
+  it("exports trusted proxy before apt/curl and configures both systemd and OpenRC runtime services", () => {
+    const ud = renderUserData(spec(), trustedEnv);
+    expect(ud.indexOf("export HTTPS_PROXY=")).toBeGreaterThanOrEqual(0);
+    expect(ud.indexOf("export HTTPS_PROXY=")).toBeLessThan(ud.indexOf("apt-get update"));
+    expect(ud).toContain('Environment="HTTPS_PROXY=http://10.12.1.8:3129/"');
+    expect(ud).toContain("ECF_PROXY_OPENRC_EOF");
+    expect(ud).toContain("export HTTPS_PROXY='http://10.12.1.8:3129/'");
+    expect(ud).toContain('rc-service "$openrc_service" restart');
+    expect(ud).toContain("ECF_CELL_ID=cell-c03");
+    expect(ud).toContain("ECF_WORKER_READINESS_ENABLED=1");
+  });
+
+  it("rejects caller attempts to override trusted proxy, bypass and Cell identity values", () => {
+    for (const key of ["HTTP_PROXY", "https_proxy", "ALL_PROXY", "NO_PROXY", "ECF_CELL_ID"]) {
+      expect(() => renderUserData(spec({ env: { [key]: "caller-value" } }), trustedEnv)).toThrow(EcfError);
+      expect(() => renderPoolCommand(spec({ env: { [key]: "caller-value" } }), trustedEnv)).toThrow(EcfError);
+    }
+  });
+
+  it("keeps legacy request-owned proxy env compatible when no trusted Cell plan exists", () => {
+    const legacy = spec({ env: { HTTPS_PROXY: "http://legacy-proxy:3128/" } });
+    expect(() => renderUserData(legacy)).not.toThrow();
+    expect(renderPoolCommand(legacy)).toContain("HTTPS_PROXY='http://legacy-proxy:3128/'");
+  });
+});
