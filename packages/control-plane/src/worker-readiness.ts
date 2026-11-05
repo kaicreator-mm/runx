@@ -61,3 +61,29 @@ export function workerReadinessEnvFromPlan(
     ECF_WORKER_READINESS_BACKOFF_MAX_MS: String(backoffMaxMs),
   });
 }
+
+
+/** Refuse request-owned proxy or Cell fields whenever the trusted plan enables readiness. */
+export function assertNoCallerWorkerReadinessOverride(
+  requestEnv: Readonly<Record<string, string>>,
+  trustedEnv: Readonly<Record<string, string>>,
+): void {
+  if (trustedEnv.ECF_WORKER_READINESS_ENABLED !== "1") return;
+  const forbidden = new Set([
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "ECF_CELL_ID",
+    "ECF_CELL_CONFIG_REVISION",
+    "ECF_CELL_PROXY_HTTPS_URL",
+    "ECF_WORKER_READINESS_ENABLED",
+    "ECF_WORKER_READINESS_TIMEOUT_MS",
+    "ECF_WORKER_READINESS_BACKOFF_BASE_MS",
+    "ECF_WORKER_READINESS_BACKOFF_MAX_MS",
+  ]);
+  const attempted = Object.keys(requestEnv).find((key) => forbidden.has(key.toUpperCase()));
+  if (attempted) {
+    throw new EcfError("validation", `bootstrap env key ${attempted} is reserved by the trusted Cell worker-readiness plan`);
+  }
+}
