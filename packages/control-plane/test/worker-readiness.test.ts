@@ -56,6 +56,11 @@ describe("workerReadinessEnvFromPlan", () => {
     expect(env.ECF_CELL_ID).toBe("cell-readiness");
     expect(env.ECF_CELL_CONFIG_REVISION).toBe(plan.configRevision);
     expect(env.ECF_CELL_PROXY_HTTPS_URL).toBe(env.HTTPS_PROXY);
+    expect(env.https_proxy).toBe(env.HTTPS_PROXY);
+    expect(env.ALL_PROXY).toBe(env.HTTPS_PROXY);
+    expect(env.all_proxy).toBe(env.HTTPS_PROXY);
+    expect(env.NO_PROXY).toBe("");
+    expect(env.no_proxy).toBe("");
     expect(env.ECF_WORKER_READINESS_ENABLED).toBe("1");
     expect(env.ECF_WORKER_READINESS_TIMEOUT_MS).toBe("5000");
     expect(env.ECF_WORKER_READINESS_BACKOFF_BASE_MS).toBe("1000");
@@ -95,10 +100,10 @@ describe("workerReadinessEnvFromPlan", () => {
   it("rejects caller proxy and Cell identity overrides only when a trusted proxy plan is active", () => {
     const plan = buildWorkerLaunchPlan({ profile: profile([httpProxy, httpsProxy]), leaseId: "lease-override" });
     const trusted = workerReadinessEnvFromPlan({ plan, leaseId: "lease-override" });
-    expect(() => assertNoCallerWorkerReadinessOverride({ https_proxy: "http://attacker:3128/" }, trusted))
-      .toThrow(/reserved by the trusted Cell worker-readiness plan/i);
-    expect(() => assertNoCallerWorkerReadinessOverride({ NO_PROXY: "cp.internal" }, trusted))
-      .toThrow(/reserved by the trusted Cell worker-readiness plan/i);
+    // Proxy variables are overridden by the trusted plan (including lower-case
+    // and NO_PROXY bypass forms); only Cell identity/readiness metadata is rejected.
+    expect(() => assertNoCallerWorkerReadinessOverride({ https_proxy: "http://attacker:3128/" }, trusted)).not.toThrow();
+    expect(() => assertNoCallerWorkerReadinessOverride({ NO_PROXY: "cp.internal" }, trusted)).not.toThrow();
     expect(() => assertNoCallerWorkerReadinessOverride({ ECF_CELL_ID: "attacker-cell" }, trusted))
       .toThrow(/reserved by the trusted Cell worker-readiness plan/i);
     expect(() => assertNoCallerWorkerReadinessOverride({ HTTPS_PROXY: "http://legacy:3128/" }, {})).not.toThrow();
