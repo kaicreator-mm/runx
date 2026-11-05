@@ -199,6 +199,18 @@ describe("v06PidAlive fail-closed liveness (T07 R5)", () => {
 // A2 (R7): the graceful path must NEVER SIGKILL a child mid-verified-drain.
 // ---------------------------------------------------------------------------
 
+function writeDelayedDriver(dir: string, delayMs: number): string {
+  const path = join(dir, "delayed-driver.mjs");
+  writeFileSync(path, `await new Promise((resolve) => setTimeout(resolve, ${delayMs}));
+export default {
+  async attestUnit() { return false; },
+  async unitAlive() { return false; },
+  async terminateUnit() { return "ALREADY_GONE"; },
+};
+`);
+  return path;
+}
+
 function writeSlowDriver(dir: string, terminateDelayMs: number,
                          outcome: "TERMINATED" | "UNKNOWN"): string {
   const path = join(dir, "slow-driver.mjs");
@@ -232,6 +244,21 @@ export default {
 }
 
 const receiptPathFor = (runDir: string) => join(runDir, "v06-ssh-watchdog-receipt.json");
+
+describe("watchdog startup deadline isolation", () => {
+  it("accepts a delayed valid child handshake even when the later IPC request timeout is short", async () => {
+    const rig = forkRig();
+    try {
+      // Simulate a slow Linux/WSL module load. The child has registered and
+      // buffers its early IPC hello before awaiting the driver import.
+      const driver = writeDelayedDriver(rig.dir, 1_500);
+      const supervisor = rig.make("wd-sup-delayed", driver, { request_timeout_ms: 1_000 });
+      const started = await supervisor.start();
+      expect(started.state).toBe("READY");
+      expect(await supervisor.stop()).toEqual({ state: "STOPPED" });
+    } finally { rig.cleanup(); }
+  }, 60_000);
+});
 
 describe("cleanup-aware graceful stop (T07 R7 A2)", () => {
   it("a drain slower than request_timeout is awaited to its verified receipt — no SIGKILL, STOPPED only after exit 0", async () => {
