@@ -30,6 +30,7 @@ allowed_changes:
   - packages/node-agent/src/main.ts
   - packages/node-agent/test/config.test.ts
   - packages/node-agent/test/main-wiring.test.ts
+  - packages/node-agent/test/helpers.ts
 forbidden_changes:
   - scripts/inject-alpine-cloud.sh
   - packages/control-plane/src/launch.ts
@@ -49,7 +50,8 @@ scope_provenance:
   - "Current base inspection found LeaseManager.createWriteAhead deliberately discards WorkerLaunchPlan for purpose=woodpecker; the request schema carries no Cell identity and the elastic renderer overwrites the launch envelope. The three added paths are the minimum trusted-plan handoff and regression coverage."
   - "The existing trusted workerLaunchPlanFactory is already injected into LeaseManager by server.ts; no composition/server path expansion is needed."
   - "Fixed-pool leases may carry the immutable plan for bootstrap env only; they must not trigger provider SG reconciliation. Elastic leases retain exact provider/region/zone binding and C02 SG reconciliation before provider acquire."
-  - "scripts/inject-alpine-cloud.sh is absent at the inspected base and remains excluded; do not create or modify it."
+  - "scripts/inject-alpine-cloud.sh remains outside the C03 write set; do not create or modify it."
+  - "packages/node-agent/test/helpers.ts is added as a test-only compatibility path because makeConfig constructs the AgentConfig type and must supply the new defaulted readiness fields; no production scope is expanded."
 implementation_contract:
   trusted_inputs:
     - "Consume the persisted, server-owned Cell proxy plan produced by C02."
