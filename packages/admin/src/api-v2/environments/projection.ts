@@ -119,7 +119,7 @@ export function projectOperationPoll(
   raw: unknown,
   envId: string,
   opId: string,
-  redactExecutionDetails = false,
+  redactExecutionDetails = true,
 ): Projected<{ operation: unknown; outcome: unknown; environment_state: string }> {
   const parsed = parseWith(ApplicationOperationPollResponseSchema, raw);
   if (!parsed.ok) return parsed;
@@ -202,7 +202,7 @@ export function projectExecutionResult(
   raw: unknown,
   envId: string,
   executionId: string,
-  redactErrorMessage = false,
+  redactErrorMessage = true,
 ): Projected<{ execution: unknown; outcome: unknown }> {
   const parsed = parseWith(ApplicationExecutionResultResponseSchema, raw);
   if (!parsed.ok) return parsed;
@@ -230,7 +230,7 @@ export function projectExecutionLogs(
   raw: unknown,
   envId: string,
   executionId: string,
-  redactText = false,
+  redactText = true,
 ): Projected<{ entries: unknown[] }> {
   const parsed = parseWith(ApplicationExecutionLogResponseSchema, raw);
   if (!parsed.ok) return parsed;
