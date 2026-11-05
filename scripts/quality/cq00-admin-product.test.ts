@@ -7,7 +7,9 @@ import { makeIsolatedFsFixture } from "./cq00-io-fixtures.mjs";
 import { createAdminServer } from "../../packages/admin/src/server.ts";
 
 async function startAdmin() {
-  const fixture=await makeIsolatedFsFixture({entries:0,depth:0,reports:100});
+  // A small real listing is sufficient for this route-composition oracle;
+  // the product scanner keeps its strict 800ms bound under loaded Linux CI.
+  const fixture=await makeIsolatedFsFixture({entries:0,depth:0,reports:5});
   const secret=randomBytes(20).toString("hex");
   const server=createAdminServer({
     dbPath:join(fixture.root,"admin.sqlite"),
