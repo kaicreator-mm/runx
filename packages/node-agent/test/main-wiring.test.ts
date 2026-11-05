@@ -248,7 +248,7 @@ describe("WIR001 node wiring (K5/K6, A1 §B)", () => {
 // watchdog-service.test.ts.
 // ---------------------------------------------------------------------------
 import { GateWatchdogService } from "../src/supervisor/index.ts";
-import { artifactBoundsFromEnv, buildExecutionSupervision, DEFAULT_ARTIFACT_BOUNDS } from "../src/main.ts";
+import { artifactBoundsFromEnv, buildExecutionSupervision, DEFAULT_ARTIFACT_BOUNDS, main, runWorkerReadiness, WorkerReadinessError } from "../src/main.ts";
 import { makeConfig } from "./helpers.ts";
 
 function makeAgentConfig() {
@@ -371,5 +371,104 @@ describe("T08 M2 graceful shutdown ordering", () => {
     expect(environmentDrainTimeoutFromEnv({ ECF_ENVIRONMENT_DRAIN_TIMEOUT_MS: "1234" })).toBe(1234);
     expect(environmentDrainTimeoutFromEnv({ ECF_ENVIRONMENT_DRAIN_TIMEOUT_MS: "junk" })).toBe(30_000);
     expect(environmentDrainTimeoutFromEnv({ ECF_ENVIRONMENT_DRAIN_TIMEOUT_MS: "0" })).toBe(30_000);
+  });
+});
+
+
+describe("C03 worker readiness admission gate", () => {
+  function readyConfig(overrides: Partial<ReturnType<typeof makeAgentConfig>> = {}) {
+    return makeConfig({
+      control_plane_url: "https://cp.example:9443/control",
+      worker_readiness_enabled: true,
+      cell_id: "cell-ready",
+      cell_config_revision: "a".repeat(64),
+      cell_proxy_https_url: "http://10.12.1.8:3129/",
+      worker_readiness_timeout_ms: 700,
+      worker_readiness_backoff_base_ms: 500,
+      worker_readiness_backoff_max_ms: 2_000,
+      ...overrides,
+    });
+  }
+
+  it("probes HTTPS CONNECT, exact controller TCP endpoint, then runtime capability", async () => {
+    const events: string[] = [];
+    await runWorkerReadiness(readyConfig(), {
+      probeProxyHttpsConnect: async (proxy, target, timeout) => {
+        events.push(`proxy:${proxy}:${target}:${timeout}`);
+        return true;
+      },
+      probeControllerTcp: async (target, timeout) => {
+        const url = new URL(target);
+        events.push(`controller:${url.hostname}:${url.port}:${timeout}`);
+        return true;
+      },
+      probeRuntimeCapability: async (backend, timeout) => {
+        events.push(`runtime:${backend}:${timeout}`);
+        return true;
+      },
+    });
+    expect(events).toEqual([
+      "proxy:http://10.12.1.8:3129/:https://cp.example:9443/control:700",
+      "controller:cp.example:9443:700",
+      "runtime:process:700",
+    ]);
+  });
+
+  it("fails closed on the configured controller port with bounded exponential backoff", async () => {
+    const waits: number[] = [];
+    let proxyCalls = 0;
+    let controllerCalls = 0;
+    let runtimeCalls = 0;
+    await expect(runWorkerReadiness(readyConfig(), {
+      probeProxyHttpsConnect: async () => { proxyCalls++; return true; },
+      probeControllerTcp: async (target) => {
+        controllerCalls++;
+        expect(new URL(target).port).toBe("9443");
+        return false;
+      },
+      probeRuntimeCapability: async () => { runtimeCalls++; return true; },
+      sleep: async (ms) => { waits.push(ms); },
+    })).rejects.toMatchObject({
+      stage: "controller_tcp",
+      attempts: 3,
+    });
+    expect(proxyCalls).toBe(3);
+    expect(controllerCalls).toBe(3);
+    expect(runtimeCalls).toBe(0);
+    expect(waits).toEqual([500, 1_000]);
+  });
+
+  it("requires runtime capability independently of a successful heartbeat/network path", async () => {
+    const waits: number[] = [];
+    let runtimeCalls = 0;
+    await expect(runWorkerReadiness(readyConfig(), {
+      probeProxyHttpsConnect: async () => true,
+      probeControllerTcp: async () => true,
+      probeRuntimeCapability: async () => { runtimeCalls++; return false; },
+      sleep: async (ms) => { waits.push(ms); },
+    })).rejects.toBeInstanceOf(WorkerReadinessError);
+    expect(runtimeCalls).toBe(3);
+    expect(waits).toEqual([500, 1_000]);
+  });
+
+  it("blocks main entry before any heartbeat/claim when proxy readiness never passes", async () => {
+    let attempts = 0;
+    const env = {
+      ECF_CONTROL_PLANE_URL: "https://cp.example:9443/control",
+      ECF_AGENT_TOKEN: "agent-1:lease-1:1:0000000000000000000000000000000000000000000000000000000000000000",
+      ECF_CELL_ID: "cell-ready",
+      ECF_CELL_CONFIG_REVISION: "a".repeat(64),
+      ECF_CELL_PROXY_HTTPS_URL: "http://10.12.1.8:3129/",
+      ECF_WORKER_READINESS_ENABLED: "1",
+      ECF_WORKER_READINESS_BACKOFF_BASE_MS: "100",
+      ECF_WORKER_READINESS_BACKOFF_MAX_MS: "1_000",
+    };
+    await expect(main(env, [], {
+      workerReadiness: {
+        probeProxyHttpsConnect: async () => { attempts++; return false; },
+        sleep: async () => {},
+      },
+    })).rejects.toMatchObject({ stage: "proxy_https_connect" });
+    expect(attempts).toBe(3);
   });
 });
