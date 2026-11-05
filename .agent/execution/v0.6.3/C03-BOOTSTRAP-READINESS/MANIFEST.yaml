@@ -19,9 +19,12 @@ review_policy: independent_exact_sha_required
 claim_policy: accepted_claim_required_before_source_mutation
 allowed_changes:
   - packages/control-plane/src/woodpecker.ts
+  - packages/control-plane/src/leases.ts
   - packages/control-plane/src/worker-readiness.ts
   - packages/woodpecker/src/bootstrap.ts
   - packages/control-plane/test/worker-readiness.test.ts
+  - packages/control-plane/test/leases.test.ts
+  - packages/control-plane/test/woodpecker.test.ts
   - packages/woodpecker/test/bootstrap.test.ts
   - packages/node-agent/src/config.ts
   - packages/node-agent/src/main.ts
@@ -43,12 +46,16 @@ scope_provenance:
   - "Original five C03 paths are frozen in Issue #655."
   - "Four node-agent config/main/test paths are explicitly approved by Owner amendment #655@6613245912."
   - "Current source/image inventory #655@6660582570 proves the generic node-agent is the worker-side consumer boundary."
+  - "Current base inspection found LeaseManager.createWriteAhead deliberately discards WorkerLaunchPlan for purpose=woodpecker; the request schema carries no Cell identity and the elastic renderer overwrites the launch envelope. The three added paths are the minimum trusted-plan handoff and regression coverage."
+  - "The existing trusted workerLaunchPlanFactory is already injected into LeaseManager by server.ts; no composition/server path expansion is needed."
+  - "Fixed-pool leases may carry the immutable plan for bootstrap env only; they must not trigger provider SG reconciliation. Elastic leases retain exact provider/region/zone binding and C02 SG reconciliation before provider acquire."
   - "scripts/inject-alpine-cloud.sh is absent at the inspected base and remains excluded; do not create or modify it."
 implementation_contract:
   trusted_inputs:
     - "Consume the persisted, server-owned Cell proxy plan produced by C02."
     - "Caller/bootstrap request env cannot select or override Cell identity or trusted proxy endpoints."
     - "Preserve per-lease Woodpecker token, reserved env, digest pin and one-workflow invariants."
+    - "LeaseManager persists the trusted WorkerLaunchPlan snapshot for Woodpecker leases; fixed-pool reads it without provider SG side effects, while elastic leases reconcile through the existing C02 provider boundary."
   bootstrap:
     - "Apply trusted proxy environment/process configuration before the first apt/curl/package/image download."
     - "Unify elastic and fixed-pool bootstrap semantics through one canonical effective input while preserving SSH port and host-service/container backend distinctions."
@@ -78,6 +85,8 @@ required_gates:
     - "Frozen install and relevant recursive typechecks"
   focused:
     - "packages/control-plane/test/worker-readiness.test.ts"
+    - "packages/control-plane/test/leases.test.ts"
+    - "packages/control-plane/test/woodpecker.test.ts"
     - "packages/woodpecker/test/bootstrap.test.ts"
     - "packages/node-agent/test/config.test.ts"
     - "packages/node-agent/test/main-wiring.test.ts"
