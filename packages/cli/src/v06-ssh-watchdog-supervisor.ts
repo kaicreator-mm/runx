@@ -151,6 +151,11 @@ export function createV06SshWatchdogSupervisor(
   const heartbeat = clamp(options.heartbeat_ms ?? HEARTBEAT_DEFAULT, HEARTBEAT_MIN, HEARTBEAT_MAX);
   const requestTimeout = clamp(options.request_timeout_ms ?? TIMEOUT_DEFAULT, TIMEOUT_MIN, TIMEOUT_MAX);
   const heartbeatTimeoutMs = clamp(heartbeat * 4, 750, 300_000);
+  // Startup readiness is a distinct lifecycle phase from later IPC request
+  // deadlines. A caller may deliberately use a short request timeout for
+  // cleanup semantics; that must not turn a slow-but-valid child import/IPC
+  // handshake into a false startup BLOCKED result under host load.
+  const startupHandshakeTimeoutMs = Math.max(requestTimeout, 30_000);
   // Cleanup-aware graceful-stop deadline: a verified per-unit kill is
   // several degraded OS operator calls (live + stop + live, each with its
   // own timeout), so request_timeout is never the stop bound. Scales with
@@ -435,11 +440,17 @@ export function createV06SshWatchdogSupervisor(
       // then requires the parent heartbeat for the whole lifetime. The hello
       // is retried until the ready ack (first-send races are tolerated).
       let helloRetries = 0;
+      const maxHelloRetries = Math.ceil(startupHandshakeTimeoutMs / 100);
       helloRetryTimer = setInterval(() => {
         helloRetries += 1;
-        if (helloRetries > 100 || !send({ t: "hello", run_id: options.run_id })) {
+        if (helloRetries > maxHelloRetries) {
           if (helloRetryTimer != null) { clearInterval(helloRetryTimer); helloRetryTimer = null; }
+          return;
         }
+        // A temporarily disconnected IPC channel is a normal fork startup
+        // race. Keep retrying within the bounded startup window; child exit
+        // and the startup guard own terminal cleanup.
+        send({ t: "hello", run_id: options.run_id });
       }, 100);
       helloRetryTimer.unref();
       send({ t: "hello", run_id: options.run_id });
@@ -476,7 +487,7 @@ export function createV06SshWatchdogSupervisor(
         resolveStart({ state: "BLOCKED", reason: "watchdog handshake timeout" });
         resolveStart = null;
         killChild();
-      }, requestTimeout);
+      }, startupHandshakeTimeoutMs);
       const result = await started;
       clearTimeout(startGuard);
       if (result.state === "READY") {
