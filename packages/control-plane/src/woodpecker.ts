@@ -236,7 +236,7 @@ export function renderWoodpeckerPoolCommand(
     throw new EcfError("validation", "woodpecker bootstrap image must be pinned by digest (G3)");
   }
   const parts = [
-    "docker run -d --rm",
+    "docker run --pull=never -d --rm",
     `--name ${shQuote(bp.agent_name)}`,
     "-v /var/run/docker.sock:/var/run/docker.sock",
     `-e WOODPECKER_SERVER=${shQuote(bp.woodpecker_server)}`,
@@ -304,6 +304,28 @@ export function renderElasticAgentUserData(
       SYSTEMD_ENV_FILE_PLAIN_VALUE_PATTERN.test(v) ? `${k}=${v}` : `${k}="${escapeSystemdEnvFileValue(v)}"`,
     )
     .join("\n");
+  const proxyDaemonEnv = Object.entries(trustedEnv).filter(([key]) =>
+    key === "HTTP_PROXY" || key === "HTTPS_PROXY" || key === "NO_PROXY",
+  );
+  const proxyDaemonDropIn = proxyDaemonEnv.length === 0
+    ? ""
+    : ["[Service]", ...proxyDaemonEnv.map(([key, value]) => `Environment="${key}=${escapeSystemdEnvFileValue(value)}"`)].join("\n");
+  const proxyRuntimeSetup = [
+    "configure_ecf_runtime_proxy() {",
+    "  local runtime=\"$1\"",
+    "  if [ -z \"${HTTPS_PROXY:-}\" ] && [ -z \"${HTTP_PROXY:-}\" ]; then return 0; fi",
+    "  if ! command -v systemctl >/dev/null 2>&1; then echo 'ecf-bootstrap: proxy_runtime_config_unavailable' >&2; return 1; fi",
+    "  if [ \"$runtime\" = docker ]; then unit=docker.service; dropin=/etc/systemd/system/docker.service.d/99-ecf-cell-proxy.conf",
+    "  elif [ \"$runtime\" = nerdctl ]; then unit=containerd.service; dropin=/etc/systemd/system/containerd.service.d/99-ecf-cell-proxy.conf",
+    "  else echo 'ecf-bootstrap: proxy_runtime_unknown' >&2; return 1; fi",
+    "  install -d -m 755 \"$(dirname \"$dropin\")\"",
+    "  cat > \"$dropin\" <<'ECF_PROXY_EOF'",
+    proxyDaemonDropIn,
+    "ECF_PROXY_EOF",
+    "  systemctl daemon-reload",
+    "  systemctl restart \"$unit\"",
+    "}",
+  ];
   return [
     "#!/bin/bash",
     "# ECF woodpecker-agent bootstrap — cloud-init user-data for elastic VMs (§14, §21 M7).",
@@ -312,6 +334,11 @@ export function renderElasticAgentUserData(
     "# Public base image fallback: install docker, run the agent in a container.",
     "# G3 digest-pinned image; P9/§16.2: only the per-lease agent token, never cloud credentials.",
     "set -euo pipefail",
+    "",
+    ...Object.entries(trustedEnv)
+      .filter(([key]) => key === "HTTP_PROXY" || key === "HTTPS_PROXY" || key === "NO_PROXY")
+      .map(([key, value]) => `export ${key}=${shQuote(value)}`),
+    ...proxyRuntimeSetup,
     "",
     "# Break-glass SSH (§10.1): deterministic per-lease high port.",
     `SSH_PORT=${port}`,
@@ -324,6 +351,7 @@ export function renderElasticAgentUserData(
     "systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || service ssh restart || rc-service sshd restart 2>/dev/null || true",
     "",
     "if [ -x /usr/local/bin/woodpecker-agent ] && (systemctl cat ecf-woodpecker-agent >/dev/null 2>&1 || [ -f /etc/init.d/ecf-woodpecker-agent ]); then",
+    "  if command -v docker >/dev/null 2>&1; then configure_ecf_runtime_proxy docker; elif command -v nerdctl >/dev/null 2>&1; then configure_ecf_runtime_proxy nerdctl; fi",
     "  # Baked image (systemd or Alpine/OpenRC): agent as a HOST service; the",
     "  # per-lease token/config lands in the service's env file. Docker is NOT",
     "  # required here — checked BEFORE the docker install so no-docker images",
@@ -359,6 +387,7 @@ export function renderElasticAgentUserData(
     "  elif command -v nerdctl >/dev/null 2>&1; then RUNTIME=nerdctl",
     '  else echo "ecf-bootstrap: no container runtime available after install" >&2; exit 1',
     "  fi",
+    "  configure_ecf_runtime_proxy \"$RUNTIME\"",
     `  "$RUNTIME" run -d --name ${shQuote(bp.agent_name)} \\`,
     "    --restart on-failure \\",
     "    -v /var/run/docker.sock:/var/run/docker.sock \\",
