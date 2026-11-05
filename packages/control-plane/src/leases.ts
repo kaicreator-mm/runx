@@ -232,6 +232,9 @@ export class LeaseManager {
    * fails closed; no caller can supply or override this plan.
    */
   private async reconcileCellNetworkBeforeAcquire(lease: LeaseRecord): Promise<void> {
+    // Fixed-pool networking is pre-provisioned and must never trigger provider
+    // SG reconciliation, even if an accidental caller routes it through acquire().
+    if (lease.resource_class === "fixed_pool") return;
     if (lease.cell_id == null) return;
     const plan = lease.worker_launch_plan;
     if (plan == null || plan.cellId !== lease.cell_id || plan.leaseId !== lease.lease_id) {
