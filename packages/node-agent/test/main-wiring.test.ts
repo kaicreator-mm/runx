@@ -14,6 +14,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { JobAssignment, StorageBackend, StorageObjectMeta } from "@ecf/contracts";
 import type { RuntimeRevisionRecord } from "@ecf/contracts";
+import type { AgentConfig } from "../src/config.ts";
 import { EcfError } from "@ecf/contracts";
 import { EnvironmentRunner } from "../src/environment-runner.ts";
 import type { EnvironmentAgentTransport, EnvironmentOciRuntime } from "../src/environment-runner.ts";
@@ -376,7 +377,7 @@ describe("T08 M2 graceful shutdown ordering", () => {
 
 
 describe("C03 worker readiness admission gate", () => {
-  function readyConfig(overrides: Partial<ReturnType<typeof makeAgentConfig>> = {}) {
+  function readyConfig(overrides: Partial<AgentConfig> = {}) {
     return makeConfig({
       control_plane_url: "https://cp.example:9443/control",
       worker_readiness_enabled: true,
