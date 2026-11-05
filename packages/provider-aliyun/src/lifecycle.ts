@@ -50,7 +50,7 @@ import type {
   VpcClientLike,
 } from "./client.ts";
 import { DEFAULT_PUBLIC_BANDWIDTH_MBPS, TTL_MIN_LEAD_SECONDS } from "./facts.ts";
-import { ensureKeyPair, ensureSecurityGroup, ensureVSwitch, BREAK_GLASS_RULE_DESCRIPTION, ECF_KEY_PAIR_NAME } from "./ops.ts";
+import { ensureKeyPair, ensureSecurityGroup, ensureVSwitch, readCompleteIngressSecurityGroupPermissions, BREAK_GLASS_RULE_DESCRIPTION, ECF_KEY_PAIR_NAME } from "./ops.ts";
 import { defaultSleeper, systemClock, toAliyunUtc } from "./util.ts";
 import type { Clock, Sleeper } from "./util.ts";
 
@@ -681,7 +681,10 @@ export class AliyunLifecycle {
     const sgId = instance.securityGroupIds?.[0];
     if (!sgId) throw new EcfError("provider_error", `实例 ${input.instanceId} 没有安全组，无法放行`);
     const portRange = `${input.port}/${input.port}`;
-    const { permissions } = await clients.ecs.describeSecurityGroupAttribute({ regionId: input.region, securityGroupId: sgId, direction: "ingress" });
+    const permissions = await readCompleteIngressSecurityGroupPermissions(clients, {
+      regionId: input.region,
+      securityGroupId: sgId,
+    });
     const exists = permissions.some((p) => p.portRange === portRange && p.sourceCidrIp === input.sourceCidr && p.ipProtocol === "tcp");
     if (!exists) {
       await clients.ecs.authorizeSecurityGroup({
@@ -756,7 +759,10 @@ export class AliyunLifecycle {
     const sgId = instances[0]?.securityGroupIds?.[0];
     if (sgId) {
       const portRange = `${input.port}/${input.port}`;
-      const { permissions } = await clients.ecs.describeSecurityGroupAttribute({ regionId: input.region, securityGroupId: sgId, direction: "ingress" });
+      const permissions = await readCompleteIngressSecurityGroupPermissions(clients, {
+        regionId: input.region,
+        securityGroupId: sgId,
+      });
       for (const rule of permissions) {
         if (rule.portRange !== portRange || rule.ipProtocol !== "tcp") continue;
         if (rule.description !== BREAK_GLASS_RULE_DESCRIPTION) continue; // never touch foreign rules
