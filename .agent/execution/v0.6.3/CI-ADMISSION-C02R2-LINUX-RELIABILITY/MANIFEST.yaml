@@ -1,0 +1,39 @@
+schema: ads/execution-pack/v1
+task_id: CI-ADMISSION-C02R2-LINUX-RELIABILITY
+issue: "#799"
+version: v0.6.3
+base_ref: version/v0.6.3
+branch: task/v0.6.3-ci-admission-c02r2-linux-r1
+role: builder
+profile: WEB_BUILDER
+allowed_source_paths:
+  - .woodpecker/v06-release-regression.yaml
+metadata:
+  - .agent/execution/v0.6.3/CI-ADMISSION-C02R2-LINUX-RELIABILITY/MANIFEST.yaml
+exact_manual_only_branches:
+  - task/v0.6.3-c02-sg-readback-r2
+  - task/v0.6.3-linux-regression-reliability-r1
+preserve:
+  - push branches main, version/v0.6.2, version/v0.6.3
+  - prior exact manual branches from #793/#794
+  - CI_REPO guard
+  - Linux guard
+  - Node v24.21.0 guard
+  - pnpm 10.15.1 guard
+  - HEAD == CI_COMMIT_SHA guard
+  - frozen lockfile install
+forbidden:
+  - wildcard or prefix branch admission
+  - any other workflow/path
+  - GitHub Actions
+  - merge to main, release, tag, deployment, production or live provider effects
+acceptance:
+  - exact two source/metadata paths only
+  - Woodpecker 3.18.1 lint
+  - actual When.Match: two exact branches admitted for manual only; unrelated task branches rejected
+  - push behavior unchanged
+  - independent exact-SHA review P0/P1/P2=0
+  - Node24 syntax/preflight before consumer CI
+  - consumer exact-SHA manual pipelines are separate from this support task
+ci_trigger: NOT_AUTHORIZED_UNTIL_LOCAL_PARSER_AND_REVIEW_PASS
+merge: VERSION_ONLY_AFTER_GATES
