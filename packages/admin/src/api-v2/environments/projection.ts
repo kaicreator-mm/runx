@@ -30,6 +30,7 @@ export type Projected<T> = { ok: true; value: T } | { ok: false; code: string };
 const INVALID_AUTHORITY = "invalid_authority_response";
 const TENANT_MISMATCH = "tenant_mismatch";
 const OBJECT_MISMATCH = "object_mismatch";
+const REDACTED_EXECUTION_VALUE = "[REDACTED]";
 
 function parseWith<S extends z.ZodType>(
   schema: S,
@@ -101,17 +102,51 @@ export function projectEnvironmentDetail(
   return { ok: true, value: parsed.value };
 }
 
+function redactExecutionOperationResult(value: unknown): unknown {
+  if (value == null) return value;
+  if (typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as Record<string, unknown>;
+  return {
+    ...(typeof record.executionId === "string" ? { executionId: record.executionId } : {}),
+    ...(typeof record.exitCode === "number" && Number.isSafeInteger(record.exitCode)
+      ? { exitCode: record.exitCode }
+      : {}),
+    ...(typeof record.ambiguous === "boolean" ? { ambiguous: record.ambiguous } : {}),
+  };
+}
+
 export function projectOperationPoll(
   raw: unknown,
   envId: string,
   opId: string,
+  redactExecutionDetails = false,
 ): Projected<{ operation: unknown; outcome: unknown; environment_state: string }> {
   const parsed = parseWith(ApplicationOperationPollResponseSchema, raw);
   if (!parsed.ok) return parsed;
   if (parsed.value.operation.env_id !== envId || parsed.value.operation.op_id !== opId) {
     return { ok: false, code: OBJECT_MISMATCH };
   }
-  return { ok: true, value: parsed.value };
+  const operation = parsed.value.operation;
+  if (!redactExecutionDetails || operation.kind !== "EXECUTE") {
+    return { ok: true, value: parsed.value };
+  }
+  return {
+    ok: true,
+    value: {
+      ...parsed.value,
+      operation: {
+        ...operation,
+        result: redactExecutionOperationResult(operation.result),
+        error: operation.error == null ? operation.error : REDACTED_EXECUTION_VALUE,
+      },
+      outcome: {
+        ...parsed.value.outcome,
+        error: parsed.value.outcome.error == null
+          ? parsed.value.outcome.error
+          : { ...parsed.value.outcome.error, message: REDACTED_EXECUTION_VALUE },
+      },
+    },
+  };
 }
 
 function executionOutputRefsAreDurable(execution: {
@@ -124,8 +159,6 @@ function executionOutputRefsAreDurable(execution: {
 
 /** Execution read DTOs never return env values or argv; both can carry credentials. */
 type ExecutionRecord = z.infer<typeof ApplicationExecutionHistoryResponseSchema>["executions"][number];
-const REDACTED_EXECUTION_VALUE = "[REDACTED]";
-
 function redactExecutionReadFields(execution: ExecutionRecord): ExecutionRecord {
   const rawResult = execution.result;
   const result = rawResult !== null && typeof rawResult === "object" &&
@@ -169,6 +202,7 @@ export function projectExecutionResult(
   raw: unknown,
   envId: string,
   executionId: string,
+  redactErrorMessage = false,
 ): Projected<{ execution: unknown; outcome: unknown }> {
   const parsed = parseWith(ApplicationExecutionResultResponseSchema, raw);
   if (!parsed.ok) return parsed;
@@ -182,6 +216,12 @@ export function projectExecutionResult(
     value: {
       ...parsed.value,
       execution: redactExecutionReadFields(parsed.value.execution),
+      outcome: redactErrorMessage && parsed.value.outcome.error != null
+        ? {
+            ...parsed.value.outcome,
+            error: { ...parsed.value.outcome.error, message: REDACTED_EXECUTION_VALUE },
+          }
+        : parsed.value.outcome,
     },
   };
 }

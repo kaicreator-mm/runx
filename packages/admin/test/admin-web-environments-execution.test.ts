@@ -390,6 +390,44 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       const failed = await app.inject({ method: "GET", url: "/api/v2/admin/environments/env-1/operations/op-1", headers: { cookie } });
       expect(failed.json()).toMatchObject({ outcome: { state: "failed", terminal: true } });
 
+      // Viewer operation polling must not expose arbitrary execution failure details.
+      const pollSecret = "POLL_FAILURE_SECRET_SENTINEL_788";
+      const failedPoll = makePoll("env-1", "op-1", "FAILED", "failed", "READY", {
+        code: "operation_failure", message: pollSecret, operation_id: "op-1", retryable: false,
+      });
+      pollPayload = {
+        ...failedPoll,
+        operation: {
+          ...failedPoll.operation,
+          error: pollSecret,
+          result: {
+            executionId: "exec-1",
+            exitCode: null,
+            ambiguous: true,
+            reason: pollSecret,
+            output: pollSecret,
+          },
+        },
+      };
+      const viewerPoll = await app.inject({
+        method: "GET", url: "/api/v2/admin/environments/env-1/operations/op-1",
+        headers: { cookie: h.viewerCookie },
+      });
+      expect(viewerPoll.statusCode).toBe(200);
+      expect(viewerPoll.json().operation.error).toBe("[REDACTED]");
+      expect(viewerPoll.json().operation.result).toEqual({ executionId: "exec-1", ambiguous: true });
+      expect(viewerPoll.json().outcome.error.message).toBe("[REDACTED]");
+      expect(JSON.stringify(viewerPoll.json())).not.toContain(pollSecret);
+
+      const operatorPoll = await app.inject({
+        method: "GET", url: "/api/v2/admin/environments/env-1/operations/op-1",
+        headers: { cookie: h.operatorCookie },
+      });
+      expect(operatorPoll.statusCode).toBe(200);
+      expect(operatorPoll.json().operation.error).toBe(pollSecret);
+      expect(operatorPoll.json().operation.result.reason).toBe(pollSecret);
+      expect(operatorPoll.json().outcome.error.message).toBe(pollSecret);
+
       // A terminal operation must never be re-labelled ambiguous by the authority.
       pollPayload = {
         ...makePoll("env-1", "op-1", "COMPLETED", "ambiguous", "READY"),
@@ -428,6 +466,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
     const envSecret = "ENV_SECRET_SENTINEL_788";
     const argvSecret = "ARGV_SECRET_SENTINEL_788";
     const logSecret = "LOG_SECRET_SENTINEL_788";
+    const resultErrorSecret = "RESULT_ERROR_SECRET_SENTINEL_788";
     const writeSpec = {
       command: ["node", "--token", argvSecret],
       timeout_seconds: 60,
@@ -455,8 +494,19 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
             ok: true,
             result: {
               api_version: API_VERSION,
-              execution,
-              outcome: { operation_id: "op-exec-1", state: "succeeded", terminal: true, error: null },
+              execution: {
+                ...execution,
+                result: { exitCode: 1, output: envSecret, diagnostic: resultErrorSecret },
+              },
+              outcome: {
+                operation_id: "op-exec-1", state: "failed", terminal: true,
+                error: {
+                  code: "operation_failure",
+                  message: resultErrorSecret,
+                  operation_id: "op-exec-1",
+                  retryable: false,
+                },
+              },
             },
           },
         };
@@ -501,10 +551,20 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       expect(result.headers["cache-control"]).toBe("no-store");
       expect(result.json().execution.spec.env).toEqual({ API_TOKEN: "[REDACTED]" });
       expect(result.json().execution.spec.command).toEqual(["[REDACTED]", "[REDACTED]", "[REDACTED]"]);
-      expect(result.json().execution.result).toEqual({ exitCode: 0 });
+      expect(result.json().execution.result).toEqual({ exitCode: 1 });
+      expect(result.json().outcome.error.message).toBe("[REDACTED]");
       expect(JSON.stringify(result.json())).not.toContain(envSecret);
       expect(JSON.stringify(result.json())).not.toContain(logSecret);
       expect(JSON.stringify(result.json())).not.toContain(argvSecret);
+      expect(JSON.stringify(result.json())).not.toContain(resultErrorSecret);
+
+      const operatorResult = await h.app.inject({
+        method: "GET",
+        url: "/api/v2/admin/environments/env-1/executions/exec-1",
+        headers: { cookie: h.operatorCookie },
+      });
+      expect(operatorResult.statusCode).toBe(200);
+      expect(operatorResult.json().outcome.error.message).toBe(resultErrorSecret);
 
       const viewerLogs = await h.app.inject({
         method: "GET",

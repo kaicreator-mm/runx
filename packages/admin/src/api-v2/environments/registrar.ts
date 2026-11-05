@@ -446,7 +446,7 @@ export function registerEnvironmentsV2Routes(
       path: `/api/v1/environments/${encodeURIComponent(envId)}/operations/${encodeURIComponent(opId)}`,
     });
     if (!forwarded.ok) return forwarded.reply;
-    const projected = projectOperationPoll(forwarded.result, envId, opId);
+    const projected = projectOperationPoll(forwarded.result, envId, opId, auth.user.role === "viewer");
     if (!projected.ok) return sendTypedError(reply, 503, projected.code);
     return reply.send({ ok: true, ...projected.value, observedAt: new Date().toISOString() });
   });
@@ -485,7 +485,7 @@ export function registerEnvironmentsV2Routes(
       path: `/api/v1/environments/${encodeURIComponent(envId)}/executions/${encodeURIComponent(executionId)}`,
     });
     if (!forwarded.ok) return forwarded.reply;
-    const projected = projectExecutionResult(forwarded.result, envId, executionId);
+    const projected = projectExecutionResult(forwarded.result, envId, executionId, auth.user.role === "viewer");
     if (!projected.ok) return sendTypedError(reply, 503, projected.code);
     return reply.send({ ok: true, ...projected.value, observedAt: new Date().toISOString() });
   });
