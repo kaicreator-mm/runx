@@ -49,8 +49,13 @@ export const AgentConfigSchema = z.object({
   gate_dns_probe_expect_a: z.string().min(1).optional(),
   /** Trusted Cell readiness identity, emitted only from the persisted C02 plan. */
   cell_id: z.string().min(1).optional(),
-  cell_config_revision: z.string().min(1).optional(),
-  cell_proxy_https_url: z.url().optional(),
+  cell_config_revision: z.string().regex(/^[0-9a-f]{64}$/).optional(),
+  cell_proxy_https_url: z.string().url().refine((value) => {
+    const url = new URL(value);
+    return (url.protocol === "http:" || url.protocol === "https:") &&
+      url.username === "" && url.password === "" && url.pathname === "/" &&
+      url.search === "" && url.hash === "";
+  }, "must be an unauthenticated HTTP(S) proxy URL without path/query").optional(),
   worker_readiness_enabled: z.boolean().default(false),
   worker_readiness_timeout_ms: z.number().int().min(100).max(30_000).default(5_000),
   worker_readiness_backoff_base_ms: z.number().int().min(100).max(30_000).default(1_000),
