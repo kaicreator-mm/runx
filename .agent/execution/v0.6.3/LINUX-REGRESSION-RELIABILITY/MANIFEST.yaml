@@ -1,0 +1,33 @@
+schema: ads/execution-pack/v1
+task_id: LINUX-REGRESSION-RELIABILITY
+issue: "#797"
+version: v0.6.3
+base_sha: b77ca485408cd010cd5c68473eb7f6f2f73237e5
+branch: task/v0.6.3-linux-regression-reliability-r1
+role: builder
+profile: WEB_BUILDER
+allowed_source_paths:
+  - packages/cli/src/v06-ssh-watchdog-supervisor.ts
+  - packages/cli/test/v06-ssh-watchdog-supervisor.test.ts
+  - packages/cli/test/admin-standalone.test.ts
+  - scripts/quality/cq00-admin-product.test.ts
+metadata:
+  - .agent/execution/v0.6.3/LINUX-REGRESSION-RELIABILITY/MANIFEST.yaml
+acceptance:
+  - watchdog child startup deadline independent from IPC request timeout, still bounded and fail-closed
+  - delayed valid child handshake succeeds when request_timeout_ms is short
+  - real handshake timeout remains BLOCKED and cleans up child
+  - Admin standalone real process/listener/HTTP/second-admin refusal/cleanup assertions retained with robust Linux test wait budget
+  - CQ00 route listing and oversize assertions retained; fixture count minimized, product 800ms report bound unchanged
+  - Node24 syntax, relevant typechecks and focused tests PASS
+  - full test:linux reaches all phases and PASS, or unrelated failures explicitly classified
+  - independent exact-SHA review P0/P1/P2=0
+forbidden:
+  - C02-A migrations and environment-store oracle path
+  - .woodpecker workflow or branch allowlist
+  - any additional source/test paths
+  - skip/disable tests or weaken readiness/security/response assertions
+  - live SSH/systemd/cloud/provider/SG/EIP/Host/production effects
+  - main/release/tag/deploy/GitHub Actions
+ci_trigger: NOT_AUTHORIZED_BEFORE_NODE24_SYNTAX_TYPECHECK_AND_FOCUSED_TESTS
+merge: VERSION_ONLY_AFTER_EXACT_SHA_REVIEW_AND_REQUIRED_CI
