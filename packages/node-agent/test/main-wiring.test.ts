@@ -461,7 +461,7 @@ describe("C03 worker readiness admission gate", () => {
       ECF_CELL_PROXY_HTTPS_URL: "http://10.12.1.8:3129/",
       ECF_WORKER_READINESS_ENABLED: "1",
       ECF_WORKER_READINESS_BACKOFF_BASE_MS: "100",
-      ECF_WORKER_READINESS_BACKOFF_MAX_MS: "1_000",
+      ECF_WORKER_READINESS_BACKOFF_MAX_MS: "1000",
     };
     await expect(main(env, [], {
       workerReadiness: {
