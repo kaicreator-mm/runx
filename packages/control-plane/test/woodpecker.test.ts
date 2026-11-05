@@ -5,7 +5,7 @@
  *   POST /v1/leases/:lease_id/release → idempotent (§17.6), unknown → 404
  */
 import { beforeEach, describe, expect, it } from "vitest";
-import { signAgentToken, verifyAgentToken } from "@ecf/contracts";
+import { buildWorkerLaunchPlan, CellProfileSchema, signAgentToken, verifyAgentToken } from "@ecf/contracts";
 import {
   AcquireAgentLeaseRequestSchema,
   AgentLeaseInfoSchema,
@@ -918,5 +918,94 @@ describe("B02 #647 — bounded woodpecker lease hot path", () => {
     expect(page.items).toEqual([]);
     expect(page.has_more).toBe(false);
     expect(page.next_cursor).toBeNull();
+  });
+});
+
+
+describe("C03 trusted Cell plan handoff to Woodpecker pool", () => {
+  const image = `registry.internal/ecf/node-agent@sha256:${"a".repeat(64)}`;
+  const httpProxy = {
+    id: "proxy-http",
+    purpose: "http",
+    listenHost: "10.12.1.7",
+    listenPort: 3128,
+    workerProxyUrl: "http://10.12.1.7:3128/",
+    allowedCidrs: ["10.12.0.0/16"],
+    readiness: { path: "/health", intervalSeconds: 3 },
+  };
+  const httpsProxy = {
+    id: "proxy-https",
+    purpose: "https",
+    listenHost: "10.12.1.8",
+    listenPort: 3129,
+    workerProxyUrl: "http://10.12.1.8:3129/",
+    allowedCidrs: ["10.12.0.0/16"],
+    readiness: { path: "/health", intervalSeconds: 3 },
+  };
+  const cellProfile = CellProfileSchema.parse({
+    cellId: "cell-readiness",
+    provider: "aliyun",
+    topology: {
+      region: "cn-home",
+      zone: "cn-home-a",
+      vpcId: "vpc-readiness",
+      vSwitchId: "vsw-readiness",
+      securityGroupId: "sg-readiness",
+      egressClass: "registries",
+      publicIp: false,
+    },
+    workers: { imageRef: image },
+    runtime: {
+      grpcEndpoint: "cp.cell.internal:8787",
+      agentImageRef: image,
+      agentSecretRef: { kind: "env", ref: "ECF_AGENT_SECRET" },
+    },
+    proxies: [httpProxy, httpsProxy],
+  });
+
+  it("passes the persisted lease-bound proxy plan into the fixed-pool agent command", async () => {
+    const workerLaunchPlanFactory = (leaseId: string) => buildWorkerLaunchPlan({ profile: cellProfile, leaseId });
+    const h = makeHarness({}, { workerLaunchPlanFactory });
+    h.pool.registerNode(makeNode({ node_id: "node-cell", zone: "cn-home-a" }));
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: acquireReq() });
+    expect(res.statusCode).toBe(201);
+    const leaseId = res.json().lease_id as string;
+    const lease = h.leases.get(leaseId);
+    expect(lease.worker_launch_plan?.leaseId).toBe(leaseId);
+    expect(lease.worker_launch_plan?.cellId).toBe("cell-readiness");
+    const row = h.store.getWoodpeckerLease(leaseId);
+    const job = h.jobs.get(row?.job_id as string);
+    const command = job.spec.execution.command[2] as string;
+    expect(command).toContain("-e HTTPS_PROXY='http://10.12.1.8:3129/'");
+    expect(command).toContain("-e https_proxy='http://10.12.1.8:3129/'");
+    expect(command).toContain("-e ALL_PROXY='http://10.12.1.8:3129/'");
+    expect(command).toContain("-e NO_PROXY=''");
+    expect(command).toContain("-e ECF_CELL_ID='cell-readiness'");
+    expect(command).toContain("-e ECF_WORKER_READINESS_ENABLED='1'");
+    expect(h.engine.callsOf("acquire")).toHaveLength(0);
+  });
+
+  it("does not allow caller proxy or NO_PROXY values to replace the persisted plan", async () => {
+    const workerLaunchPlanFactory = (leaseId: string) => buildWorkerLaunchPlan({ profile: cellProfile, leaseId });
+    const h = makeHarness({}, { workerLaunchPlanFactory });
+    h.pool.registerNode(makeNode({ node_id: "node-cell", zone: "cn-home-a" }));
+    const base = acquireReq();
+    const body = {
+      ...base,
+      bootstrap: {
+        ...base.bootstrap,
+        env: { ...base.bootstrap.env, HTTPS_PROXY: "http://caller.invalid:3128/", NO_PROXY: "cp.internal" },
+      },
+    };
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: body });
+    expect(res.statusCode).toBe(201);
+    const leaseId = res.json().lease_id as string;
+    const row = h.store.getWoodpeckerLease(leaseId);
+    const job = h.jobs.get(row?.job_id as string);
+    const command = job.spec.execution.command[2] as string;
+    expect(command).toContain("-e HTTPS_PROXY='http://10.12.1.8:3129/'");
+    expect(command).toContain("-e NO_PROXY=''");
+    expect(command).not.toContain("caller.invalid");
+    expect(command).not.toContain("cp.internal");
   });
 });
