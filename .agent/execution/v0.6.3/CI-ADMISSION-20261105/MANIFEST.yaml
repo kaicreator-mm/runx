@@ -1,0 +1,37 @@
+schema: ads/execution-pack/v1
+task_id: CI-ADMISSION-ACTIVE-BRANCHES
+issue: "#793"
+version: v0.6.3
+base_sha: b77ca485408cd010cd5c68473eb7f6f2f73237e5
+branch: task/v0.6.3-ci-admission-active-branches-r1
+role: builder
+profile: WEB_BUILDER
+allowed_source_paths:
+  - .woodpecker/v06-release-regression.yaml
+metadata:
+  - .agent/execution/v0.6.3/CI-ADMISSION-20261105/MANIFEST.yaml
+exact_manual_only_branches:
+  - task/v0.6.3-sep05-r1
+  - task/v0.6.3-sec-env-redaction-r1
+  - task/v0.6.3-c02a-env002-f4-oracle-r1
+preserve:
+  - push branches main, version/v0.6.2, version/v0.6.3
+  - CI_REPO guard
+  - Linux guard
+  - Node v24.21.0 guard
+  - pnpm 10.15.1 guard
+  - HEAD == CI_COMMIT_SHA guard
+  - frozen lockfile install
+forbidden:
+  - wildcard or prefix branch admission
+  - any other workflow/path
+  - GitHub Actions
+  - main/version merge, release, tag, deployment, production or live provider effects
+acceptance:
+  - Woodpecker 3.18.1 lint
+  - actual When.Match: three exact manual branches admitted, other task branch rejected
+  - push behavior unchanged
+  - independent exact-SHA review P0/P1/P2=0
+  - Node24 syntax/preflight before any CI
+ci_trigger: NOT_AUTHORIZED_UNTIL_LOCAL_PARSER_AND_REVIEW_PASS
+merge: VERSION_ONLY_AFTER_GATES
