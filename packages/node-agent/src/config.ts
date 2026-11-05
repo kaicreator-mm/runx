@@ -47,6 +47,23 @@ export const AgentConfigSchema = z.object({
    */
   gate_dns_probe_name: z.string().min(1).optional(),
   gate_dns_probe_expect_a: z.string().min(1).optional(),
+  /** Trusted Cell readiness identity, emitted only from the persisted C02 plan. */
+  cell_id: z.string().min(1).optional(),
+  cell_config_revision: z.string().min(1).optional(),
+  cell_proxy_https_url: z.url().optional(),
+  worker_readiness_enabled: z.boolean().default(false),
+  worker_readiness_timeout_ms: z.number().int().min(100).max(30_000).default(5_000),
+  worker_readiness_backoff_base_ms: z.number().int().min(100).max(30_000).default(1_000),
+  worker_readiness_backoff_max_ms: z.number().int().min(1_000).max(300_000).default(30_000),
+}).superRefine((config, ctx) => {
+  if (config.worker_readiness_enabled) {
+    if (!config.cell_id) ctx.addIssue({ code: "custom", path: ["cell_id"], message: "Cell id is required when worker readiness is enabled" });
+    if (!config.cell_config_revision) ctx.addIssue({ code: "custom", path: ["cell_config_revision"], message: "Cell config revision is required when worker readiness is enabled" });
+    if (!config.cell_proxy_https_url) ctx.addIssue({ code: "custom", path: ["cell_proxy_https_url"], message: "trusted HTTPS proxy URL is required when worker readiness is enabled" });
+  }
+  if (config.worker_readiness_backoff_max_ms < config.worker_readiness_backoff_base_ms) {
+    ctx.addIssue({ code: "custom", path: ["worker_readiness_backoff_max_ms"], message: "readiness backoff max must be >= base" });
+  }
 });
 export type AgentConfigInput = z.input<typeof AgentConfigSchema>;
 type AgentConfigBase = z.infer<typeof AgentConfigSchema>;
@@ -79,6 +96,13 @@ export const AGENT_ENV_MAP: Readonly<Record<string, string>> = {
   ECF_NODE_IMAGE_REVISION: "node_image_revision",
   ECF_GATE_DNS_PROBE_NAME: "gate_dns_probe_name",
   ECF_GATE_DNS_PROBE_EXPECT_A: "gate_dns_probe_expect_a",
+  ECF_CELL_ID: "cell_id",
+  ECF_CELL_CONFIG_REVISION: "cell_config_revision",
+  ECF_CELL_PROXY_HTTPS_URL: "cell_proxy_https_url",
+  ECF_WORKER_READINESS_ENABLED: "worker_readiness_enabled",
+  ECF_WORKER_READINESS_TIMEOUT_MS: "worker_readiness_timeout_ms",
+  ECF_WORKER_READINESS_BACKOFF_BASE_MS: "worker_readiness_backoff_base_ms",
+  ECF_WORKER_READINESS_BACKOFF_MAX_MS: "worker_readiness_backoff_max_ms",
 };
 
 const NUMERIC_FIELDS: ReadonlySet<string> = new Set([
@@ -88,8 +112,12 @@ const NUMERIC_FIELDS: ReadonlySet<string> = new Set([
   "missed_heartbeat_limit",
   "log_flush_ms",
   "log_chunk_max_bytes",
+  "worker_readiness_timeout_ms",
+  "worker_readiness_backoff_base_ms",
+  "worker_readiness_backoff_max_ms",
 ]);
 
+const BOOLEAN_FIELDS: ReadonlySet<string> = new Set(["worker_readiness_enabled"]);
 const CONFIG_FIELDS: ReadonlySet<string> = new Set(Object.values(AGENT_ENV_MAP));
 
 /** Loose token payload without HMAC verification (agent side; see header). */
@@ -159,6 +187,10 @@ export function loadAgentConfig(
         throw new EcfError("validation", `${field} must be a number, got: ${v}`);
       }
       raw[field] = n;
+    } else if (BOOLEAN_FIELDS.has(field)) {
+      if (v === "1" || v.toLowerCase() === "true") raw[field] = true;
+      else if (v === "0" || v.toLowerCase() === "false") raw[field] = false;
+      else throw new EcfError("validation", `${field} must be true/false or 1/0`);
     } else if (field === "internal_cidrs") {
       raw[field] = v.split(",").map((s) => s.trim()).filter((s) => s !== "");
     }
