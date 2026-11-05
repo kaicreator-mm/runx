@@ -235,6 +235,28 @@ export function renderUserData(
       SYSTEMD_ENV_FILE_PLAIN_VALUE_PATTERN.test(v) ? `${k}=${v}` : `${k}="${escapeSystemdEnvFileValue(v)}"`,
     )
     .join("\n");
+  const proxyDaemonEnv = Object.entries(trustedEnv).filter(([key]) =>
+    key === "HTTP_PROXY" || key === "HTTPS_PROXY" || key === "NO_PROXY",
+  );
+  const proxyDaemonDropIn = proxyDaemonEnv.length === 0
+    ? ""
+    : ["[Service]", ...proxyDaemonEnv.map(([key, value]) => `Environment="${key}=${escapeSystemdEnvFileValue(value)}"`)].join("\n");
+  const proxyRuntimeSetup = [
+    "configure_ecf_runtime_proxy() {",
+    "  local runtime=\"$1\"",
+    "  if [ -z \"${HTTPS_PROXY:-}\" ] && [ -z \"${HTTP_PROXY:-}\" ]; then return 0; fi",
+    "  if ! command -v systemctl >/dev/null 2>&1; then echo 'ecf-bootstrap: proxy_runtime_config_unavailable' >&2; return 1; fi",
+    "  if [ \"$runtime\" = docker ]; then unit=docker.service; dropin=/etc/systemd/system/docker.service.d/99-ecf-cell-proxy.conf",
+    "  elif [ \"$runtime\" = nerdctl ]; then unit=containerd.service; dropin=/etc/systemd/system/containerd.service.d/99-ecf-cell-proxy.conf",
+    "  else echo 'ecf-bootstrap: proxy_runtime_unknown' >&2; return 1; fi",
+    "  install -d -m 755 \"$(dirname \"$dropin\")\"",
+    "  cat > \"$dropin\" <<'ECF_PROXY_EOF'",
+    proxyDaemonDropIn,
+    "ECF_PROXY_EOF",
+    "  systemctl daemon-reload",
+    "  systemctl restart \"$unit\"",
+    "}",
+  ];
   const lines: string[] = [
     "#!/bin/bash",
     "# ECF woodpecker-agent bootstrap — cloud-init user-data for elastic VMs (§14, §21 M7).",
@@ -261,6 +283,8 @@ export function renderUserData(
     "elif command -v nerdctl >/dev/null 2>&1; then RUNTIME=nerdctl",
     'else echo "ecf-bootstrap: no container runtime available after install" >&2; exit 1',
     "fi",
+    ...proxyRuntimeSetup,
+    "configure_ecf_runtime_proxy \"$RUNTIME\"",
     "",
     `IMAGE=${shQuote(pinnedAgentImage(spec))}`,
   ];
