@@ -161,3 +161,44 @@ describe("createFsStorage (inline dev adapter)", () => {
     expect(Buffer.from((await storage.getBytes("stream.bin")) ?? []).toString()).toBe("partial");
   });
 });
+
+
+describe("C03 trusted worker readiness config", () => {
+  const CELL_ENV = {
+    ...BASE_ENV,
+    ECF_CELL_ID: "cell-readiness",
+    ECF_CELL_CONFIG_REVISION: "a".repeat(64),
+    ECF_CELL_PROXY_HTTPS_URL: "http://10.12.1.8:3129/",
+    ECF_WORKER_READINESS_ENABLED: "1",
+    ECF_WORKER_READINESS_TIMEOUT_MS: "4200",
+    ECF_WORKER_READINESS_BACKOFF_BASE_MS: "700",
+    ECF_WORKER_READINESS_BACKOFF_MAX_MS: "12000",
+  };
+
+  it("loads the trusted Cell identity, proxy endpoint and bounded readiness policy", () => {
+    const cfg = loadAgentConfig(CELL_ENV);
+    expect(cfg.cell_id).toBe("cell-readiness");
+    expect(cfg.cell_config_revision).toBe("a".repeat(64));
+    expect(cfg.cell_proxy_https_url).toBe("http://10.12.1.8:3129/");
+    expect(cfg.worker_readiness_enabled).toBe(true);
+    expect(cfg.worker_readiness_timeout_ms).toBe(4200);
+    expect(cfg.worker_readiness_backoff_base_ms).toBe(700);
+    expect(cfg.worker_readiness_backoff_max_ms).toBe(12000);
+  });
+
+  it("fails closed when enabled readiness lacks any trusted identity/proxy field", () => {
+    expect(() => loadAgentConfig({ ...BASE_ENV, ECF_WORKER_READINESS_ENABLED: "true" })).toThrow(/Cell id is required/i);
+    expect(() => loadAgentConfig({ ...CELL_ENV, ECF_CELL_CONFIG_REVISION: "bad" })).toThrow(/cell_config_revision/i);
+    expect(() => loadAgentConfig({ ...CELL_ENV, ECF_CELL_PROXY_HTTPS_URL: "" })).toThrow(/trusted HTTPS proxy URL is required/i);
+  });
+
+  it("rejects proxy credentials and non-root proxy paths", () => {
+    expect(() => loadAgentConfig({ ...CELL_ENV, ECF_CELL_PROXY_HTTPS_URL: "http://user:pass@proxy.internal:3128/" })).toThrow(/unauthenticated HTTP\(S\) proxy URL/i);
+    expect(() => loadAgentConfig({ ...CELL_ENV, ECF_CELL_PROXY_HTTPS_URL: "http://proxy.internal:3128/private" })).toThrow(/unauthenticated HTTP\(S\) proxy URL/i);
+  });
+
+  it("accepts only explicit boolean readiness values", () => {
+    expect(loadAgentConfig({ ...BASE_ENV, ECF_WORKER_READINESS_ENABLED: "false" }).worker_readiness_enabled).toBe(false);
+    expect(() => loadAgentConfig({ ...BASE_ENV, ECF_WORKER_READINESS_ENABLED: "sometimes" })).toThrow(/true\/false or 1\/0/i);
+  });
+});
