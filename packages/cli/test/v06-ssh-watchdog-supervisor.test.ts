@@ -211,6 +211,22 @@ export default {
   return path;
 }
 
+// Records its pid so the parent can prove the fail-closed startup path
+// reaped the child, then never finishes importing: no IPC hello ever ships.
+function writeNeverReadyDriver(dir: string, pidFile: string): string {
+  const path = join(dir, "never-ready-driver.mjs");
+  writeFileSync(path, `import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+await new Promise(() => {});
+export default {
+  async attestUnit() { return false; },
+  async unitAlive() { return false; },
+  async terminateUnit() { return "ALREADY_GONE"; },
+};
+`);
+  return path;
+}
+
 function writeSlowDriver(dir: string, terminateDelayMs: number,
                          outcome: "TERMINATED" | "UNKNOWN"): string {
   const path = join(dir, "slow-driver.mjs");
@@ -258,6 +274,26 @@ describe("watchdog startup deadline isolation", () => {
       expect(await supervisor.stop()).toEqual({ state: "STOPPED" });
     } finally { rig.cleanup(); }
   }, 60_000);
+
+  // Fail-closed counterpart of the delayed-handshake positive above: the
+  // bounded startup deadline (never the short request_timeout) still turns a
+  // child that never becomes ready into BLOCKED, and the child is reaped.
+  it("a child that never handshakes still ends BLOCKED at the startup deadline and is cleaned up", async () => {
+    const rig = forkRig();
+    try {
+      const pidFile = join(rig.dir, "never-ready-child.pid");
+      const driver = writeNeverReadyDriver(rig.dir, pidFile);
+      const supervisor = rig.make("wd-sup-never-ready", driver, { request_timeout_ms: 1_000 });
+      const started = await supervisor.start();
+      expect(started.state).toBe("BLOCKED");
+      if (started.state === "BLOCKED") {
+        expect(started.reason).toBe("watchdog handshake timeout");
+      }
+      const childPid = Number(readFileSync(pidFile, "utf8"));
+      expect(Number.isInteger(childPid)).toBe(true);
+      await waitFor(() => (pidGone(childPid) ? true : null), 10_000);
+    } finally { rig.cleanup(); }
+  }, 90_000);
 });
 
 describe("cleanup-aware graceful stop (T07 R7 A2)", () => {
