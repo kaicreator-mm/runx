@@ -1,0 +1,32 @@
+schema: ads/execution-pack/v1
+task_id: C02A-ENV002-F4-ORACLE
+issue: "#791"
+parent_issue: "#778"
+version: v0.6.3
+base_sha: b77ca485408cd010cd5c68473eb7f6f2f73237e5
+integration_target: version/v0.6.3
+branch: task/v0.6.3-c02a-env002-f4-oracle-r1
+role: builder
+profile: WEB_BUILDER
+allowed_source_paths:
+  - packages/control-plane/test/environment-store.test.ts
+metadata:
+  - .agent/execution/v0.6.3/C02A-ENV002-F4/MANIFEST.yaml
+forbidden:
+  - packages/control-plane/src/**
+  - packages/cli/**
+  - packages/admin/**
+  - packages/contracts/**
+  - .woodpecker/**
+  - main
+  - deployment
+acceptance:
+  - preserve equality of all original legacy columns and values after v7 migration and reopen
+  - explicitly verify new lease Cell columns are NULL for legacy lease-v03
+  - preserve schema-version, ENV002-empty, unrelated-table and rollback tests
+  - Node24 syntax/typecheck before CI
+  - exact-SHA focused file-backed and full deterministic tests
+  - independent reviewer may repair in same write set
+ci_trigger: NOT_AUTHORIZED_BEFORE_LOCAL_PREFLIGHT_AND_REVIEW
+merge: VERSION_ONLY_AFTER_ALL_GATES
+effects: NONE
