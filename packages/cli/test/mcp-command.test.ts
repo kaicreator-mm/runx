@@ -76,6 +76,7 @@ describe("M04 production ecf mcp command wiring", () => {
     const ctx = {
       env: { ECF_MCP_TOKEN: "t".repeat(48) },
       stdout: vi.fn(),
+      stderr: vi.fn(),
     };
 
     await expect(run([], ctx, { signalSource })).resolves.toBe(0);
