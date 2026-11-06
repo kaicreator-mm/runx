@@ -1,0 +1,76 @@
+schema: ads/execution-pack/v1
+pack_id: runx-v063-m04-worker-lease-operations-a2104c42-r1
+task_id: M04
+repository: kaicreator-mm/runx
+version: v0.6.3
+parent_issue: "#631"
+task_issue: "#658"
+planned_task_id: M04
+integration_target: version/v0.6.3
+base_sha: a2104c42e1ede4cf7464a5798c36d12e8e9f6c61
+base_tree: 8b03cb2aaf0d0fb8308a8937d47dca48b8d04691
+branch: task/v0.6.3-m04-worker-lease-operations-r1
+expected_head_sha: 5d5b47b035e0199d3ed8ed34dcfb0679e309330e
+expected_tree_sha: bc3ed73b03b28de7196c710d2754ecb0beff3b02
+task_pack_path: .agent/execution/v0.6.3/M04/TASK-PACK.yaml
+task_pack_blob: 99f8301d1a6e7fb4ea7a73f30faeb8241b8494f1
+frozen_task_pack_ref: "kaicreator-mm/runx#631@add2117e1b5279bac9449b4e472bdf292a9ee120#M04"
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+owner_scope_amendment_ref: "kaicreator-mm/runx#658@6690972342"
+native_dependency_readback:
+  blocked_by:
+    - {issue: 656, state: CLOSED}
+    - {issue: 652, state: CLOSED}
+    - {issue: 655, state: CLOSED}
+  blocked_by_count: 0
+source_preflight_ref: "kaicreator-mm/runx#658@6690972342"
+source_preflight_current_base: true
+claim_policy: accepted_claim_required_before_source_mutation
+execution_profile: WEB_BUILDER
+execution_environment: WEB
+one_writer: true
+review_policy: independent_exact_sha_required
+allowed_write_set:
+  - packages/control-plane/src/worker-operations.ts
+  - packages/control-plane/src/leases.ts
+  - packages/control-plane/src/index.ts
+  - packages/control-plane/test/worker-operations.test.ts
+  - packages/mcp/src/tools/worker.ts
+  - packages/mcp/src/index.ts
+  - packages/mcp/test/worker.test.ts
+  - packages/cli/src/commands/mcp.ts
+  - packages/cli/test/mcp-command.test.ts
+forbidden_changes:
+  - packages/control-plane/src/store/**
+  - packages/control-plane/src/server.ts
+  - packages/cli/src/mcp-composition.ts
+  - packages/cli/src/main.ts
+  - packages/cli/src/compose.ts
+  - packages/mcp/src/server.ts
+  - unrelated product/CP/provider/CLI paths
+  - .woodpecker/**
+  - main
+  - release
+  - deployment
+  - production config
+  - live cloud/provider/SSH/Host effects
+  - paid API/model calls
+required:
+  - "Immediately before first source mutation, re-read version/v0.6.3, this branch HEAD/TREE, Task Pack blob, Manifest blob, native blocked_by and all effective paths; stop STALE if any pin moved."
+  - "Implement the WorkerOperations CP service and MCP tool using only canonical LeaseManager/Store/PoolManager/NodeImageRegistry; no new table, journal, provider authority or parallel worker lifecycle."
+  - "Complete idempotency lookup and synchronous write-ahead lease creation before first await; same live request key+same input replays; conflicting input fails closed."
+  - "Map provider timeout/response loss to canonical Acquiring/UNKNOWN; resume the same lease/token and never mint a second lease."
+  - "Use bounded tenant+purpose listLeasesPage for list; status hides foreign tenant; release preserves ambiguous Acquiring and is idempotent for Released."
+  - "Validate image revision, provider/region and requested capabilities against the trusted composition-bound Cell/WorkerLaunchPlan before provider acquire."
+  - "Export CP service and MCP tools through their public package indexes; wire workerTools in the real CLI mcp command using the existing typed M02 extension slot."
+  - "Run TypeScript AST/syntax preflight on every changed TypeScript file before tests/CI."
+  - "Run CP/MCP/CLI typechecks, recursive pnpm -r typecheck, focused tests and full package test suites; record real commands, exit codes and counts."
+  - "Create one PR targeting version/v0.6.3 after source gates PASS; do not merge in this dispatch."
+  - "One combined final independent Exact-SHA review + conditional LOCAL_BUILDER handoff will cover exact Node24/pnpm gates and any bounded repair. Do not dispatch LOCAL_VALIDATION."
+  - "No CI, cloud/provider/SSH/Host/production effects, paid API, main merge, release, tag or deployment."
+supersedes_dispatches: []
+ci_trigger: NOT_AUTHORIZED_UNTIL_SYNTAX_TYPECHECK_TESTS_AND_INDEPENDENT_REVIEW_PASS
+merge: HOLD_PENDING_FRESH_INDEPENDENT_REVIEW_AND_CANONICAL_VERSION_REGRESSION
+release: NOT_AUTHORIZED
+deployment: NOT_AUTHORIZED
+effects: SOURCE_AND_DETERMINISTIC_TESTS_ONLY
