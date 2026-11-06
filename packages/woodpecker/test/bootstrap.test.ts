@@ -475,6 +475,11 @@ describe("C03 trusted Cell proxy bootstrap", () => {
     expect(runtimeGate).not.toContain("/usr/local/bin/woodpecker-agent");
     expect(runtimeGate).toContain("docker version");
     expect(runtimeGate).toContain("nerdctl info");
+    expect(runtimeGate).toContain('case "$RUNTIME" in');
+    expect(runtimeGate).toContain("docker)");
+    expect(runtimeGate).toContain("nerdctl)");
+    expect(runtimeGate).not.toContain("if command -v docker");
+    expect(runtimeGate).not.toContain("if command -v nerdctl");
   });
 
 });
