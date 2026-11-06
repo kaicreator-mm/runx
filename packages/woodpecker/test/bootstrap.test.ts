@@ -375,8 +375,11 @@ describe("C03 trusted Cell proxy bootstrap", () => {
 
   it("exports trusted proxy before apt/curl and configures both systemd and OpenRC runtime services", () => {
     const ud = renderUserData(spec(), trustedEnv);
-    expect(ud.indexOf("export HTTPS_PROXY=")).toBeGreaterThanOrEqual(0);
-    expect(ud.indexOf("export HTTPS_PROXY=")).toBeLessThan(ud.indexOf("apt-get update"));
+    for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"]) {
+      const exportAt = ud.indexOf(`export ${key}=`);
+      expect(exportAt).toBeGreaterThanOrEqual(0);
+      expect(exportAt).toBeLessThan(ud.indexOf("apt-get update"));
+    }
     expect(ud).toContain('Environment="HTTPS_PROXY=http://10.12.1.8:3129/"');
     expect(ud).toContain("ECF_PROXY_OPENRC_EOF");
     expect(ud).toContain("export HTTPS_PROXY='http://10.12.1.8:3129/'");

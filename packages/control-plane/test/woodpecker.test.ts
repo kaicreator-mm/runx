@@ -1049,6 +1049,11 @@ describe("C03 elastic renderer Woodpecker-agent admission gate", () => {
 
   it("hard-gates BOTH agent start paths: probes run fail-closed before host-service or container start", () => {
     const ud = renderElasticAgentUserData(baseSpec, "lease-1", trustedEnv);
+    for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"]) {
+      const exportAt = ud.indexOf(`export ${key}=`);
+      expect(exportAt).toBeGreaterThanOrEqual(0);
+      expect(exportAt).toBeLessThan(ud.indexOf("apt-get update"));
+    }
     const probeStart = ud.indexOf("ecf_readiness_proxy_connect() {");
     const gateDef = ud.indexOf("ecf_worker_readiness_gate() {");
     const hostGate = ud.indexOf("ecf_worker_readiness_gate 'https://wp.internal' || exit 1");

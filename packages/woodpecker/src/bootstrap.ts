@@ -405,7 +405,10 @@ export function renderUserData(
     "",
     ...Object.entries(trustedEnv)
       .filter(([key]) =>
-        key === "HTTP_PROXY" || key === "HTTPS_PROXY" || key === "NO_PROXY" ||
+        key === "HTTP_PROXY" || key === "HTTPS_PROXY" ||
+        key === "http_proxy" || key === "https_proxy" ||
+        key === "ALL_PROXY" || key === "all_proxy" ||
+        key === "NO_PROXY" || key === "no_proxy" ||
         key.startsWith("ECF_WORKER_READINESS_"))
       .map(([key, value]) => `export ${key}=${shQuote(value)}`),
     "export DEBIAN_FRONTEND=noninteractive",
@@ -468,7 +471,8 @@ export function renderUserData(
 }
 
 /**
- * Equivalent ONE-LINE command for FIXED-POOL nodes (§8.1): submitted as an ECF
+ * Legacy requests remain a one-line command; trusted Cell plans prepend a
+ * fail-closed readiness gate before the FIXED-POOL container command (§8.1).
  * job through the normal job pipeline (foreground; the pipeline owns retries
  * and cleanup, hence --rm and no --restart).
  */

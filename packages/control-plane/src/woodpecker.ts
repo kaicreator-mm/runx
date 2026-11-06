@@ -261,7 +261,7 @@ function renderPoolReadinessGate(controllerUrl: string): string {
   ].join("\n");
 }
 /**
- * The container-run one-liner for the internal launcher job: starts the
+ * The container-run command for the internal launcher job: starts the
  * digest-pinned woodpecker-agent detached on the pool node. G3: refuses
  * unpinned images (the schema already requires a digest — belt and braces).
  *
@@ -463,7 +463,10 @@ export function renderElasticAgentUserData(
     "",
     ...Object.entries(trustedEnv)
       .filter(([key]) =>
-        key === "HTTP_PROXY" || key === "HTTPS_PROXY" || key === "NO_PROXY" ||
+        key === "HTTP_PROXY" || key === "HTTPS_PROXY" ||
+        key === "http_proxy" || key === "https_proxy" ||
+        key === "ALL_PROXY" || key === "all_proxy" ||
+        key === "NO_PROXY" || key === "no_proxy" ||
         key.startsWith("ECF_WORKER_READINESS_"))
       .map(([key, value]) => `export ${key}=${shQuote(value)}`),
     ...proxyRuntimeSetup,
