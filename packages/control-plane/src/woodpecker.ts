@@ -838,6 +838,11 @@ export class WoodpeckerService {
       const region = node.region ?? this.config.homeRegion;
       let leaseId: string | undefined;
       let jobId: string | undefined;
+      // Once assignment insertion is attempted, a thrown write can still mean
+      // the row committed. Keep the lease and pool reservation until the
+      // gateway has reconciled the cancellation; never free capacity on an
+      // ambiguous assignment outcome.
+      let assignmentMayExist = false;
       try {
         // §14 agent lease on pool capacity: no provider API is involved, so
         // enforcement is local_reaper and TTL comes from max_seconds.
@@ -868,10 +873,8 @@ export class WoodpeckerService {
         // the pool node's agent starts the woodpecker container (§14).
         const { job } = this.jobs.submit(this.buildLauncherJobSpec(req, leaseId, trustedEnv));
         jobId = job.job_id;
-        this.jobs.transition(job.job_id, "Placing");
-        this.jobs.transition(job.job_id, "Acquiring");
-        this.store.insertAssignment({ lease_id: node.node_id, job_id: job.job_id, issued_at: this.clock(), delivered: false });
-
+        // Persist the lease↔job/node/capacity link BEFORE publishing an
+        // assignment that a pool heartbeat can consume concurrently.
         this.store.insertWoodpeckerLease({
           lease_id: leaseId,
           agent_name: req.agent_name,
@@ -882,6 +885,12 @@ export class WoodpeckerService {
           bootstrap: req.bootstrap,
           created_at: this.clock(),
         });
+        this.jobs.transition(job.job_id, "Placing");
+        this.jobs.transition(job.job_id, "Acquiring");
+        // Treat the assignment write as potentially committed even when the
+        // store throws (e.g. a lost acknowledgement after a successful commit).
+        assignmentMayExist = true;
+        this.store.insertAssignment({ lease_id: node.node_id, job_id: job.job_id, issued_at: this.clock(), delivered: false });
         return leaseId;
       } catch (err) {
         // Preserve the reservation if any cleanup step fails: releasing pool
@@ -889,7 +898,19 @@ export class WoodpeckerService {
         const cleanupErrors: unknown[] = [];
         if (jobId) {
           try {
-            this.cancelLinkedJob(jobId, "fixed-pool bootstrap admission failed");
+            if (assignmentMayExist) {
+              // JobService.cancel is intentionally asynchronous for worker-side
+              // states. Its cancel flag is not proof that the launcher has
+              // drained, so retain both lease and capacity for reconciliation.
+              const cancelled = this.jobs.cancel(jobId);
+              cleanupErrors.push(new Error(
+                `fixed-pool assignment may have committed; cancellation requested for ${jobId} (state=${cancelled.state}); lease and pool reservation retained`,
+              ));
+            } else {
+              // No assignment write was attempted, so the job cannot have
+              // reached a pool worker and normal local cleanup is safe.
+              this.cancelLinkedJob(jobId, "fixed-pool bootstrap admission failed");
+            }
           } catch (cleanupError) {
             cleanupErrors.push(cleanupError);
           }

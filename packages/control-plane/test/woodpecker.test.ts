@@ -4,7 +4,7 @@
  *   POST /v1/woodpecker/leases → {lease_id}, idempotent by idempotency_key
  *   POST /v1/leases/:lease_id/release → idempotent (§17.6), unknown → 404
  */
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
@@ -118,6 +118,37 @@ describe("Woodpecker endpoints", () => {
     });
     expect(hb.json().assignment?.job_id).toBe(job.job_id);
     expect(hb.json().assignment?.spec.execution.command[2]).toContain("docker run --pull=never -d --rm");
+  });
+
+  it("retains the fixed-pool lease and reservation when assignment commit is ambiguous", async () => {
+    h.pool.registerNode(makeNode({ node_id: "node-ambiguous-assignment" }));
+    const insertAssignment = h.store.insertAssignment.bind(h.store);
+    vi.spyOn(h.store, "insertAssignment").mockImplementationOnce((assignment) => {
+      insertAssignment(assignment);
+      // Simulate a lost acknowledgement after the assignment row committed.
+      throw new Error("injected ambiguous assignment write");
+    });
+
+    const res = await h.api.inject({
+      method: "POST",
+      url: "/v1/woodpecker/leases",
+      payload: acquireReq({ idempotency_key: "wp-ambiguous-assignment" }),
+    });
+    expect(res.statusCode).toBe(500);
+
+    const leases = h.store.listLeases({ purpose: "woodpecker" });
+    expect(leases).toHaveLength(1);
+    const lease = leases[0]!;
+    expect(lease.state).toBe("Bound");
+    expect(h.pool.require("node-ambiguous-assignment").cpu_allocated).toBe(2);
+    expect(h.pool.require("node-ambiguous-assignment").memory_gib_allocated).toBe(4);
+
+    const sideRow = h.store.getWoodpeckerLease(lease.lease_id);
+    expect(sideRow?.job_id).toBeTypeOf("string");
+    const job = h.jobs.get(sideRow?.job_id as string);
+    expect(job.state).toBe("Acquiring");
+    expect(job.cancel_requested).toBe(true);
+    expect(h.store.listAssignments("node-ambiguous-assignment")).toHaveLength(1);
   });
 
   it("dedupes by idempotency_key: two POSTs → one lease + one job (AC8)", async () => {
