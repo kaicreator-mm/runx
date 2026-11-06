@@ -12,11 +12,13 @@ import {
   canAutoRetry,
   canTransitionJob,
   canTransitionLease,
+  bindWorkerSshToLaunchPlan,
   leaseAcquireToken,
   newId,
   releaseSucceeded,
   isCellNetworkProvider,
   stableStringify,
+  validateWorkerSshPublicKey,
 } from "@ecf/contracts";
 import type {
   AcquireResult,
@@ -60,6 +62,13 @@ export interface CreateLeaseInput {
   resource_id?: string | null;
   /** What the lease serves: "job" (default) or "woodpecker" agent (§14). */
   purpose?: string;
+  /**
+   * M05: optional per-worker SSH admission key. Caller-supplied PUBLIC key
+   * line already validated by WorkerOperations; it is bound into the
+   * immutable persisted WorkerLaunchPlan (with a recomputed plan revision)
+   * BEFORE any provider call, so retries replay the same snapshot.
+   */
+  ssh?: { authorized_key: string };
 }
 
 function freezeWorkerLaunchPlan<T>(value: T): T {
@@ -147,9 +156,22 @@ export class LeaseManager {
     // Woodpecker workers also consume the immutable Cell bootstrap snapshot.
     // Fixed-pool leases persist it for trusted worker env only; they do not call
     // LeaseManager.acquire and therefore never enter provider SG reconciliation.
-    const workerLaunchPlan = this.workerLaunchPlanFactory == null
+    let workerLaunchPlan = this.workerLaunchPlanFactory == null
       ? null
       : freezeWorkerLaunchPlan(parseWorkerLaunchPlanSnapshot(this.workerLaunchPlanFactory(leaseId), leaseId));
+    // M05: bind the caller-validated per-worker SSH admission key into the
+    // immutable snapshot BEFORE the write-ahead persist. The recomputed plan
+    // revision covers the key, so persisted digest, replay comparison and the
+    // bootstrap envelope all agree on exactly one admission identity.
+    if (input.ssh != null && workerLaunchPlan != null) {
+      const key = validateWorkerSshPublicKey(input.ssh.authorized_key);
+      if (key == null) {
+        throw new EcfError("validation", "worker SSH admission key failed structural validation");
+      }
+      workerLaunchPlan = freezeWorkerLaunchPlan(bindWorkerSshToLaunchPlan(workerLaunchPlan, key));
+    } else if (input.ssh != null && workerLaunchPlan == null) {
+      throw new EcfError("validation", "worker SSH admission requires a trusted WorkerLaunchPlan");
+    }
     const fixedPool = input.resource_class === "fixed_pool";
     if (input.purpose === "woodpecker" && workerLaunchPlan != null &&
         !workerLaunchPlan.proxies?.some((proxy) => proxy.purpose === "https")) {
@@ -746,6 +768,37 @@ export class LeaseManager {
     const updated = this.store.updateLease(leaseId, { idle_until: idleUntil }, this.clock());
     if (!updated) throw new EcfError("not_found", `lease not found: ${leaseId}`);
     return updated;
+  }
+
+  /**
+   * M05 Worker SSH: resolve the PROVIDER-OBSERVED private IPv4 address of the
+   * resource bound to a live worker-purpose lease. The observation runs
+   * through the canonical lease engine at read time — never a caller-supplied
+   * address and never a cached provider fact. RFC1918 validation belongs to
+   * the caller (contracts isV06PrivateSshTarget); a lease without a bound
+   * resource or of a non-worker purpose yields a private_ip of null.
+   */
+  async observeWorkerPrivateIp(leaseId: string): Promise<
+    { status: "ok"; private_ip: string | null } | { status: "unavailable"; message: string }
+  > {
+    const lease = this.get(leaseId);
+    if (lease.purpose !== "worker") {
+      return { status: "ok", private_ip: null };
+    }
+    if (!lease.resource_id) {
+      return { status: "ok", private_ip: null }; // nothing addressable is ever observable
+    }
+    let result: ObserveResult;
+    try {
+      result = await this.engine.observe(lease);
+    } catch (err) {
+      // Provider/transport faults are CP_UNAVAILABLE, not "no address".
+      return {
+        status: "unavailable",
+        message: `worker lease observe failed: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+    return { status: "ok", private_ip: result.private_ip ?? null };
   }
 
   // -- internals ---------------------------------------------------------------

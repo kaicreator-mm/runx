@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   buildSystem: vi.fn(),
   createImageOperationTools: vi.fn(),
   createWorkerOperationTools: vi.fn(),
+  createWorkerSshTools: vi.fn(),
   startMcpHttpServer: vi.fn(),
 }));
 
@@ -14,6 +15,7 @@ vi.mock("../src/compose.ts", () => ({ buildSystem: mocks.buildSystem }));
 vi.mock("@ecf/mcp", () => ({
   createImageOperationTools: mocks.createImageOperationTools,
   createWorkerOperationTools: mocks.createWorkerOperationTools,
+  createWorkerSshTools: mocks.createWorkerSshTools,
   startMcpHttpServer: mocks.startMcpHttpServer,
 }));
 
@@ -29,6 +31,18 @@ function tool(name: string) {
     outputSchema: {},
     run: async () => ({}),
   };
+}
+
+/** One structurally valid OpenSSH ssh-ed25519 public key line. */
+function makeEd25519PublicKeyLine(seed: number): string {
+  const point = Buffer.alloc(32, seed);
+  const blob = Buffer.concat([
+    Buffer.from([0, 0, 0, 11]),
+    Buffer.from("ssh-ed25519", "utf8"),
+    Buffer.from([0, 0, 0, 32]),
+    point,
+  ]);
+  return `ssh-ed25519 ${blob.toString("base64")}`;
 }
 
 describe("M04 production ecf mcp command wiring", () => {
@@ -55,6 +69,7 @@ describe("M04 production ecf mcp command wiring", () => {
         },
         store: {},
         leases: {},
+        gateway: {},
         nodeImages: {},
         nodeImageOperations: {},
         v06CommandService: {
@@ -70,6 +85,7 @@ describe("M04 production ecf mcp command wiring", () => {
     mocks.createWorkerOperationTools.mockReturnValue([
       tool("worker_create"), tool("worker_status"), tool("worker_list"), tool("worker_release"),
     ]);
+    mocks.createWorkerSshTools.mockReturnValue([tool("worker_ssh_info")]);
     mocks.startMcpHttpServer.mockResolvedValue(handle);
 
     const signalSource = {
@@ -99,8 +115,91 @@ describe("M04 production ecf mcp command wiring", () => {
       "worker_status",
       "worker_list",
       "worker_release",
+      "worker_ssh_info",
     ]);
     expect(system.dispose).toHaveBeenCalledTimes(1);
     expect(handle.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("M05: keeps worker_ssh_info registered and typed-unavailable when the operator Gateway config is absent", async () => {
+    const handle = {
+      url: "http://127.0.0.1:43124", host: "127.0.0.1", port: 43124, mcpPath: "/mcp",
+      close: vi.fn(async () => undefined),
+    };
+    mocks.buildSystem.mockReturnValue({
+      cp: {
+        config: { effectiveTenant: TENANT, deployment: "deployment-m05" },
+        store: {}, leases: {}, gateway: {}, nodeImages: {}, nodeImageOperations: {},
+        v06CommandService: { command: vi.fn(async () => ({})), query: vi.fn(async () => ({})) },
+      },
+      offerEngine: {},
+      dispose: vi.fn(async () => undefined),
+    });
+    mocks.createImageOperationTools.mockReturnValue([]);
+    mocks.createWorkerOperationTools.mockReturnValue([]);
+    mocks.createWorkerSshTools.mockReturnValue([tool("worker_ssh_info")]);
+    mocks.startMcpHttpServer.mockResolvedValue(handle);
+    const stdout = vi.fn();
+    await run([], {
+      env: { ECF_MCP_TOKEN: "t".repeat(48) },
+      stdout,
+      stderr: vi.fn(),
+    }, { signalSource: { once: (_s, listener) => listener() } });
+
+    expect(mocks.createWorkerSshTools).toHaveBeenCalledTimes(1);
+    const [port, tenant] = mocks.createWorkerSshTools.mock.calls[0] as [unknown, string];
+    expect(tenant).toBe(TENANT);
+    // The composed port is the typed-unavailable one: no config, no grant.
+    await expect((port as { workerSshInfo(): Promise<unknown> }).workerSshInfo())
+      .resolves.toMatchObject({
+        status: "UNAVAILABLE",
+        reason: expect.stringMatching(/absent/i),
+      });
+    expect(stdout).toHaveBeenCalledWith(
+      expect.stringContaining("worker_ssh_info: registered, typed-unavailable"),
+    );
+  });
+
+  it("M05: composes the real Worker SSH gateway when trusted operator env configuration is present", async () => {
+    const handle = {
+      url: "http://127.0.0.1:43125", host: "127.0.0.1", port: 43125, mcpPath: "/mcp",
+      close: vi.fn(async () => undefined),
+    };
+    mocks.buildSystem.mockReturnValue({
+      cp: {
+        config: { effectiveTenant: TENANT, deployment: "deployment-m05" },
+        store: {}, leases: {}, gateway: {}, nodeImages: {}, nodeImageOperations: {},
+        v06CommandService: { command: vi.fn(async () => ({})), query: vi.fn(async () => ({})) },
+      },
+      offerEngine: {},
+      dispose: vi.fn(async () => undefined),
+    });
+    mocks.createImageOperationTools.mockReturnValue([]);
+    mocks.createWorkerOperationTools.mockReturnValue([]);
+    mocks.createWorkerSshTools.mockReturnValue([tool("worker_ssh_info")]);
+    mocks.startMcpHttpServer.mockResolvedValue(handle);
+    const stdout = vi.fn();
+    const hostKey = makeEd25519PublicKeyLine(0x81);
+    const clientKey = makeEd25519PublicKeyLine(0x82);
+    await run([], {
+      env: {
+        ECF_MCP_TOKEN: "t".repeat(48),
+        ECF_SSH_GATEWAY_ID: "gw-prod-1",
+        ECF_SSH_GATEWAY_HOSTNAME: "gw.example.internal",
+        ECF_SSH_GATEWAY_PORT: "2022",
+        ECF_SSH_GATEWAY_USERNAME: "ecf-gateway",
+        ECF_SSH_GATEWAY_HOST_PUBLIC_KEY: hostKey,
+        ECF_SSH_CLIENT_GATEWAY_PUBLIC_KEY: clientKey,
+        ECF_SSH_GATEWAY_IDENTITY_FILE: "~/.ssh/gw_ed25519",
+        ECF_SSH_WORKER_IDENTITY_FILE: "~/.ssh/worker_ed25519",
+        ECF_SSH_KNOWN_HOSTS_FILE: "~/.ssh/runx_known_hosts",
+      },
+      stdout,
+      stderr: vi.fn(),
+    }, { signalSource: { once: (_s, listener) => listener() } });
+
+    expect(stdout).toHaveBeenCalledWith(
+      expect.stringContaining("worker_ssh_info: enabled (operator Gateway gw-prod-1)"),
+    );
   });
 });

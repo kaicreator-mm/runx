@@ -66,6 +66,7 @@ import { JobRunner } from "./runner.ts";
 import type { RevisionBackedJobLane } from "./oci-gated-runtime.ts";
 import { LocalReaper } from "./reaper.ts";
 import { AgentLoop } from "./agent.ts";
+import { createSshHostKeyReader } from "./ssh-host-key.ts";
 import { ProductionGateBoundary } from "./gate.ts";
 import { HostNetworkProvisioner, ProvisionedGateBoundary } from "./host-provision.ts";
 import { OciGatedRuntime } from "./oci-gated-runtime.ts";
@@ -967,10 +968,17 @@ export async function main(
   });
   // Explicit capability negotiation: a legacy Agent without the trusted
   // gated OCI holder is never offered a libc-less RT003 ticket by CP.
-  const loop = new AgentLoop(client, runner, reaper, config,
-    env.ECF_GATED_OCI_HOLDER_IMAGE
-      ? { ociRuntimeProtocol: "rt003_dockerfile_oci_v1" }
-      : {});
+  // M05 Worker SSH: production composition installs the runtime host PUBLIC
+  // key reader (ECF_SSH_HOST_KEY_PUBLIC_PATH override; default sshd path).
+  // Only the .pub file is read — never private host key bytes.
+  const loop = new AgentLoop(client, runner, reaper, config, {
+    ...(env.ECF_GATED_OCI_HOLDER_IMAGE
+      ? { ociRuntimeProtocol: "rt003_dockerfile_oci_v1" as const }
+      : {}),
+    sshHostKey: createSshHostKeyReader(
+      env.ECF_SSH_HOST_KEY_PUBLIC_PATH ? { path: env.ECF_SSH_HOST_KEY_PUBLIC_PATH } : {},
+    ),
+  });
 
   const onSignal = (signal: string): void => {
     console.warn(`[ecf-agent] ${signal} received — stopping gracefully`);

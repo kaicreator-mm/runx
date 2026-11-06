@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CellProfileSchema, buildWorkerLaunchPlan } from "@ecf/contracts";
+import { CellProfileSchema, buildWorkerLaunchPlan, specHash, sshPortFor } from "@ecf/contracts";
 import { WorkerOperations } from "../src/worker-operations.ts";
 import { makeHarness, makeNodeImage, makeOffer } from "./fakes.ts";
 import type { Harness } from "./fakes.ts";
@@ -468,5 +468,124 @@ describe("M04 WorkerOperations", () => {
     const repeated = await operations.releaseWorker({ tenant: TENANT, leaseId: created.worker.lease_id });
     expect(repeated).toMatchObject({ found: true, released: true, already_released: true, state: "Released" });
     expect(harness.engine.callsOf("release")).toHaveLength(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// M05 SUPPORT-M05-SSH: per-worker SSH public key admission
+// ---------------------------------------------------------------------------
+
+describe("M05 WorkerOperations sshPublicKey admission", () => {
+  function makeEd25519PublicKeyLine(seed: number): string {
+    const point = Buffer.alloc(32, seed);
+    const blob = Buffer.concat([
+      Buffer.from([0, 0, 0, 11]),
+      Buffer.from("ssh-ed25519", "utf8"),
+      Buffer.from([0, 0, 0, 32]),
+      point,
+    ]);
+    return `ssh-ed25519 ${blob.toString("base64")}`;
+  }
+  const KEY_A = makeEd25519PublicKeyLine(0x61);
+  const KEY_B = makeEd25519PublicKeyLine(0x62);
+
+  function boot(): { harness: Harness; operations: WorkerOperations } {
+    const profile = cellProfile();
+    const harness = makeHarness(
+      { effectiveTenant: TENANT },
+      { workerLaunchPlanFactory: (leaseId) => buildWorkerLaunchPlan({ profile, leaseId }) },
+    );
+    harness.cp.nodeImages.register(makeNodeImage({ agent_capabilities: { features: [] } }), true);
+    harness.offerEngine.offers = [makeOffer({ offer_id: "m05-worker-offer" })];
+    const operations = new WorkerOperations({
+      store: harness.store,
+      leases: harness.leases,
+      offerEngine: harness.offerEngine,
+      config: harness.config,
+      nodeImages: harness.cp.nodeImages,
+      clock: harness.clock.fn,
+    });
+    return { harness, operations };
+  }
+
+  it("binds the validated key into the immutable persisted plan snapshot", async () => {
+    const { harness, operations } = boot();
+    const result = await operations.createWorker({
+      tenant: TENANT, requestKey: "m05-key-1", maxSeconds: 600, sshPublicKey: KEY_A,
+    });
+    expect(result.kind).toBe("created");
+    const plan = harness.leases.get(result.worker.lease_id).worker_launch_plan;
+    expect(plan?.ssh?.authorized_key).toBe(KEY_A);
+    // The recomputed plan revision covers the admission key (digest round-trip).
+    const { planRevision, ...content } = plan!;
+    expect(specHash(content)).toBe(planRevision);
+    // The launch envelope carries the key and the private target port 22.
+    const acquire = harness.engine.callsOf("acquire")[0]!;
+    if (acquire.spec == null) throw new Error("fake acquire call must carry the LaunchSpec");
+    const envelope = JSON.parse(acquire.spec.user_data!) as {
+      ssh: { port: number; authorized_key?: string };
+    };
+    expect(envelope.ssh.port).toBe(22);
+    expect(envelope.ssh.authorized_key).toBe(KEY_A);
+    await harness.cp.close();
+  });
+
+  it("replays the same key and conflicts on a changed or omitted key", async () => {
+    const { harness, operations } = boot();
+    const first = await operations.createWorker({
+      tenant: TENANT, requestKey: "m05-key-2", maxSeconds: 600, sshPublicKey: KEY_A,
+    });
+    const replay = await operations.createWorker({
+      tenant: TENANT, requestKey: "m05-key-2", maxSeconds: 600, sshPublicKey: KEY_A,
+    });
+    expect(replay.kind).toBe("replay");
+    expect(replay.worker.lease_id).toBe(first.worker.lease_id);
+    expect(harness.engine.callsOf("acquire")).toHaveLength(1);
+
+    await expect(operations.createWorker({
+      tenant: TENANT, requestKey: "m05-key-2", maxSeconds: 600, sshPublicKey: KEY_B,
+    })).rejects.toMatchObject({ code: "conflict" });
+    await expect(operations.createWorker({
+      tenant: TENANT, requestKey: "m05-key-2", maxSeconds: 600,
+    })).rejects.toMatchObject({ code: "conflict" });
+    await harness.cp.close();
+  });
+
+  it("fails closed on malformed and private-key-shaped keys BEFORE minting a lease", async () => {
+    const { harness, operations } = boot();
+    for (const bad of [
+      "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----",
+      `ssh-rsa ${"A".repeat(372)}`,
+      `command="sh" ssh-ed25519 ${"A".repeat(68)}`,
+      `ssh-ed25519 ${"A".repeat(68)}`,
+      "",
+    ]) {
+      await expect(operations.createWorker({
+        tenant: TENANT, requestKey: "m05-key-bad", maxSeconds: 600, sshPublicKey: bad,
+      })).rejects.toMatchObject({ code: "validation" });
+    }
+    // No write-ahead lease was minted for the failed admissions.
+    expect(harness.store.listLeases({ tenant: TENANT, purpose: "worker" })).toHaveLength(0);
+    await harness.cp.close();
+  });
+
+  it("an unkeyed worker keeps the legacy envelope shape with private target port 22", async () => {
+    const { harness, operations } = boot();
+    const result = await operations.createWorker({
+      tenant: TENANT, requestKey: "m05-nokey", maxSeconds: 600,
+    });
+    expect(result.kind).toBe("created");
+    const plan = harness.leases.get(result.worker.lease_id).worker_launch_plan;
+    expect(plan?.ssh).toBeUndefined();
+    const acquire = harness.engine.callsOf("acquire")[0]!;
+    if (acquire.spec == null) throw new Error("fake acquire call must carry the LaunchSpec");
+    const envelope = JSON.parse(acquire.spec.user_data!) as { ssh: { port: number; authorized_key?: string } };
+    expect(envelope.ssh.port).toBe(22);
+    expect(envelope.ssh.authorized_key).toBeUndefined();
+    // Non-worker purposes keep the deterministic break-glass high port.
+    const highPort = sshPortFor("lease-any");
+    expect(highPort).toBeGreaterThanOrEqual(20000);
+    expect(highPort).toBeLessThan(40000);
+    await harness.cp.close();
   });
 });

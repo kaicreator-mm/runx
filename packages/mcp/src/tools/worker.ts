@@ -40,6 +40,8 @@ export interface WorkerOperationsPort {
     requestKey: string;
     maxSeconds: number;
     interruptible?: boolean;
+    /** M05: optional per-worker OpenSSH ssh-ed25519 PUBLIC management key. */
+    sshPublicKey?: string;
   }): Promise<{ kind: "created" | "replay"; worker: WorkerSnapshot }>;
   statusWorker(input: { tenant: string; leaseId: string }): WorkerSnapshot | undefined;
   listWorkers(input: { tenant: string; limit?: number; cursor?: string | null }): WorkerListPage;
@@ -159,6 +161,13 @@ const forbiddenAuthorityFields = {
   agentSecret: z.never().optional(),
   secret_ref: z.never().optional(),
   secretRef: z.never().optional(),
+  // M05: the per-worker public key is the ONLY SSH material a caller may
+  // pass, and only as a strict public key. Private-key-shaped arguments are
+  // rejected outright (never stripped).
+  ssh_private_key: z.never().optional(),
+  sshPrivateKey: z.never().optional(),
+  private_key: z.never().optional(),
+  privateKey: z.never().optional(),
 } satisfies z.ZodRawShape;
 
 /** Create/status/list/release tools bound to one trusted tenant and CP service. */
@@ -174,11 +183,15 @@ export function createWorkerOperationTools(
       description:
         "Create a Cell-bound worker lease or replay the same tenant-scoped request key. " +
         "The provider, region, image, Cell, capabilities and credentials come only from trusted CP composition. " +
+        "An optional ssh_public_key (OpenSSH ssh-ed25519 public key) is structurally validated and bound to the " +
+        "idempotent worker lease: the same key replays, a changed key conflicts, private-key material fails closed. " +
         "UNKNOWN means provider acquire may have succeeded and the same lease/token must be resumed.",
       inputSchema: {
         request_key: z.string().min(1).max(256),
         max_seconds: z.number().int().min(30).max(604800),
         interruptible: z.boolean().optional(),
+        /** M05: optional per-worker management-account public key (public material only). */
+        ssh_public_key: z.string().min(1).max(1024).optional(),
         ...forbiddenAuthorityFields,
       },
       outputSchema: {
@@ -191,6 +204,7 @@ export function createWorkerOperationTools(
           requestKey: String(args["request_key"]),
           maxSeconds: Number(args["max_seconds"]),
           ...(typeof args["interruptible"] === "boolean" ? { interruptible: args["interruptible"] } : {}),
+          ...(typeof args["ssh_public_key"] === "string" ? { sshPublicKey: args["ssh_public_key"] } : {}),
         });
         return { claim: result.kind, worker: result.worker };
       },

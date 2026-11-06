@@ -14,14 +14,18 @@ import {
   DigestPinnedImageRefSchema,
   SecretRefSchema,
   WorkerLaunchPlanSchema,
+  WorkerSshAuthorizedKeySchema,
+  bindWorkerSshToLaunchPlan,
   buildWorkerLaunchPlan,
   cellProxyWorkerEnv,
   effectiveCellRevision,
   parseGrpcEndpoint,
   redactCellDiagnostics,
   redactCellProfileForEvidence,
+  validateWorkerSshPublicKey,
   type CellProfile,
 } from "../src/cell-profile.ts";
+import { specHash } from "../src/common.ts";
 
 const DIGEST = `sha256:${"3f7a1c9e5b2d8f60a4c1e7b9d2f8046a5c3e1b7d9f20468a5c3e1b7d9f204680"}`;
 
@@ -347,5 +351,80 @@ describe("C01-PROXY Owner #689 typed private listener compatibility", () => {
         proxies: [privateProxy()],
       }, "proxies");
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// M05 SUPPORT-M05-SSH: per-worker SSH admission in the immutable plan
+// ---------------------------------------------------------------------------
+
+describe("M05 worker SSH admission (WorkerLaunchPlan.ssh)", () => {
+  function makeEd25519KeyLine(seed: number): string {
+    const point = Buffer.alloc(32, seed);
+    const blob = Buffer.concat([
+      Buffer.from([0, 0, 0, 11]),
+      Buffer.from("ssh-ed25519", "utf8"),
+      Buffer.from([0, 0, 0, 32]),
+      point,
+    ]);
+    return `ssh-ed25519 ${blob.toString("base64")}`;
+  }
+
+  it("binds a validated key with a recomputed plan revision and freezes the snapshot", () => {
+    const profile = parseProfile(validProfileInput());
+    const plan = buildWorkerLaunchPlan({ profile, leaseId: "lease-ssh-1" });
+    const key = makeEd25519KeyLine(0x5a);
+    const bound = bindWorkerSshToLaunchPlan(plan, validateWorkerSshPublicKey(key)!);
+    expect(bound.ssh).toEqual({
+      authorized_key: key,
+      fingerprint: validateWorkerSshPublicKey(key)!.fingerprint,
+    });
+    expect(bound.planRevision).not.toBe(plan.planRevision);
+    expect(WorkerLaunchPlanSchema.safeParse(bound).success).toBe(true);
+    // Re-parse through the strict snapshot path: digest covers the key.
+    const reparsed = WorkerLaunchPlanSchema.safeParse(bound);
+    expect(reparsed.success).toBe(true);
+    expect(Object.isFrozen(bound));
+    expect(plan.ssh).toBeUndefined(); // input plan never mutated
+  });
+
+  it("round-trips the persisted snapshot: digest verification covers the admission key", () => {
+    const profile = parseProfile(validProfileInput());
+    const plan = buildWorkerLaunchPlan({ profile, leaseId: "lease-ssh-2" });
+    const bound = bindWorkerSshToLaunchPlan(plan, validateWorkerSshPublicKey(makeEd25519KeyLine(0x5b))!);
+    const { planRevision, ...content } = bound;
+    expect(specHash(content)).toBe(planRevision);
+  });
+
+  it("rejects private-key material, other key types and options-bearing lines", () => {
+    for (const bad of [
+      "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----",
+      `ssh-rsa ${"A".repeat(372)}`,
+      `command="sh" ssh-ed25519 ${"A".repeat(68)}`,
+      `ssh-ed25519 ${"A".repeat(68)}`,
+      "not a key",
+      "",
+    ]) {
+      expect(validateWorkerSshPublicKey(bad)).toBeNull();
+      expect(WorkerSshAuthorizedKeySchema.safeParse({
+        authorized_key: bad,
+        fingerprint: "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      }).success).toBe(false);
+    }
+  });
+
+  it("rejects a fingerprint that does not match the authorized key", () => {
+    const key = makeEd25519KeyLine(0x5c);
+    const other = validateWorkerSshPublicKey(makeEd25519KeyLine(0x5d))!;
+    const good = validateWorkerSshPublicKey(key)!;
+    expect(good.fingerprint).not.toBe(other.fingerprint);
+    expect(WorkerSshAuthorizedKeySchema.safeParse({
+      authorized_key: key,
+      fingerprint: other.fingerprint,
+    }).success).toBe(false);
+    expect(WorkerSshAuthorizedKeySchema.safeParse({
+      authorized_key: key,
+      fingerprint: good.fingerprint,
+    }).success).toBe(true);
   });
 });

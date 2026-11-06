@@ -79,6 +79,19 @@ export function buildLaunchSpec(deps: LaunchBuildDeps, input: LaunchBuildInput):
        Object.hasOwn(input.userDataExtra ?? {}, "worker_env"))) {
     throw new Error("untrusted bootstrap extras cannot override the canonical Cell proxy plan");
   }
+  // M05 Worker SSH: the per-worker management key travels only inside the
+  // immutable persisted launch snapshot; untrusted bootstrap extras can never
+  // inject or override it (checked below against userDataExtra).
+  const planSshKey = input.workerLaunchPlan?.ssh?.authorized_key ?? null;
+  if (planSshKey != null &&
+      (Object.hasOwn(input.userDataExtra ?? {}, "ssh") ||
+       Object.hasOwn(input.userDataExtra ?? {}, "worker_ssh"))) {
+    throw new Error("untrusted bootstrap extras cannot override the persisted worker SSH admission");
+  }
+  // M05: purpose=worker is reached ONLY through the private target sshd port
+  // 22 (no public IP, no break-glass high port). Every other purpose keeps
+  // the deterministic §10.1 high-port break-glass behavior byte-identical.
+  const sshPort = input.purpose === "worker" ? 22 : sshPortFor(input.leaseId);
   return LaunchSpecSchema.parse({
     region: input.offer.region,
     zone: input.offer.zone === "" ? null : input.offer.zone,
@@ -121,9 +134,15 @@ export function buildLaunchSpec(deps: LaunchBuildDeps, input: LaunchBuildInput):
       lease_id: input.leaseId,
       epoch: input.epoch,
       agent_token: deps.agentTokenSigner ? deps.agentTokenSigner(input.leaseId, input.epoch) : null,
-      // Break-glass SSH (§10.1): deterministic high port; the node image's
-      // bootstrap applies it to sshd (see scripts/node-image-prepare.sh).
-      ssh: { port: sshPortFor(input.leaseId) },
+      // Break-glass SSH (§10.1): deterministic high port for non-worker
+      // purposes; purpose=worker stays on the private target port 22. A
+      // persisted per-worker authorized key (M05) rides the same envelope and
+      // is installed by the strict bootstrap-v1 image runners — it is the
+      // ONLY login key admitted on the worker management account.
+      ssh: {
+        port: sshPort,
+        ...(planSshKey != null ? { authorized_key: planSshKey } : {}),
+      },
       ...input.userDataExtra,
       ...(cellNetwork?.proxyPlan ? {
         // Versioned, immutable requested config for the private listener

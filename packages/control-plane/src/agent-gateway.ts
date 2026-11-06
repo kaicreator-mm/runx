@@ -14,6 +14,7 @@ import {
   evaluateNetworkBudget,
   isStaleEpoch,
   isTerminalJobState,
+  parseSshEd25519PublicKey,
   signAgentToken,
   sumBreakdown,
   verifyAgentToken,
@@ -76,6 +77,31 @@ export interface GatewayConfig {
   gate?: GateConfig | null;
   /** Upper bound on v0.6 OCI pending/unavailable admission, from Job creation. */
   v06OciPendingMaxSeconds?: number;
+  /**
+   * M05 Worker SSH: how long a heartbeat-reported host key stays current.
+   * Fresh heartbeats re-report it every beat; a key not refreshed within the
+   * window is stale and Worker SSH info fails closed. Defaults to the V06 SSH
+   * grant TTL (5 minutes).
+   */
+  workerHostKeyStalenessMs?: number;
+}
+
+/**
+ * M05 Worker SSH: the latest authenticated host key fact for one worker lease.
+ * Process-local only — a control-plane restart drops the cache and Worker SSH
+ * info fails closed until a fresh authenticated heartbeat rehydrates it. The
+ * record carries the PUBLIC key only (the agent never transmits private key
+ * bytes and this gateway never persists or logs them).
+ */
+export interface WorkerHostKeyRecord {
+  agent_id: string;
+  lease_id: string;
+  epoch: number;
+  /** Normalized "ssh-ed25519 <base64>" public key line. */
+  host_key_public: string;
+  /** SHA256 fingerprint derived at bind time (never caller-supplied). */
+  fingerprint: string;
+  reported_at: Timestamp;
 }
 
 export interface AgentGatewayDeps {
@@ -129,6 +155,11 @@ export class AgentGateway {
     | ((ref: RuntimeRef, tenant: string, jobId: string) => RuntimeRevisionExecutionIdentity | undefined)
     | undefined;
   private readonly ociRuntimeRegistry: ((ref: RuntimeRef, tenant: string) => V06OciAssignmentDecision) | undefined;
+  /** M05: process-local worker host-key cache, keyed by lease id; the
+   * fingerprint index detects one key claimed by two agents/leases. */
+  private readonly workerHostKeys = new Map<string, WorkerHostKeyRecord>();
+  private readonly workerHostKeyFingerprints = new Map<string, string>();
+  private readonly workerHostKeyStalenessMs: number;
 
   constructor(deps: AgentGatewayDeps) {
     this.store = deps.store;
@@ -142,6 +173,7 @@ export class AgentGateway {
     this.runtimeRegistry = deps.runtimeRegistry;
     this.runtimeIdentityRegistry = deps.runtimeIdentityRegistry;
     this.ociRuntimeRegistry = deps.ociRuntimeRegistry;
+    this.workerHostKeyStalenessMs = deps.config.workerHostKeyStalenessMs ?? 300_000;
   }
 
   /** Issue a bootstrap token (pool nodes at registration; elastic via user_data). */
@@ -197,6 +229,9 @@ export class AgentGateway {
       // Always refresh the agent row: §14 idle signal (idle_since) is projected
       // from heartbeats of the dedicated agent bound to this lease.
       this.store.upsertAgent({ agent_id: req.agent_id, lease_id: lease.lease_id, epoch: lease.epoch, token_hash: null, last_seen: now, state: req.state, idle_since: req.idle_since ?? null });
+      // M05 Worker SSH: bind the reported host PUBLIC key to the exact
+      // authenticated agent/lease/epoch, after the token/epoch fencing above.
+      this.bindWorkerHostKey(req, lease, now);
       // §14: leases serve agents, not single workflows — once the lease is
       // live, hand any Acquiring job bound to it to this agent via the
       // assignment queue (gateway pickup below).
@@ -472,6 +507,106 @@ export class AgentGateway {
     // deny: the report is refused — gateway/agent must block further egress.
     // throttle: gateway/agent must rate-limit to the job's max_mbps.
     return { allowed: false, action, reason: verdict.reason ?? "network budget exceeded" };
+  }
+
+  // ---------------------------------------------------------------------------
+  // M05 Worker SSH host-key trust (process-local, heartbeat-rehydrated)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Bind one heartbeat-reported host PUBLIC key to the exact authenticated
+   * agent/lease/epoch. Fail-closed semantics:
+   * - malformed keys are never cached (the transport schema already rejects
+   *   them; this is defense in depth);
+   * - a key that CHANGES under the same lease/epoch is a mismatch — the lease
+   *   loses its binding entirely;
+   * - the same fingerprint claimed by a second agent/lease is a duplicate —
+   *   both bindings are dropped, so neither can back Worker SSH info;
+   * - an epoch rollover on the same lease legitimately rebinds (the old epoch
+   *   could never answer the reader anyway).
+   */
+  private bindWorkerHostKey(req: HeartbeatRequest, lease: LeaseRecord, now: Timestamp): void {
+    const reported = req.worker_ssh_host_key;
+    if (reported == null) return; // absent: nothing to bind; freshness governs any prior entry
+    const parsed = parseSshEd25519PublicKey(reported);
+    if (parsed === null) return; // malformed: never cached
+    const leaseId = lease.lease_id;
+    const existing = this.workerHostKeys.get(leaseId);
+    if (existing != null && existing.epoch === lease.epoch &&
+        existing.fingerprint !== parsed.fingerprint) {
+      // Key mismatch under the same fencing epoch: trust nothing for this lease.
+      this.dropWorkerHostKey(existing);
+      return;
+    }
+    const holder = this.workerHostKeyFingerprints.get(parsed.fingerprint);
+    if (holder != null && holder !== leaseId) {
+      // One runtime host key reported by two different agents/leases: the
+      // fact is untrustworthy for both. Drop both; only a later fresh
+      // heartbeat can re-establish a single binding.
+      const other = this.workerHostKeys.get(holder);
+      if (other != null) this.dropWorkerHostKey(other);
+      if (existing != null && existing !== other) this.dropWorkerHostKey(existing);
+      return;
+    }
+    if (existing != null) this.dropWorkerHostKey(existing); // epoch rollover / rebind
+    const record: WorkerHostKeyRecord = {
+      agent_id: req.agent_id,
+      lease_id: leaseId,
+      epoch: lease.epoch,
+      host_key_public: `${parsed.type} ${parsed.base64}`,
+      fingerprint: parsed.fingerprint,
+      reported_at: now,
+    };
+    this.workerHostKeys.set(leaseId, record);
+    this.workerHostKeyFingerprints.set(record.fingerprint, leaseId);
+    this.pruneWorkerHostKeys(now);
+  }
+
+  private dropWorkerHostKey(record: WorkerHostKeyRecord): void {
+    if (this.workerHostKeys.get(record.lease_id) === record) {
+      this.workerHostKeys.delete(record.lease_id);
+    }
+    if (this.workerHostKeyFingerprints.get(record.fingerprint) === record.lease_id) {
+      this.workerHostKeyFingerprints.delete(record.fingerprint);
+    }
+  }
+
+  /** Keep the process-local cache bounded: expired facts are pure garbage. */
+  private pruneWorkerHostKeys(now: Timestamp): void {
+    const nowMs = Date.parse(now);
+    if (!Number.isFinite(nowMs)) return;
+    for (const record of this.workerHostKeys.values()) {
+      const reportedMs = Date.parse(record.reported_at);
+      if (!Number.isFinite(reportedMs) || nowMs - reportedMs > this.workerHostKeyStalenessMs) {
+        this.dropWorkerHostKey(record);
+      }
+    }
+  }
+
+  /**
+   * The only Worker SSH host-key read surface: the CURRENT binding for one
+   * WORKER-purpose lease, live (Bound/Active), fresh within the staleness
+   * window and still matching the lease's current fencing epoch. Everything
+   * else (missing, stale, non-worker purpose, releasing/released lease, epoch
+   * mismatch, control-plane restart) returns null and Worker SSH info fails
+   * closed.
+   */
+  currentWorkerHostKey(leaseId: string): WorkerHostKeyRecord | null {
+    const record = this.workerHostKeys.get(leaseId);
+    if (record == null) return null;
+    const nowMs = Date.parse(this.clock());
+    const reportedMs = Date.parse(record.reported_at);
+    if (!Number.isFinite(nowMs) || !Number.isFinite(reportedMs) ||
+        nowMs - reportedMs > this.workerHostKeyStalenessMs) {
+      return null; // stale: no fresh heartbeat rehydration within the window
+    }
+    const lease = this.leases.maybeGet(leaseId);
+    if (lease == null || lease.purpose !== "worker" ||
+        (lease.state !== "Bound" && lease.state !== "Active") ||
+        lease.epoch !== record.epoch) {
+      return null; // non-worker, non-live or epoch-rolled lease: fail closed
+    }
+    return record;
   }
 
   // ---------------------------------------------------------------------------

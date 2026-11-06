@@ -24,6 +24,7 @@
 import { z } from "zod";
 import { EgressClassSchema } from "./network.ts";
 import { IdSchema, sanitizeErrorText, specHash } from "./common.ts";
+import { parseSshEd25519PublicKey } from "./agent.ts";
 
 // ---------------------------------------------------------------------------
 // Provider
@@ -463,6 +464,57 @@ export const CellSecurityGroupPlanSchema = z
   .strict();
 export type CellSecurityGroupPlan = z.infer<typeof CellSecurityGroupPlanSchema>;
 
+/**
+ * M05 per-worker SSH admission payload: one strictly validated OpenSSH
+ * ssh-ed25519 public key line (no options, no comment, never private key
+ * material). Public keys are not secret material, but they are admission
+ * authority — a malformed or non-Ed25519 value fails closed instead of being
+ * stripped or guessed.
+ */
+export const WorkerSshAuthorizedKeySchema = z
+  .object({
+    /** Exact "ssh-ed25519 <base64>" line installed into authorized_keys. */
+    authorized_key: z.string().max(512),
+    /** SHA256 fingerprint of the key (derived, never caller-supplied). */
+    fingerprint: z.string().regex(/^SHA256:[A-Za-z0-9+/=]{32,88}$/),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const parsed = parseSshEd25519PublicKey(value.authorized_key);
+    if (parsed === null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["authorized_key"],
+        message:
+          "worker SSH key must be a single-line OpenSSH ssh-ed25519 public key; " +
+          "options, comments, other key types and private-key material fail closed",
+      });
+    } else if (parsed.fingerprint !== value.fingerprint) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["fingerprint"],
+        message: "worker SSH key fingerprint does not match the authorized key",
+      });
+    }
+  });
+export type WorkerSshAuthorizedKey = z.infer<typeof WorkerSshAuthorizedKeySchema>;
+
+/**
+ * Validate a caller-supplied worker SSH public key (MCP/WorkerOperations
+ * boundary) into the immutable plan payload. Returns null for a
+ * structurally invalid key — including every private-key form — and the
+ * caller must fail closed on null, never strip or repair.
+ */
+export function validateWorkerSshPublicKey(raw: string): WorkerSshAuthorizedKey | null {
+  const parsed = parseSshEd25519PublicKey(raw);
+  if (parsed === null) return null;
+  const candidate = WorkerSshAuthorizedKeySchema.safeParse({
+    authorized_key: `${parsed.type} ${parsed.base64}`,
+    fingerprint: parsed.fingerprint,
+  });
+  return candidate.success ? candidate.data : null;
+}
+
 export const WorkerLaunchPlanSchema = z
   .object({
     /** sha256 of the plan content itself (everything but this field). */
@@ -484,9 +536,36 @@ export const WorkerLaunchPlanSchema = z
     leaseTtlSeconds: z.number().int().min(30),
     /** Acquire binding; null for pre-acquire planning. */
     leaseId: z.string().min(1).nullish(),
+    /**
+     * M05 per-worker SSH admission (optional). The exact OpenSSH ssh-ed25519
+     * PUBLIC key the bootstrap installs for the single worker management
+     * account. Structurally validated (WorkerSshAuthorizedKeySchema), never
+     * private key material, and bound into the immutable persisted snapshot so
+     * idempotent retries replay the same key and a changed key conflicts.
+     */
+    ssh: WorkerSshAuthorizedKeySchema.optional(),
   })
   .strict();
 export type WorkerLaunchPlan = z.infer<typeof WorkerLaunchPlanSchema>;
+
+/**
+ * Bind one validated per-worker SSH public key into an existing immutable
+ * WorkerLaunchPlan. The plan revision is RECOMPUTED over the new content so
+ * the persisted snapshot digest always covers the admission key; the input
+ * plan object is never mutated. The key must already be validated.
+ */
+export function bindWorkerSshToLaunchPlan(
+  plan: WorkerLaunchPlan,
+  ssh: WorkerSshAuthorizedKey,
+): WorkerLaunchPlan {
+  const { planRevision: _omitted, ...content } = plan;
+  const rebound = { ...content, ssh };
+  const parsed = WorkerLaunchPlanSchema.safeParse({ ...rebound, planRevision: specHash(rebound) });
+  if (!parsed.success) {
+    throw new Error(`internal: worker launch plan violated its own schema: ${parsed.error.message}`);
+  }
+  return deepFreeze(parsed.data);
+}
 
 export interface WorkerLaunchPlanInput {
   profile: CellProfile;

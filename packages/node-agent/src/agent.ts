@@ -24,6 +24,7 @@ import type { ControlPlaneClient } from "./client.ts";
 import type { JobExecutor } from "./runner.ts";
 import type { ExitFn, LocalReaper } from "./reaper.ts";
 import type { AgentConfig } from "./config.ts";
+import type { SshHostKeyReader } from "./ssh-host-key.ts";
 
 export interface AgentResources {
   cpu_free: number | null;
@@ -47,6 +48,13 @@ export interface AgentLoopOptions {
   agentVersion?: string;
   /** Advertised only after production composition installs the gated OCI runtime. */
   ociRuntimeProtocol?: "rt003_dockerfile_oci_v1";
+  /**
+   * M05 Worker SSH: reads the runtime OpenSSH Ed25519 PUBLIC host key for the
+   * heartbeat. Composed only by production main() (and tests); an absent
+   * reader keeps the heartbeat field omitted (legacy behavior, fail-closed at
+   * the control plane). Only the .pub file is ever read.
+   */
+  sshHostKey?: SshHostKeyReader;
   setTimeoutFn?: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>;
   clearTimeoutFn?: (h: ReturnType<typeof setTimeout>) => void;
 }
@@ -87,6 +95,7 @@ export class AgentLoop {
   private readonly warn: (msg: string) => void;
   private readonly agentVersion: string;
   private readonly ociRuntimeProtocol: HeartbeatRequest["oci_runtime_protocol"];
+  private readonly sshHostKey: SshHostKeyReader | undefined;
   private readonly setTimeoutFn: (cb: () => void, ms: number) => ReturnType<typeof setTimeout>;
   private readonly clearTimeoutFn: (h: ReturnType<typeof setTimeout>) => void;
 
@@ -117,6 +126,7 @@ export class AgentLoop {
     this.warn = opts.warn ?? ((msg) => console.warn(`[ecf-agent] ${msg}`));
     this.agentVersion = opts.agentVersion ?? "0.1.0";
     this.ociRuntimeProtocol = opts.ociRuntimeProtocol;
+    this.sshHostKey = opts.sshHostKey;
     this.setTimeoutFn = opts.setTimeoutFn ?? ((cb, ms) => setTimeout(cb, ms));
     this.clearTimeoutFn = opts.clearTimeoutFn ?? ((h) => clearTimeout(h));
   }
@@ -294,6 +304,17 @@ export class AgentLoop {
     } catch {
       /* best-effort: fall back to last known / nulls */
     }
+    // M05: fresh read every beat — an sshd that generates its host key after
+    // boot simply starts reporting it; a failed read omits the field and the
+    // control plane keeps failing Worker SSH info closed.
+    let workerSshHostKey: string | null = null;
+    if (this.sshHostKey != null) {
+      try {
+        workerSshHostKey = await this.sshHostKey.read();
+      } catch {
+        workerSshHostKey = null;
+      }
+    }
     return {
       agent_id: this.config.agent_id,
       lease_id: this.config.lease_id,
@@ -307,6 +328,7 @@ export class AgentLoop {
       observed_at: this.isoNow(),
       agent_version: this.agentVersion,
       ...(this.ociRuntimeProtocol != null ? { oci_runtime_protocol: this.ociRuntimeProtocol } : {}),
+      ...(workerSshHostKey != null ? { worker_ssh_host_key: workerSshHostKey } : {}),
     };
   }
 

@@ -8,7 +8,9 @@ set -euo pipefail
 
 AGENT_VERSION="${AGENT_VERSION:-v3.18.1}"
 BUILDER_TAG="${BUILDER_TAG:-kaicreator/builder:1.0}"
-SSH_PUBKEY="${SSH_PUBKEY:-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKG9L5/74PI82uk5GOXxwU+zkW1ZIY2cbUFTefuWtpf8 kaicreator-mm}"
+# M05 SUPPORT-M05-SSH: no shared SSH public key is baked into the image. The
+# per-worker management key arrives only via the strict bootstrap-v1 JSON
+# user-data envelope; sshd host keys are generated at runtime, never here.
 DISK_GB=5
 BASE=/build/alpine-base.qcow2
 RAW=/build/disk.raw
@@ -72,10 +74,10 @@ cat > "$MNT"/tmp/inject.sh <<'INJ'
 set -e
 # syslinux trigger errors inside the chroot (Root device not specified) exit non-zero
 # although install succeeded; UEFI boots via GRUB-EFI anyway. Tolerate.
-apk add --no-cache docker docker-cli containerd openrc openssh e2fsprogs curl ca-certificates syslinux || true
+apk add --no-cache docker docker-cli containerd openrc openssh e2fsprogs curl ca-certificates syslinux jq || true
 rc-update add docker default 2>/dev/null || true
 rc-update add sshd default 2>/dev/null || true
-mkdir -p /etc/ecf-agent /root/.ssh /etc/ssh/sshd_config.d
+mkdir -p /etc/ecf-agent /root/.ssh /etc/ssh/sshd_config.d /usr/local/sbin
 curl -fsSL "https://github.com/woodpecker-ci/woodpecker/releases/download/${AGENT_VERSION}/woodpecker-agent_linux_amd64.tar.gz" | tar xz -C /usr/local/bin woodpecker-agent
 /usr/local/bin/woodpecker-agent --version
 cat > /etc/init.d/ecf-woodpecker-agent <<'RC'
@@ -94,30 +96,92 @@ start_pre() {
 RC
 chmod +x /etc/init.d/ecf-woodpecker-agent
 rc-update add ecf-woodpecker-agent default
-# user-data runner fallback (cloud-init on nocloud may or may not fire)
+# user-data dispatcher — STRICT (M05 SUPPORT-M05-SSH):
+#  - '{' payload = bootstrap-v1 JSON envelope: jq-parsed, ONLY the per-worker
+#    authorized key is installed, ssh.port applied; malformed JSON refused;
+#  - otherwise the legacy woodpecker shell contract (explicitly supported).
+# No shared login key is baked; sshd host keys are runtime-generated.
+cat > /usr/local/sbin/ecf-bootstrap-userdata <<'BOOT'
+#!/bin/sh
+# Strict user-data dispatcher. Lane JSON: bootstrap-v1 envelope only. Lane
+# shell: legacy woodpecker user-data (explicitly supported image contract).
+set -eu
+RAW="$1"
+[ -s "$RAW" ] || { echo "ecf-bootstrap: empty user-data" >&2; exit 0; }
+first=$(tr -d '[:space:]' < "$RAW" | head -c1 || true)
+if [ "$first" = "{" ]; then
+  jq -ce 'select(.ecf == "bootstrap-v1")' "$RAW" >/dev/null || {
+    echo "ecf-bootstrap: refusing JSON user-data that is not a bootstrap-v1 envelope" >&2; exit 1; }
+  lease=$(jq -er '.lease_id | select(type == "string" and length > 0)' "$RAW" 2>/dev/null || echo "unknown")
+  key=$(jq -er '.ssh.authorized_key | select(type == "string" and length > 0)' "$RAW" 2>/dev/null || echo "")
+  port=$(jq -er '.ssh.port | select(type == "number")' "$RAW" 2>/dev/null || echo "")
+  echo "ecf-bootstrap: bootstrap-v1 envelope lease=$lease"
+  if [ "$(printf '%s' "$key" | wc -l)" -gt 0 ]; then
+    echo "ecf-bootstrap: refusing multi-line authorized key" >&2; exit 1
+  fi
+  umask 077
+  install -d -m 700 /root/.ssh
+  if [ -n "$key" ]; then
+    printf '%s' "$key" | grep -Eq '^ssh-ed25519 [A-Za-z0-9+/]{68}$' || {
+      echo "ecf-bootstrap: refusing authorized key that is not a strict single-line ssh-ed25519 public key" >&2
+      exit 1; }
+    printf '%s\n' "$key" > /root/.ssh/authorized_keys
+  else
+    # No admission key in the envelope: the management account admits nobody.
+    : > /root/.ssh/authorized_keys
+  fi
+  chmod 600 /root/.ssh/authorized_keys
+  # Runtime host-key generation — idempotent, never baked into the image.
+  rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub 2>/dev/null || true
+  ssh-keygen -A >/dev/null
+  if [ -n "$port" ]; then
+    case "$port" in
+      *[!0-9]*) echo "ecf-bootstrap: refusing non-numeric ssh port" >&2; exit 1 ;;
+    esac
+    if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+      echo "ecf-bootstrap: refusing out-of-range ssh port" >&2; exit 1
+    fi
+    if [ "$port" -ne 22 ]; then
+      install -d -m 755 /etc/ssh/sshd_config.d
+      printf 'Port %s\n' "$port" > /etc/ssh/sshd_config.d/ecf-ssh-port.conf
+    fi
+  fi
+  rc-service sshd restart >/dev/null 2>&1 || true
+  echo "ecf-bootstrap: bootstrap-v1 applied (per-worker key only)"
+  exit 0
+fi
+echo "ecf-bootstrap: legacy shell user-data (woodpecker contract)"
+chmod +x "$RAW"
+/bin/sh "$RAW"
+BOOT
+chmod +x /usr/local/sbin/ecf-bootstrap-userdata
 cat > /etc/init.d/ecf-userdata <<'RC'
 #!/sbin/openrc-run
-description="ECF: run Aliyun instance user-data once"
+description="ECF: dispatch Aliyun instance user-data (strict bootstrap-v1 / legacy shell)"
 depend() { need net; after sshd docker; }
 start() {
   mark=/var/run/ecf-userdata.done
   [ -e "$mark" ] && return 0
   ebegin "Fetching ECF user-data"
   ud=$(curl -fsS -m 30 http://100.100.100.200/latest/user-data) || { eend 1 "no user-data"; return 0; }
-  printf '%s' "$ud" > /var/run/ecf-userdata.sh && chmod +x /var/run/ecf-userdata.sh
-  eend 0 && ebegin "Running user-data"
-  /bin/sh /var/run/ecf-userdata.sh >/var/log/ecf-userdata.log 2>&1
+  printf '%s' "$ud" > /var/run/ecf-userdata.raw
+  eend 0 && ebegin "Dispatching user-data"
+  /usr/local/sbin/ecf-bootstrap-userdata /var/run/ecf-userdata.raw >/var/log/ecf-userdata.log 2>&1
   eend $? || true
   touch "$mark"
 }
 RC
 chmod +x /etc/init.d/ecf-userdata
 rc-update add ecf-userdata default
-printf '%s\n' "$SSH_PUBKEY" > /root/.ssh/authorized_keys
-chmod 600 /root/.ssh/authorized_keys
+# M05: EMPTY management authorized_keys in the image — the per-worker key is
+# installed at boot only through the strict bootstrap-v1 lane. No host keys
+# are baked; Alpine's sshd init / the dispatcher generate them at runtime.
+: > /root/.ssh/authorized_keys
+chmod 700 /root/.ssh && chmod 600 /root/.ssh/authorized_keys
+rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub 2>/dev/null || true
 grep -q '^Include /etc/ssh/sshd_config.d' /etc/ssh/sshd_config || printf '\nInclude /etc/ssh/sshd_config.d/*.conf\n' >> /etc/ssh/sshd_config
 INJ
-chroot "$MNT" /bin/sh -c "AGENT_VERSION='$AGENT_VERSION' SSH_PUBKEY='$SSH_PUBKEY' sh /tmp/inject.sh"
+chroot "$MNT" /bin/sh -c "AGENT_VERSION='$AGENT_VERSION' sh /tmp/inject.sh"
 rm -f "$MNT"/tmp/inject.sh
 for d in proc sys dev; do umount "$MNT/$d" 2>/dev/null || true; done
 
