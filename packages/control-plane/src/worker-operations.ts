@@ -444,7 +444,7 @@ export class WorkerOperations {
     }
     const result = await this.leases.release(lease.lease_id);
     const current = this.store.getLease(lease.lease_id);
-    const released = result.status === "released" || result.status === "not_found";
+    const released = current?.state === "Released" || result.status === "released" || result.status === "not_found";
     return {
       found: true,
       released,
