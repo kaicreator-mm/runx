@@ -208,8 +208,15 @@ describe("Woodpecker endpoints", () => {
     // Regression (#53): the elastic path must not emit WOODPECKER_AGENT_TOKEN either.
     expect(ud).not.toContain("WOODPECKER_AGENT_TOKEN");
     expect(ud).toContain("-e WOODPECKER_HOSTNAME='wp-agent-1'");
-    expect(ud).toContain("-v /var/run/docker.sock:/var/run/docker.sock"); // sibling pipeline containers
+    // Backend binding (0b7f43bf): the host docker socket mounts only when the
+    // agent actually runs the Docker backend. This fixture selects
+    // WOODPECKER_BACKEND='sqlite', so no socket is mounted here.
+    expect(ud).not.toContain("-v /var/run/docker.sock:/var/run/docker.sock");
     expect(ud).toContain("-e WOODPECKER_BACKEND='sqlite'"); // spec.env extras flow through
+    // The default (no caller backend) elastic renderer resolves to the docker
+    // backend and still mounts the socket so steps run as sibling containers.
+    const defaultBackendUserData = renderElasticAgentUserData(acquireReq({}, { env: {} }).bootstrap, "lease-sock-regression");
+    expect(defaultBackendUserData).toContain("-v /var/run/docker.sock:/var/run/docker.sock");
     expect(ud).toMatch(/SSH_PORT=\d{4,5}/); // break-glass port (sshPortFor)
     expect(spec?.labels["ecf:purpose"]).toBe("woodpecker");
     expect(spec?.labels["ecf:tenant"]).toBe("woodpecker");
@@ -967,6 +974,35 @@ describe("C03 trusted Cell plan handoff to Woodpecker pool", () => {
     },
     proxies: [httpProxy, httpsProxy],
   });
+  // Local fixtures for the pool-gate tests below: same BootstrapSpec shape as
+  // the elastic-gate describe, with trusted env bound to this cellProfile's
+  // HTTPS proxy endpoint (10.12.1.8:3129) so trusted readiness is active.
+  const baseSpec: BootstrapSpec = {
+    woodpecker_server: "https://wp.internal",
+    agent_token: "wp-token-abc",
+    agent_name: "wp-agent-1",
+    agent_image: "woodpeckerci/woodpecker-agent:v3.18.1",
+    agent_image_digest: DIGEST,
+    egress_class: "registries",
+    env: {},
+  };
+  const trustedEnv = {
+    HTTP_PROXY: "http://10.12.1.7:3128/",
+    HTTPS_PROXY: "http://10.12.1.8:3129/",
+    http_proxy: "http://10.12.1.7:3128/",
+    https_proxy: "http://10.12.1.8:3129/",
+    ALL_PROXY: "http://10.12.1.8:3129/",
+    all_proxy: "http://10.12.1.8:3129/",
+    NO_PROXY: "",
+    no_proxy: "",
+    ECF_CELL_ID: "cell-readiness",
+    ECF_CELL_CONFIG_REVISION: "a".repeat(64),
+    ECF_CELL_PROXY_HTTPS_URL: "http://10.12.1.8:3129/",
+    ECF_WORKER_READINESS_ENABLED: "1",
+    ECF_WORKER_READINESS_TIMEOUT_MS: "5000",
+    ECF_WORKER_READINESS_BACKOFF_BASE_MS: "1000",
+    ECF_WORKER_READINESS_BACKOFF_MAX_MS: "30000",
+  };
 
   it("fixed-pool readiness requires curl to complete through the CONNECT tunnel", () => {
     const command = renderWoodpeckerPoolCommand(baseSpec, trustedEnv);
@@ -974,7 +1010,12 @@ describe("C03 trusted Cell plan handoff to Woodpecker pool", () => {
     expect(gate).toContain('if code="$(curl --proxy "$HTTPS_PROXY" --proxytunnel');
     expect(gate).toContain('case "$code" in 2??) proxy_ok=1;; *) proxy_ok=0;; esac');
     expect(gate).toContain("proxy_ok=0");
-    expect(gate).not.toContain('2>/dev/null)" || true');
+    // The proxy CONNECT probe itself must not swallow curl failures: a 200
+    // CONNECT followed by tunnel close must still count as proxy_ok=0. The
+    // controller TCP probe legitimately keeps `|| true` (only its connect
+    // time matters), so scope the negative to the proxy statement.
+    const proxyProbe = gate.slice(gate.indexOf('if code="$(curl --proxy'), gate.indexOf('case "$code"'));
+    expect(proxyProbe).not.toContain("|| true");
   });
 
   it("rejects HTTP Woodpecker server URLs when trusted readiness is enabled", () => {
