@@ -348,15 +348,23 @@ export function renderUserData(
     "  case \"$t\" in \"\"|0|0.000000) return 1;; *) return 0;; esac",
     "}",
     "ecf_readiness_runtime_capability() {",
-    "  local v",
-    "  # Probe only the runtime selected for actual execution; a healthy fallback cannot validate another backend.",
-    "  case \"$RUNTIME\" in",
-    "    docker)",
+    "  local v backend=\"${WOODPECKER_BACKEND:-docker}\"",
+    "  case \"$backend\" in",
+    "    docker|auto-detect)",
+    "      # Docker backend requires the Docker Engine API; nerdctl info is not equivalent.",
+    "      [ \"$RUNTIME\" = docker ] || return 1",
     "      v=\"$(timeout \"$1\" docker version --format \"{{.Server.Version}}\" 2>/dev/null)\" || true",
     "      [ -n \"$v\" ]",
     "      ;;",
-    "    nerdctl)",
-    "      v=\"$(timeout \"$1\" nerdctl info 2>/dev/null)\" || true",
+    "    local)",
+    "      # A baked host agent's local backend needs no daemon; a containerized local agent",
+    "      # still needs its selected runtime to start the agent container.",
+    "      if [ \"${HOST_AGENT:-0}\" = \"1\" ]; then return 0; fi",
+    "      case \"$RUNTIME\" in",
+    "        docker) v=\"$(timeout \"$1\" docker version --format \"{{.Server.Version}}\" 2>/dev/null)\" || true ;;",
+    "        nerdctl) v=\"$(timeout \"$1\" nerdctl info 2>/dev/null)\" || true ;;",
+    "        *) return 1 ;;",
+    "      esac",
     "      [ -n \"$v\" ]",
     "      ;;",
     "    *) return 1 ;;",
@@ -419,7 +427,8 @@ export function renderUserData(
       .map(([key, value]) => `export ${key}=${shQuote(value)}`),
     "export DEBIAN_FRONTEND=noninteractive",
     "if [ -x /usr/local/bin/woodpecker-agent ] && (systemctl cat ecf-woodpecker-agent >/dev/null 2>&1 || [ -f /etc/init.d/ecf-woodpecker-agent ]); then HOST_AGENT=1; else HOST_AGENT=0; fi",
-    "if [ \"$HOST_AGENT\" = 0 ] && ! command -v docker >/dev/null 2>&1 && ! command -v nerdctl >/dev/null 2>&1; then",
+    "if [ \"$HOST_AGENT\" = 1 ]; then WOODPECKER_BACKEND=" + shQuote(spec.env.WOODPECKER_BACKEND ?? "docker") + "; else WOODPECKER_BACKEND=" + shQuote(spec.env.WOODPECKER_BACKEND ?? "local") + "; fi",
+    "if [ \"$HOST_AGENT\" = 0 ] && ! command -v docker >/dev/null 2>&1 && { [ \"$WOODPECKER_BACKEND\" != local ] || ! command -v nerdctl >/dev/null 2>&1; }; then",
     "  echo 'ecf-bootstrap: installing docker (public base image)' >&2",
     "  apt-get update -qq",
     "  apt-get install -y -qq ca-certificates curl gnupg >/dev/null",
@@ -437,7 +446,7 @@ export function renderUserData(
     ...readinessGate,
     // C03: hard admission gate BEFORE runtime proxy mutation and agent start.
     `ecf_worker_readiness_gate ${shQuote(spec.woodpecker_server)} || exit 1`,
-    "if [ -n \"$RUNTIME\" ]; then configure_ecf_runtime_proxy \"$RUNTIME\"; elif [ \"$HOST_AGENT\" = 0 ]; then echo 'ecf-bootstrap: no container runtime available after install' >&2; exit 1; fi",
+    "if [ \"$HOST_AGENT\" = 1 ] && [ \"$WOODPECKER_BACKEND\" = local ]; then :; elif [ -n \"$RUNTIME\" ]; then configure_ecf_runtime_proxy \"$RUNTIME\"; elif [ \"$HOST_AGENT\" = 0 ]; then echo 'ecf-bootstrap: no container runtime available after install' >&2; exit 1; fi",
     "",
     `IMAGE=${shQuote(pinnedAgentImage(spec))}`,
   ];
@@ -468,6 +477,9 @@ export function renderUserData(
     "  # Public base image: agent in a container (logs to console).",
     `  "$RUNTIME" run -d --name ${shQuote(spec.agent_name)} \\`,
     "    --restart on-failure \\",
+    ...(spec.env.WOODPECKER_BACKEND === "docker" || spec.env.WOODPECKER_BACKEND === "auto-detect"
+      ? ["    -v /var/run/docker.sock:/var/run/docker.sock \\"]
+      : []),
     `${envFlags} \\`,
     '    "$IMAGE"',
     "fi",
@@ -488,6 +500,9 @@ export function renderPoolCommand(
 ): string {
   const command = [
     "docker run --pull=never --rm",
+    ...(spec.env.WOODPECKER_BACKEND === "docker" || spec.env.WOODPECKER_BACKEND === "auto-detect"
+      ? ["-v /var/run/docker.sock:/var/run/docker.sock"]
+      : []),
     `--name ${shQuote(spec.agent_name)}`,
     ...envAssignments(spec, trustedEnv),
     shQuote(pinnedAgentImage(spec)),

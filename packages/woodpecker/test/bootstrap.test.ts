@@ -475,18 +475,32 @@ describe("C03 trusted Cell proxy bootstrap", () => {
     expect(start).toBeGreaterThanOrEqual(0);
     expect(end).toBeGreaterThan(start);
     const runtimeGate = ud.slice(start, end);
-    // The host service is only the agent process; pipeline execution still
-    // requires a responsive Docker or nerdctl daemon.
+    // Docker backend requires Docker Engine; local backend uses the selected
+    // container runtime only when the agent itself is containerized.
     expect(runtimeGate).not.toContain("/usr/local/bin/woodpecker-agent");
+    expect(runtimeGate).toContain('case "$backend" in');
+    expect(runtimeGate).toContain("docker|auto-detect)");
+    expect(runtimeGate).toContain("local)");
     expect(runtimeGate).toContain("docker version");
     expect(runtimeGate).toContain("nerdctl info");
-    expect(runtimeGate).toContain('case "$RUNTIME" in');
-    expect(runtimeGate).toContain("docker)");
-    expect(runtimeGate).toContain("nerdctl)");
-    expect(runtimeGate).not.toContain("if command -v docker");
-    expect(runtimeGate).not.toContain("if command -v nerdctl");
+    expect(runtimeGate).toContain('[ "$RUNTIME" = docker ] || return 1');
+    expect(runtimeGate).toContain('if [ "${HOST_AGENT:-0}" = "1" ]; then return 0; fi');
   });
 
+});
+
+
+describe("C03 backend projection", () => {
+  it("defaults the containerized agent to local and mounts Docker socket only for Docker backend", () => {
+    const local = renderUserData(spec());
+    expect(local).not.toContain("-v /var/run/docker.sock:/var/run/docker.sock");
+
+    const docker = renderUserData(spec({ env: { WOODPECKER_BACKEND: "docker" } }));
+    expect(docker).toContain("-v /var/run/docker.sock:/var/run/docker.sock");
+
+    const poolDocker = renderPoolCommand(spec({ env: { WOODPECKER_BACKEND: "docker" } }));
+    expect(poolDocker).toContain("-v /var/run/docker.sock:/var/run/docker.sock");
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -590,6 +604,7 @@ describe("C03 selected-runtime behavioral gate smoke", () => {
     controllerPort: number;
     forceRuntime?: string;
     hostAgent?: boolean;
+    backend?: string;
   }): Promise<{ status: number | null; stdout: string; stderr: string }> {
     const gate = extractGateFunctions(opts.ud);
     const select = opts.forceRuntime === undefined ? extractRuntimeSelect(opts.ud) : `RUNTIME='${opts.forceRuntime}'`;
@@ -611,7 +626,8 @@ describe("C03 selected-runtime behavioral gate smoke", () => {
       "export ECF_WORKER_READINESS_TIMEOUT_MS=1500",
       "export ECF_WORKER_READINESS_BACKOFF_BASE_MS=40",
       "export ECF_WORKER_READINESS_BACKOFF_MAX_MS=160",
-      ...(opts.hostAgent ? ["export HOST_AGENT=1"] : []),
+      `export WOODPECKER_BACKEND='${opts.backend ?? (opts.hostAgent ? "docker" : "local")}'`,
+      `export HOST_AGENT=${opts.hostAgent ? "1" : "0"}`,
       select,
       gate,
       "if ecf_worker_readiness_gate 'http://127.0.0.1:" + opts.controllerPort + "/healthz'; then",
@@ -734,4 +750,50 @@ describe("C03 selected-runtime behavioral gate smoke", () => {
       rmSync(stubDir, { recursive: true, force: true });
     }
   });
+  itShell("g) a baked local-backend agent does not require a container daemon", { timeout: 30_000 }, async () => {
+    const [proxy, controller] = await Promise.all([startConnectProxy(), startController()]);
+    const stubDir = runtimeStubDir({});
+    try {
+      const r = await runGate({
+        ud: renderUserData(spec()),
+        stubPath: stubDir,
+        proxyPort: proxy.port,
+        controllerPort: controller.port,
+        forceRuntime: "",
+        hostAgent: true,
+        backend: "local",
+      });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("SMOKE_GATE=PASS runtime=");
+      expect(r.stderr).toContain("worker_readiness_ok");
+    } finally {
+      proxy.server.close();
+      controller.server.close();
+      rmSync(stubDir, { recursive: true, force: true });
+    }
+  });
+
+  itShell("h) a nerdctl-only host cannot satisfy the baked Docker backend", { timeout: 30_000 }, async () => {
+    const [proxy, controller] = await Promise.all([startConnectProxy(), startController()]);
+    const stubDir = runtimeStubDir({ nerdctl: "healthy" });
+    try {
+      const r = await runGate({
+        ud: renderUserData(spec()),
+        stubPath: stubDir,
+        proxyPort: proxy.port,
+        controllerPort: controller.port,
+        hostAgent: true,
+        backend: "docker",
+      });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("SMOKE_GATE=FAIL runtime=nerdctl");
+      expect(r.stderr).toContain("worker_readiness_exhausted stage=runtime_capability");
+      expect(r.stderr).not.toContain("worker_readiness_ok");
+    } finally {
+      proxy.server.close();
+      controller.server.close();
+      rmSync(stubDir, { recursive: true, force: true });
+    }
+  });
+
 });
