@@ -20,6 +20,7 @@ claim_policy: accepted_claim_required_before_source_mutation
 allowed_changes:
   - packages/control-plane/src/woodpecker.ts
   - packages/control-plane/src/leases.ts
+  - packages/control-plane/src/store/row-codecs.ts
   - packages/control-plane/src/worker-readiness.ts
   - packages/woodpecker/src/bootstrap.ts
   - packages/control-plane/test/worker-readiness.test.ts
@@ -52,6 +53,7 @@ scope_provenance:
   - "Fixed-pool leases may carry the immutable plan for bootstrap env only; they must not trigger provider SG reconciliation. Elastic leases retain exact provider/region/zone binding and C02 SG reconciliation before provider acquire."
   - "scripts/inject-alpine-cloud.sh remains outside the C03 write set; do not create or modify it."
   - "packages/node-agent/test/helpers.ts is added as a test-only compatibility path because makeConfig constructs the AgentConfig type and must supply the new defaulted readiness fields; no production scope is expanded."
+  - "Owner review-repair scope amendment #655@6677121645 authorizes exactly packages/control-plane/src/store/row-codecs.ts to preserve fixed_pool lease decoding while retaining all other WorkerLaunchPlan identity and digest checks."
 implementation_contract:
   trusted_inputs:
     - "Consume the persisted, server-owned Cell proxy plan produced by C02."
