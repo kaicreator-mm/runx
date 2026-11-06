@@ -242,8 +242,8 @@ export class LeaseManager {
     input: { offer: ComputeOffer; nodeImage: NodeImageRevisionRef },
   ): LeaseRecord {
     const lease = this.get(leaseId);
-    if (lease.purpose !== "worker") {
-      throw new EcfError("forbidden", "worker offer binding requires a worker-purpose lease");
+    if (lease.purpose !== "worker" || lease.resource_class !== "elastic") {
+      throw new EcfError("forbidden", "worker offer binding requires an elastic worker-purpose lease");
     }
     const plan = lease.worker_launch_plan;
     const offer = input.offer;
@@ -292,6 +292,9 @@ export class LeaseManager {
    * state that has already advanced to Acquiring/Bound.
    */
   failRequestedBeforeAcquire(leaseId: string, message: string): LeaseRecord {
+    if (this.get(leaseId).purpose !== "worker") {
+      throw new EcfError("forbidden", "only worker-purpose leases can be failed by worker admission");
+    }
     const failed = this.patchLeaseIfState(leaseId, ["Requested"], {
       state: "Failed",
       last_error: message.slice(0, 2048),
