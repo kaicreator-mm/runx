@@ -406,7 +406,7 @@ export function renderElasticAgentUserData(
     "}",
     "ecf_readiness_runtime_capability() {",
     "  local v",
-    "  if [ -x /usr/local/bin/woodpecker-agent ] && { systemctl cat ecf-woodpecker-agent >/dev/null 2>&1 || [ -f /etc/init.d/ecf-woodpecker-agent ]; }; then return 0; fi",
+    "  # Host-agent service presence is not execution capability; require its container backend.",
     "  if command -v docker >/dev/null 2>&1; then",
     "    v=\"$(timeout \"$1\" docker version --format \"{{.Server.Version}}\" 2>/dev/null)\" || true",
     "    [ -n \"$v\" ] && return 0",

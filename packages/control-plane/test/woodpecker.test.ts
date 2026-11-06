@@ -1105,4 +1105,18 @@ describe("C03 elastic renderer Woodpecker-agent admission gate", () => {
     expect(ud).toContain("WOODPECKER_AGENT_SECRET='wp-token-abc'");
     expect(ud).toContain(`woodpeckerci/woodpecker-agent:v3.18.1@${DIGEST}`);
   });
+
+  it("requires a working container runtime even when the baked host agent service is present", () => {
+    const ud = renderElasticAgentUserData(baseSpec, "lease-1", trustedEnv);
+    const start = ud.indexOf("ecf_readiness_runtime_capability() {");
+    const end = ud.indexOf("ecf_worker_readiness_gate() {", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const runtimeGate = ud.slice(start, end);
+    // The host service is only the agent process; pipeline execution still
+    // requires a responsive Docker or nerdctl daemon (mirrors @ecf/woodpecker).
+    expect(runtimeGate).not.toContain("/usr/local/bin/woodpecker-agent");
+    expect(runtimeGate).toContain("docker version");
+    expect(runtimeGate).toContain("nerdctl info");
+  });
 });
