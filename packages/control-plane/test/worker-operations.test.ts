@@ -284,6 +284,41 @@ describe("M04 WorkerOperations", () => {
     expect(harness.engine.callsOf("acquire")).toHaveLength(0);
   });
 
+  it("keeps an ambiguous provider release UNKNOWN and resumes the same lease", async () => {
+    const created = await operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-release-unknown-1",
+      maxSeconds: 600,
+    });
+    harness.engine.releaseResults.push({ status: "failed", message: "provider release response was lost" });
+
+    const firstRelease = await operations.releaseWorker({
+      tenant: TENANT,
+      leaseId: created.worker.lease_id,
+    });
+    expect(firstRelease).toMatchObject({
+      found: true,
+      released: false,
+      already_released: false,
+      certainty: "UNKNOWN",
+      state: "Releasing",
+    });
+    expect(harness.engine.callsOf("release")).toHaveLength(1);
+
+    const retry = await operations.releaseWorker({
+      tenant: TENANT,
+      leaseId: created.worker.lease_id,
+    });
+    expect(retry).toMatchObject({
+      found: true,
+      released: true,
+      already_released: false,
+      certainty: "KNOWN",
+      state: "Released",
+    });
+    expect(harness.engine.callsOf("release")).toHaveLength(2);
+  });
+
   it("treats provider not_found as a successful first release, not a replay", async () => {
     const created = await operations.createWorker({
       tenant: TENANT,
