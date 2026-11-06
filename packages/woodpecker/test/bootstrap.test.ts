@@ -462,4 +462,19 @@ describe("C03 trusted Cell proxy bootstrap", () => {
     expect(legacy).toContain('if [ -z "${HTTPS_PROXY:-}" ]; then');
     expect(legacy).not.toContain("export HTTPS_PROXY=");
   });
+  
+  it("requires a working container runtime even when the baked host agent service is present", () => {
+    const ud = renderUserData(spec(), trustedEnv);
+    const start = ud.indexOf("ecf_readiness_runtime_capability() {");
+    const end = ud.indexOf("ecf_worker_readiness_gate() {", start);
+    expect(start).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(start);
+    const runtimeGate = ud.slice(start, end);
+    // The host service is only the agent process; pipeline execution still
+    // requires a responsive Docker or nerdctl daemon.
+    expect(runtimeGate).not.toContain("/usr/local/bin/woodpecker-agent");
+    expect(runtimeGate).toContain("docker version");
+    expect(runtimeGate).toContain("nerdctl info");
+  });
+
 });
