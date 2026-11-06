@@ -247,12 +247,15 @@ function probeTcpEndpoint(targetUrl: string, timeoutMs: number): Promise<boolean
   return new Promise((resolve) => {
     const socket = netConnect(endpoint);
     let settled = false;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     const finish = (ok: boolean): void => {
       if (settled) return;
       settled = true;
+      if (deadline != null) clearTimeout(deadline);
       socket.destroy();
       resolve(ok);
     };
+    deadline = setTimeout(() => finish(false), timeoutMs);
     socket.setTimeout(timeoutMs, () => finish(false));
     socket.once("connect", () => finish(true));
     socket.once("error", () => finish(false));
@@ -288,12 +291,15 @@ function probeProxyConnect(proxyUrl: string, targetUrl: string, timeoutMs: numbe
       : netConnect({ host: proxyHost, port: proxyPort });
     let settled = false;
     let response = "";
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     const finish = (ok: boolean): void => {
       if (settled) return;
       settled = true;
+      if (deadline != null) clearTimeout(deadline);
       socket.destroy();
       resolve(ok);
     };
+    deadline = setTimeout(() => finish(false), timeoutMs);
     socket.setTimeout(timeoutMs, () => finish(false));
     socket.once("error", () => finish(false));
     socket.once(proxy.protocol === "https:" ? "secureConnect" : "connect", () => {
@@ -305,7 +311,7 @@ function probeProxyConnect(proxyUrl: string, targetUrl: string, timeoutMs: numbe
       if (response.length > 8_192) return finish(false);
       const lineEnd = response.indexOf("\r\n");
       if (lineEnd < 0) return;
-      finish(/^HTTP\/1\.[01] 200(?:\s|$)/.test(response.slice(0, lineEnd)));
+      finish(/^HTTP\/1\.[01] 2\d\d(?:\s|$)/.test(response.slice(0, lineEnd)));
     });
   });
 }
