@@ -331,7 +331,11 @@ export function probeProxyConnect(
         ...tlsOptions,
         checkServerIdentity: (_hostname, certificate) => checkServerIdentity(targetHost, certificate),
       };
-      tunnel = tlsConnect(tlsTargetOptions);
+      try {
+        tunnel = tlsConnect(tlsTargetOptions);
+      } catch {
+        return finish(false);
+      }
       tunnel.once("secureConnect", () => finish(true));
       tunnel.once("error", () => finish(false));
       tunnel.once("close", () => finish(false));

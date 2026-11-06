@@ -378,6 +378,15 @@ describe("C03 trusted Cell proxy bootstrap", () => {
     ECF_WORKER_READINESS_BACKOFF_MAX_MS: "30000",
   };
 
+  it("fixed-pool readiness requires curl to complete through the CONNECT tunnel", () => {
+    const command = renderPoolCommand(spec(), trustedEnv);
+    const gate = command.slice(0, command.indexOf("docker run --pull=never --rm"));
+    expect(gate).toContain('if code="$(curl --proxy "$HTTPS_PROXY" --proxytunnel');
+    expect(gate).toContain('case "$code" in 2??) proxy_ok=1;; *) proxy_ok=0;; esac');
+    expect(gate).toContain("proxy_ok=0");
+    expect(gate).not.toContain('2>/dev/null)" || true');
+  });
+
   it("rejects HTTP Woodpecker server URLs when trusted readiness is enabled", () => {
     const httpSpec = spec({ woodpeckerServer: "http://wp.example.com" });
     expect(() => renderUserData(httpSpec, trustedEnv)).toThrow(/requires an HTTPS Woodpecker server URL/);
