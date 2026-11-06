@@ -277,7 +277,14 @@ describe("M04 WorkerOperations", () => {
     expect(harness.cp.nodeImages.activeRevisionId()).toBe("ni-worker-rotated");
   });
 
-  it("admits a Cell-required Agent capability only when the pinned image advertises it", async () => {
+  it("fail-closes a capability-requiring Cell while the M03 launch-supported capability set is frozen empty", async () => {
+    // agent_task_journal is the only closed-vocabulary capability and is
+    // reserved for the journal-driven agent-task consumer task; M03 (#657)
+    // keeps LAUNCH_SUPPORTED_NODE_IMAGE_AGENT_CAPABILITIES intentionally
+    // empty, so the registry launch gate rejects any image that ADVERTISES
+    // the capability. Worker admission must therefore fail closed before any
+    // lease or provider effect — never bypass the M03 fence. Growing the
+    // supported set belongs to that later bounded task, not M04.
     const profile = cellProfile(["agent_task_journal"]);
     const other = makeHarness(
       { effectiveTenant: TENANT },
@@ -296,14 +303,16 @@ describe("M04 WorkerOperations", () => {
         nodeImages: other.cp.nodeImages,
         clock: other.clock.fn,
       });
-      const result = await service.createWorker({
+      await expect(service.createWorker({
         tenant: TENANT,
         requestKey: "worker-capability-positive",
         maxSeconds: 600,
+      })).rejects.toMatchObject({
+        code: "validation",
+        message: expect.stringContaining("declares unsupported agent capabilities: agent_task_journal"),
       });
-      expect(result.worker.state).toBe("Bound");
-      expect(result.worker.cell_id).toBe("cell-m04");
-      expect(other.engine.callsOf("acquire")).toHaveLength(1);
+      expect(other.engine.callsOf("acquire")).toHaveLength(0);
+      expect(other.store.listLeases({ tenant: TENANT, purpose: "worker" })).toHaveLength(0);
     } finally {
       await other.cp.close();
     }

@@ -209,30 +209,6 @@ export class LeaseManager {
   }
 
   /**
-   * Attach one ranked provider offer to a write-ahead worker lease. This is a
-   * Requested-only admission step; it performs no provider effect and keeps
-   * offer identity inside the canonical lease row before acquire begins.
-   */
-  bindWorkerOffer(leaseId: string, offer: ComputeOffer): LeaseRecord {
-    const lease = this.get(leaseId);
-    if (lease.state !== "Requested" || lease.offer != null) {
-      throw new EcfError("conflict", "worker offer can only be bound once to a Requested lease");
-    }
-    const plan = lease.worker_launch_plan;
-    if (plan == null || offer.provider !== lease.provider || offer.region !== lease.region ||
-        (plan.topology.zone != null && offer.zone !== plan.topology.zone)) {
-      throw new EcfError("validation", "provider offer conflicts with the trusted Cell lease plan");
-    }
-    this.store.updateLease(leaseId, {
-      account: offer.account,
-      billing: offer.billing,
-      zone: offer.zone === "" ? null : offer.zone,
-      offer,
-    }, this.clock());
-    return this.get(leaseId);
-  }
-
-  /**
    * Bind a worker's selected elastic offer to its already-persisted Requested
    * lease. The request reservation and idempotency identity exist before any
    * asynchronous offer/stock lookup; this synchronous CAS-like operation
@@ -244,7 +220,7 @@ export class LeaseManager {
   ): LeaseRecord {
     const lease = this.get(leaseId);
     if (lease.purpose !== "worker" || lease.resource_class !== "elastic") {
-      throw new EcfError("forbidden", "worker offer binding requires an elastic worker-purpose lease");
+      throw new EcfError("conflict", "worker offer binding requires an elastic worker-purpose lease");
     }
     const plan = lease.worker_launch_plan;
     const offer = input.offer;
@@ -264,7 +240,7 @@ export class LeaseManager {
         (plan.topology.zone != null && offer.zone !== plan.topology.zone)) {
       throw new EcfError("validation", "selected worker offer conflicts with the trusted Cell provider/region/zone or elastic resource class");
     }
-    if (input.nodeImage.revision_id.trim() === "" || input.nodeImage.provider_image_id.trim() === "") {
+    if (input.nodeImage.revision_id.trim() === "" || (input.nodeImage.provider_image_id ?? "").trim() === "") {
       throw new EcfError("validation", "worker offer binding requires a pinned NodeImageRevision reference");
     }
     if (lease.offer != null) {
@@ -302,7 +278,7 @@ export class LeaseManager {
    */
   failRequestedBeforeAcquire(leaseId: string, message: string): LeaseRecord {
     if (this.get(leaseId).purpose !== "worker") {
-      throw new EcfError("forbidden", "only worker-purpose leases can be failed by worker admission");
+      throw new EcfError("conflict", "only worker-purpose leases can be failed by worker admission");
     }
     const failed = this.patchLeaseIfState(leaseId, ["Requested"], {
       state: "Failed",
