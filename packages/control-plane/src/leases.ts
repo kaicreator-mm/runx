@@ -16,6 +16,7 @@ import {
   newId,
   releaseSucceeded,
   isCellNetworkProvider,
+  stableStringify,
 } from "@ecf/contracts";
 import type {
   AcquireResult,
@@ -259,7 +260,7 @@ export class LeaseManager {
       throw new EcfError("validation", "worker offer binding requires a pinned NodeImageRevision reference");
     }
     if (lease.offer != null) {
-      const sameOffer = JSON.stringify(lease.offer) === JSON.stringify(offer);
+      const sameOffer = stableStringify(lease.offer) === stableStringify(offer);
       const sameImage = lease.node_image?.revision_id === input.nodeImage.revision_id &&
         lease.node_image?.provider_image_id === input.nodeImage.provider_image_id;
       if (sameOffer && sameImage) return lease;
