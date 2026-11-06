@@ -1,0 +1,39 @@
+schema: ads/execution-pack/v1
+task_id: C02R2-F2-PAGINATED-SG-READBACK
+issue: "#795"
+parent_issue: "#652"
+planning_issue: "#770"
+version: v0.6.3
+base_sha: b77ca485408cd010cd5c68473eb7f6f2f73237e5
+branch: task/v0.6.3-c02-sg-readback-r2
+role: builder
+profile: WEB_BUILDER
+allowed_source_paths:
+  - packages/provider-aliyun/src/ops.ts
+  - packages/provider-aliyun/src/lifecycle.ts
+  - packages/provider-aliyun/test/cell-network.test.ts
+  - packages/provider-aliyun/test/fakes.ts
+metadata:
+  - .agent/execution/v0.6.3/C02R2-F2-PAGINATED-SG-READBACK/MANIFEST.yaml
+scope_amendment:
+  path: packages/provider-aliyun/test/fakes.ts
+  rationale: preserve existing legacy single-page FakeEcs responders as explicit terminal pages for paged calls without editing excluded ssh/ops test files; explicit malformed metadata remains unnormalized
+acceptance:
+  - shared strict bounded complete-ingress readback helper used by Cell, ensureSecurityGroup, openSsh, closeSsh
+  - page size 500, max 20 pages, max 10000 rules
+  - explicit empty-string NextToken only terminal marker
+  - exact page region/SG identity, ingress direction and valid permission shape
+  - missing, malformed, cyclic, over-budget and provider failures fail closed
+  - no SG authorize/revoke or EIP mutation before complete readback
+  - preserve marker-only stale revoke, foreign/shared rules, D001 EIP semantics
+  - focused provider tests, typecheck and full provider suite pass
+forbidden:
+  - packages/provider-aliyun/test/ops.test.ts
+  - packages/provider-aliyun/test/ssh.test.ts
+  - packages/provider-aliyun/test/ssh-durable.test.ts
+  - packages/provider-aliyun/src/client.ts
+  - live Aliyun, SG, EIP, proxy, SSH or Host effects
+  - Task Pack/DAG/native dependency edits
+  - main, release, tag, deployment, GitHub Actions
+ci_trigger: NOT_AUTHORIZED_BEFORE_NODE24_SYNTAX_TYPECHECK_FOCUSED_TESTS_AND_REVIEW
+merge: VERSION_ONLY_AFTER_EXACT_SHA_REVIEW_AND_WOODPECKER_SUCCESS
