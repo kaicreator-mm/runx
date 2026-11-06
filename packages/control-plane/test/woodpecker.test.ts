@@ -1079,8 +1079,10 @@ describe("C03 elastic renderer Woodpecker-agent admission gate", () => {
     expect(hostBranch).toBeGreaterThan(-1);
     expect(hostGate).toBeGreaterThan(hostBranch);
     expect(hostGate).toBeLessThan(ud.indexOf("systemctl restart ecf-woodpecker-agent"));
-    // container path: gate precedes runtime proxy mutation and the agent container run
-    expect(containerGate).toBeLessThan(ud.indexOf('configure_ecf_runtime_proxy "$RUNTIME"'));
+    // container path: gate precedes runtime proxy mutation and the agent
+    // container run (anchor the search after the container gate: the baked
+    // branch now also configures the runtime proxy with "$RUNTIME")
+    expect(containerGate).toBeLessThan(ud.indexOf('configure_ecf_runtime_proxy "$RUNTIME"', containerGate));
     expect(containerGate).toBeLessThan(ud.indexOf('"$RUNTIME" run -d'));
     // three typed probe stages + bounded circuit backoff
     for (const stage of ["proxy_https_connect", "controller_tcp", "runtime_capability"]) {
