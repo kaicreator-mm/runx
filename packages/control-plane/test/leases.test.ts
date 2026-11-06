@@ -448,7 +448,7 @@ describe("C02-A trusted Cell plan persistence and pre-acquire capability gate", 
     // present yet cannot prove the HTTPS CONNECT admission path.
     const workerLaunchPlanFactory = vi.fn((leaseId: string) =>
       buildWorkerLaunchPlan({
-        profile: { ...profile(), proxies: profile().proxies.filter((p) => p.purpose !== "https") },
+        profile: { ...profile(), proxies: (profile().proxies ?? []).filter((p) => p.purpose !== "https") },
         leaseId,
       }));
     const cellLeases = new LeaseManager({
