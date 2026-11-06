@@ -7,7 +7,6 @@
 import {
   ComputeRequirementSchema,
   EcfError,
-  NodeImageRevisionSchema,
   WorkerLaunchPlanSchema,
   offerSatisfies,
   rankOffers,
@@ -136,8 +135,8 @@ function samePlanContent(a: WorkerLaunchPlan, b: WorkerLaunchPlan): boolean {
 
 function imageSupportsPlan(image: ReturnType<NodeImageRegistry["revision"]>, plan: WorkerLaunchPlan): boolean {
   if (image == null) return false;
-  const features = new Set(image.agent_capabilities?.features ?? []);
-  return plan.requiredCapabilities.every((capability) => features.has(capability as never));
+  const features = new Set<string>(image.agent_capabilities?.features ?? []);
+  return plan.requiredCapabilities.every((capability) => features.has(capability));
 }
 
 function safeRequirement(plan: WorkerLaunchPlan, input: Pick<CreateWorkerInput, "maxSeconds" | "interruptible">): ComputeRequirement {
@@ -172,6 +171,12 @@ export class WorkerOperations {
   private readonly config: ControlPlaneConfig;
   private readonly nodeImages: NodeImageRegistry;
   private readonly clock: Clock;
+  // Request coalescing only: durable lease rows remain the sole resource state.
+  private readonly inFlightCreates = new Map<string, {
+    maxSeconds: number;
+    interruptible: boolean;
+    promise: Promise<WorkerCreateResult>;
+  }>();
 
   constructor(deps: WorkerOperationsDeps) {
     this.store = deps.store;
@@ -190,6 +195,35 @@ export class WorkerOperations {
    * authority, not MCP arguments.
    */
   async createWorker(input: CreateWorkerInput): Promise<WorkerCreateResult> {
+    const tenant = input.tenant.trim();
+    const requestKey = input.requestKey.trim();
+    if (tenant === "" || requestKey === "" || requestKey.length > 256) {
+      throw new EcfError("validation", "worker create requires a trusted tenant and request key");
+    }
+    if (!Number.isInteger(input.maxSeconds) || input.maxSeconds < 30 || input.maxSeconds > MAX_WORKER_TTL_SECONDS) {
+      throw new EcfError("validation", "worker max_seconds must be an integer from 30 to 604800");
+    }
+    const interruptible = input.interruptible ?? true;
+    const key = liveIdempotencyKey(tenant, requestKey);
+    const inFlight = this.inFlightCreates.get(key);
+    if (inFlight !== undefined) {
+      if (inFlight.maxSeconds !== input.maxSeconds || inFlight.interruptible !== interruptible) {
+        throw new EcfError("conflict", "worker request key was already used with different immutable inputs");
+      }
+      const replay = await inFlight.promise;
+      return { kind: "replay", worker: replay.worker };
+    }
+    const normalized: CreateWorkerInput = { tenant, requestKey, maxSeconds: input.maxSeconds, interruptible };
+    const promise = this.createWorkerOnce(normalized);
+    this.inFlightCreates.set(key, { maxSeconds: input.maxSeconds, interruptible, promise });
+    try {
+      return await promise;
+    } finally {
+      if (this.inFlightCreates.get(key)?.promise === promise) this.inFlightCreates.delete(key);
+    }
+  }
+
+  private async createWorkerOnce(input: CreateWorkerInput): Promise<WorkerCreateResult> {
     const tenant = input.tenant.trim();
     const requestKey = input.requestKey.trim();
     if (tenant === "" || requestKey === "" || requestKey.length > 256) {
