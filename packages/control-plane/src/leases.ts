@@ -231,6 +231,74 @@ export class LeaseManager {
     return this.get(leaseId);
   }
 
+  /**
+   * Bind a worker's selected elastic offer to its already-persisted Requested
+   * lease. The request reservation and idempotency identity exist before any
+   * asynchronous offer/stock lookup; this synchronous CAS-like operation
+   * makes concurrent retries converge on the same immutable placement.
+   */
+  bindWorkerOffer(
+    leaseId: string,
+    input: { offer: ComputeOffer; nodeImage: NodeImageRevisionRef },
+  ): LeaseRecord {
+    const lease = this.get(leaseId);
+    if (lease.purpose !== "worker") {
+      throw new EcfError("forbidden", "worker offer binding requires a worker-purpose lease");
+    }
+    const plan = lease.worker_launch_plan;
+    const offer = input.offer;
+    if (plan == null ||
+        offer.resource_class !== "elastic" ||
+        offer.provider !== plan.backend ||
+        offer.provider !== lease.provider ||
+        offer.region !== plan.topology.region ||
+        (plan.topology.zone != null && offer.zone !== plan.topology.zone)) {
+      throw new EcfError("validation", "selected worker offer conflicts with the trusted Cell provider/region/zone or elastic resource class");
+    }
+    if (input.nodeImage.revision_id.trim() === "" || input.nodeImage.provider_image_id.trim() === "") {
+      throw new EcfError("validation", "worker offer binding requires a pinned NodeImageRevision reference");
+    }
+    if (lease.offer != null) {
+      const sameOffer = JSON.stringify(lease.offer) === JSON.stringify(offer);
+      const sameImage = lease.node_image?.revision_id === input.nodeImage.revision_id &&
+        lease.node_image?.provider_image_id === input.nodeImage.provider_image_id;
+      if (sameOffer && sameImage) return lease;
+      throw new EcfError("conflict", "worker lease already has a different immutable offer/image binding");
+    }
+    if (lease.state !== "Requested") {
+      throw new EcfError("conflict", `worker offer binding requires Requested lease, got ${lease.state}`, { lease_id: leaseId });
+    }
+    if (lease.node_image != null &&
+        (lease.node_image.revision_id !== input.nodeImage.revision_id ||
+         lease.node_image.provider_image_id !== input.nodeImage.provider_image_id)) {
+      throw new EcfError("conflict", "selected worker image differs from the prevalidated write-ahead revision");
+    }
+    const updated = this.store.updateLease(leaseId, {
+      provider: offer.provider,
+      account: offer.account,
+      billing: offer.billing,
+      offer,
+      node_image: input.nodeImage,
+      region: offer.region,
+      zone: offer.zone === "" ? null : offer.zone,
+    }, this.clock());
+    if (!updated) throw new EcfError("internal", `worker lease vanished while binding offer: ${leaseId}`);
+    return updated;
+  }
+
+  /**
+   * Close a Requested worker lease when admission definitively finds no
+   * eligible capacity. A racing acquire wins; this method never overwrites a
+   * state that has already advanced to Acquiring/Bound.
+   */
+  failRequestedBeforeAcquire(leaseId: string, message: string): LeaseRecord {
+    const failed = this.patchLeaseIfState(leaseId, ["Requested"], {
+      state: "Failed",
+      last_error: message.slice(0, 2048),
+    });
+    return failed ?? this.get(leaseId);
+  }
+
   /** The deterministic provider client token for this lease (§17.1). */
   acquireToken(leaseId: string): string {
     return leaseAcquireToken(this.get(leaseId));
