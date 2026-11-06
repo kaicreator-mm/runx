@@ -415,8 +415,10 @@ export function renderElasticAgentUserData(
   const readinessGate = [
     "ecf_readiness_proxy_connect() {",
     "  local code",
-    "  code=\"$(curl --proxy \"${HTTPS_PROXY:-}\" --proxytunnel -sS -o /dev/null --connect-timeout \"$2\" --max-time \"$2\" -w '%{http_connect}' \"$1\" 2>/dev/null)\" || true",
-    "  case \"$code\" in 200|2??) return 0;; *) return 1;; esac",
+    "  if code=\"$(curl --proxy \"${HTTPS_PROXY:-}\" --proxytunnel -sS -o /dev/null --connect-timeout \"$2\" --max-time \"$2\" -w '%{http_connect}' \"$1\" 2>/dev/null)\"; then",
+    "    case \"$code\" in 2??) return 0;; esac",
+    "  fi",
+    "  return 1",
     "}",
     "ecf_readiness_controller_tcp() {",
     "  local t",

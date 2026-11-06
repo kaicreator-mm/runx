@@ -542,13 +542,42 @@ describe("C03 selected-runtime behavioral gate smoke", () => {
     });
   }
 
-  /** Fake CONNECT proxy: answers 200 to any CONNECT, 204 to plain requests. */
+  /** Fake CONNECT proxy that establishes a real TCP tunnel to the requested target. */
   function startConnectProxy() {
+    return listen((client) => {
+      let header = "";
+      const onData = (buf: Buffer) => {
+        header += buf.toString("latin1");
+        const end = header.indexOf("\r\n\r\n");
+        if (end < 0) return;
+        client.off("data", onData);
+        const line = header.slice(0, header.indexOf("\r\n"));
+        const match = /^CONNECT (\[[^\]]+\]|[^:]+):(\d+) HTTP\/1\.[01]$/.exec(line);
+        if (!match) {
+          client.end("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+          return;
+        }
+        const host = match[1]!.replace(/^\[|\]$/g, "");
+        const port = Number(match[2]);
+        const upstream = net.connect({ host, port }, () => {
+          client.write("HTTP/1.1 200 Connection established\r\n\r\n");
+          const remainder = Buffer.from(header.slice(end + 4), "latin1");
+          if (remainder.length > 0) upstream.write(remainder);
+          client.pipe(upstream);
+          upstream.pipe(client);
+        });
+        upstream.once("error", () => client.destroy());
+        client.once("error", () => upstream.destroy());
+        client.once("close", () => upstream.destroy());
+      };
+      client.on("data", onData);
+    });
+  }
+
+  /** Deliberately broken proxy: claims CONNECT success, then closes the tunnel. */
+  function startClosedTunnelProxy() {
     return listen((socket) => {
-      socket.once("data", (buf) => {
-        if (buf.toString("latin1").startsWith("CONNECT ")) socket.end("HTTP/1.1 200 Connection established\r\n\r\n");
-        else socket.end("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n");
-      });
+      socket.once("data", () => socket.end("HTTP/1.1 200 Connection established\r\n\r\n"));
     });
   }
 
@@ -656,6 +685,22 @@ describe("C03 selected-runtime behavioral gate smoke", () => {
     ].join("\n");
     return runBash(script);
   }
+
+  itShell("a0) a proxy that returns CONNECT 200 but closes the tunnel fails readiness", { timeout: 30_000 }, async () => {
+    const [proxy, controller] = await Promise.all([startClosedTunnelProxy(), startController()]);
+    const stubDir = runtimeStubDir({ docker: "healthy" });
+    try {
+      const r = await runGate({ ud: renderUserData(spec()), stubPath: stubDir, proxyPort: proxy.port, controllerPort: controller.port });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("SMOKE_GATE=FAIL runtime=docker");
+      expect(r.stderr).toContain("worker_readiness_exhausted stage=proxy_https_connect");
+      expect(r.stderr).not.toContain("worker_readiness_ok");
+    } finally {
+      proxy.server.close();
+      controller.server.close();
+      rmSync(stubDir, { recursive: true, force: true });
+    }
+  });
 
   itShell("a) selected docker healthy → gate passes", { timeout: 30_000 }, async () => {
     const [proxy, controller] = await Promise.all([startConnectProxy(), startController()]);
