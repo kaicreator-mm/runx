@@ -173,13 +173,6 @@ export class WorkerOperations {
   private readonly config: ControlPlaneConfig;
   private readonly nodeImages: NodeImageRegistry;
   private readonly clock: Clock;
-  // Request coalescing only: durable lease rows remain the sole resource state.
-  private readonly inFlightCreates = new Map<string, {
-    maxSeconds: number;
-    interruptible: boolean;
-    promise: Promise<WorkerCreateResult>;
-  }>();
-
   constructor(deps: WorkerOperationsDeps) {
     this.store = deps.store;
     this.leases = deps.leases;
