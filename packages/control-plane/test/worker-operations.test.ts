@@ -1,0 +1,215 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { CellProfileSchema, buildWorkerLaunchPlan } from "@ecf/contracts";
+import { WorkerOperations } from "../src/worker-operations.ts";
+import { makeHarness, makeNodeImage, makeOffer } from "./fakes.ts";
+import type { Harness } from "./fakes.ts";
+
+const TENANT = "tenant-m04";
+const IMAGE_REF = `registry.internal/ecf/node-agent@sha256:${"a".repeat(64)}`;
+
+function cellProfile(requiredCapabilities: string[] = []) {
+  return CellProfileSchema.parse({
+    cellId: "cell-m04",
+    provider: "aliyun",
+    topology: {
+      region: "cn-home",
+      zone: "cn-home-a",
+      vpcId: "vpc-m04",
+      vSwitchId: "vsw-m04",
+      securityGroupId: "sg-m04",
+      egressClass: "registries",
+      publicIp: false,
+    },
+    workers: {
+      imageRef: IMAGE_REF,
+      resources: { cpuCount: 2, memoryGib: 4 },
+      requiredCapabilities,
+    },
+    runtime: {
+      grpcEndpoint: "cp.cell.internal:8787",
+      agentImageRef: IMAGE_REF,
+      agentSecretRef: { kind: "env", ref: "ECF_AGENT_SECRET" },
+    },
+    proxies: [],
+  });
+}
+
+describe("M04 WorkerOperations", () => {
+  let harness: Harness;
+  let operations: WorkerOperations;
+
+  beforeEach(() => {
+    const profile = cellProfile();
+    harness = makeHarness(
+      { effectiveTenant: TENANT },
+      { workerLaunchPlanFactory: (leaseId) => buildWorkerLaunchPlan({ profile, leaseId }) },
+    );
+    harness.cp.nodeImages.register(makeNodeImage({ agent_capabilities: { features: [] } }), true);
+    harness.offerEngine.offers = [makeOffer({ offer_id: "m04-worker-offer" })];
+    operations = new WorkerOperations({
+      store: harness.store,
+      leases: harness.leases,
+      offerEngine: harness.offerEngine,
+      config: harness.config,
+      nodeImages: harness.cp.nodeImages,
+      clock: harness.clock.fn,
+    });
+  });
+
+  afterEach(async () => {
+    await harness.cp.close();
+  });
+
+  it("creates a Cell-bound worker lease through the canonical LeaseManager", async () => {
+    const result = await operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-create-1",
+      maxSeconds: 600,
+    });
+
+    expect(result.kind).toBe("created");
+    expect(result.worker.state).toBe("Bound");
+    expect(result.worker.certainty).toBe("KNOWN");
+    expect(result.worker.provider).toBe("aliyun");
+    expect(result.worker.cell_id).toBe("cell-m04");
+    expect(result.worker.offer_id).toBe("m04-worker-offer");
+    expect(result.worker.node_image_revision_id).toBe("ni-2026.09");
+    expect(harness.leases.get(result.worker.lease_id).purpose).toBe("worker");
+    expect(harness.engine.callsOf("acquire")).toHaveLength(1);
+  });
+
+  it("deduplicates the same request and rejects changed immutable inputs", async () => {
+    const first = await operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-dedupe-1",
+      maxSeconds: 600,
+    });
+    const replay = await operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-dedupe-1",
+      maxSeconds: 600,
+    });
+
+    expect(replay.kind).toBe("replay");
+    expect(replay.worker.lease_id).toBe(first.worker.lease_id);
+    expect(harness.engine.callsOf("acquire")).toHaveLength(1);
+
+    await expect(operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-dedupe-1",
+      maxSeconds: 900,
+    })).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  it("reserves one durable Requested lease before asynchronous offer discovery", async () => {
+    const original = harness.offerEngine.collectOffers.bind(harness.offerEngine);
+    let releaseGate!: () => void;
+    const gate = new Promise<void>((resolve) => { releaseGate = resolve; });
+    harness.offerEngine.collectOffers = async (requirement) => {
+      await gate;
+      return original(requirement);
+    };
+
+    const firstPromise = operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-concurrent-1",
+      maxSeconds: 600,
+    });
+    const replayPromise = operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-concurrent-1",
+      maxSeconds: 600,
+    });
+    releaseGate();
+
+    const [first, replay] = await Promise.all([firstPromise, replayPromise]);
+    expect(first.worker.lease_id).toBe(replay.worker.lease_id);
+    expect([first.kind, replay.kind].sort()).toEqual(["created", "replay"]);
+    expect(harness.store.listLeases({ tenant: TENANT, purpose: "worker" })).toHaveLength(1);
+    expect(harness.engine.callsOf("acquire")).toHaveLength(1);
+  });
+
+  it("keeps response-loss Acquiring UNKNOWN and resumes the same lease/token", async () => {
+    harness.engine.acquireResults.push({ status: "retry_later", message: "provider response was lost" });
+    const first = await operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-unknown-1",
+      maxSeconds: 600,
+    });
+
+    expect(first.worker.state).toBe("Acquiring");
+    expect(first.worker.certainty).toBe("UNKNOWN");
+    const blockedRelease = await operations.releaseWorker({ tenant: TENANT, leaseId: first.worker.lease_id });
+    expect(blockedRelease).toMatchObject({ found: true, released: false, certainty: "UNKNOWN", state: "Acquiring" });
+    expect(harness.engine.callsOf("release")).toHaveLength(0);
+
+    const replay = await operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-unknown-1",
+      maxSeconds: 600,
+    });
+    expect(replay.kind).toBe("replay");
+    expect(replay.worker.lease_id).toBe(first.worker.lease_id);
+    expect(replay.worker.state).toBe("Bound");
+    expect(harness.engine.callsOf("acquire").map((call) => call.leaseId)).toEqual([
+      first.worker.lease_id,
+      first.worker.lease_id,
+    ]);
+  });
+
+  it("fails closed when the pinned image lacks a required Cell capability", async () => {
+    const profile = cellProfile(["agent_task_journal"]);
+    const other = makeHarness(
+      { effectiveTenant: TENANT },
+      { workerLaunchPlanFactory: (leaseId) => buildWorkerLaunchPlan({ profile, leaseId }) },
+    );
+    try {
+      other.cp.nodeImages.register(makeNodeImage({ agent_capabilities: { features: [] } }), true);
+      other.offerEngine.offers = [makeOffer()];
+      const service = new WorkerOperations({
+        store: other.store,
+        leases: other.leases,
+        offerEngine: other.offerEngine,
+        config: other.config,
+        nodeImages: other.cp.nodeImages,
+        clock: other.clock.fn,
+      });
+      await expect(service.createWorker({
+        tenant: TENANT,
+        requestKey: "worker-capability-negative",
+        maxSeconds: 600,
+      })).rejects.toMatchObject({ code: "validation" });
+      expect(other.engine.callsOf("acquire")).toHaveLength(0);
+      expect(other.store.listLeases({ tenant: TENANT, purpose: "worker" })).toHaveLength(0);
+    } finally {
+      await other.cp.close();
+    }
+  });
+
+  it("scopes status and bounded list to the trusted tenant and makes release idempotent", async () => {
+    const created = await operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-list-1",
+      maxSeconds: 600,
+    });
+    const foreign = harness.leases.createWriteAhead({
+      provider: "aliyun",
+      tenant: "tenant-foreign",
+      region: "cn-home",
+      zone: "cn-home-a",
+      ttl_seconds: 600,
+      purpose: "worker",
+    });
+
+    expect(operations.statusWorker({ tenant: "tenant-foreign", leaseId: created.worker.lease_id })).toBeUndefined();
+    expect(operations.statusWorker({ tenant: TENANT, leaseId: foreign.lease_id })).toBeUndefined();
+    expect(operations.listWorkers({ tenant: TENANT, limit: 10 }).items.map((item) => item.lease_id))
+      .toEqual([created.worker.lease_id]);
+
+    const released = await operations.releaseWorker({ tenant: TENANT, leaseId: created.worker.lease_id });
+    expect(released).toMatchObject({ found: true, released: true, certainty: "KNOWN", state: "Released" });
+    const repeated = await operations.releaseWorker({ tenant: TENANT, leaseId: created.worker.lease_id });
+    expect(repeated).toMatchObject({ found: true, released: true, already_released: true, state: "Released" });
+    expect(harness.engine.callsOf("release")).toHaveLength(1);
+  });
+});
