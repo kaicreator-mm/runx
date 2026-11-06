@@ -122,6 +122,19 @@ export class LeaseManager {
   }
 
   /**
+   * Read-only preview of the trusted effective Cell plan for admission.
+   * The placeholder identity is never persisted or used for provider effects;
+   * createWriteAhead() builds a fresh immutable plan bound to the real lease id.
+   */
+  previewWorkerLaunchPlan(): WorkerLaunchPlan | null {
+    if (this.workerLaunchPlanFactory == null) return null;
+    const previewLeaseId = "lease-worker-preview";
+    return freezeWorkerLaunchPlan(
+      parseWorkerLaunchPlanSnapshot(this.workerLaunchPlanFactory(previewLeaseId), previewLeaseId),
+    );
+  }
+
+  /**
    * §17.1 write-ahead lease: persisted as Requested with epoch 1 before any
    * provider call. The deterministic acquire token (leaseAcquireToken) keeps
    * retries from creating duplicate instances (AC8).
