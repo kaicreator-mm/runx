@@ -67,7 +67,9 @@ describe("M04 production ecf mcp command wiring", () => {
     };
     mocks.buildSystem.mockReturnValue(system);
     mocks.createImageOperationTools.mockReturnValue([tool("image_build_create")]);
-    mocks.createWorkerOperationTools.mockReturnValue([tool("worker_create"), tool("worker_status")]);
+    mocks.createWorkerOperationTools.mockReturnValue([
+      tool("worker_create"), tool("worker_status"), tool("worker_list"), tool("worker_release"),
+    ]);
     mocks.startMcpHttpServer.mockResolvedValue(handle);
 
     const signalSource = {
@@ -95,6 +97,8 @@ describe("M04 production ecf mcp command wiring", () => {
       "image_build_create",
       "worker_create",
       "worker_status",
+      "worker_list",
+      "worker_release",
     ]);
     expect(system.dispose).toHaveBeenCalledTimes(1);
     expect(handle.close).toHaveBeenCalledTimes(1);
