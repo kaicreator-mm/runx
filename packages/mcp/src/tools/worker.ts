@@ -179,10 +179,10 @@ export function createWorkerOperationTools(
         interruptible: z.boolean().optional(),
         ...forbiddenAuthorityFields,
       },
-      outputSchema: z.object({
+      outputSchema: {
         claim: z.enum(["created", "replay"]),
         worker: WORKER_SNAPSHOT,
-      }),
+      },
       run: async (args) => {
         const result = await operations.createWorker({
           tenant,
@@ -202,10 +202,10 @@ export function createWorkerOperationTools(
         lease_id: z.string().min(1).max(256),
         ...forbiddenAuthorityFields,
       },
-      outputSchema: z.object({
+      outputSchema: {
         found: z.boolean(),
         worker: WORKER_SNAPSHOT.nullable(),
-      }),
+      },
       run: async (args) => {
         const worker = operations.statusWorker({ tenant, leaseId: String(args["lease_id"]) });
         return { found: worker !== undefined, worker: worker ?? null };
@@ -221,11 +221,11 @@ export function createWorkerOperationTools(
         cursor: z.string().min(1).max(512).nullable().optional(),
         ...forbiddenAuthorityFields,
       },
-      outputSchema: z.object({
+      outputSchema: {
         workers: z.array(WORKER_SNAPSHOT),
         next_cursor: z.string().nullable(),
         has_more: z.boolean(),
-      }),
+      },
       run: async (args) => {
         const page = operations.listWorkers({
           tenant,
@@ -245,13 +245,13 @@ export function createWorkerOperationTools(
         lease_id: z.string().min(1).max(256),
         ...forbiddenAuthorityFields,
       },
-      outputSchema: z.object({
+      outputSchema: {
         found: z.boolean(),
         released: z.boolean(),
         already_released: z.boolean(),
         certainty: CERTAINTY,
         state: LEASE_STATE.nullable(),
-      }),
+      },
       run: async (args) => operations.releaseWorker({ tenant, leaseId: String(args["lease_id"]) }),
     },
   ];
