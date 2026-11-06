@@ -437,6 +437,23 @@ describe("C02-A trusted Cell plan persistence and pre-acquire capability gate", 
     store.close();
   });
 
+  it("rejects a Woodpecker Cell plan without HTTPS proxy before inserting a durable lease", () => {
+    const workerLaunchPlanFactory = vi.fn((leaseId: string) => buildWorkerLaunchPlan({ profile: profile(), leaseId }));
+    const cellLeases = new LeaseManager({
+      store, engine, jobs, clock: clock.fn, config, workerLaunchPlanFactory,
+    });
+    const insertLease = vi.spyOn(store, "insertLease");
+    expect(() => cellLeases.createWriteAhead({
+      provider: "fixed_pool",
+      resource_class: "fixed_pool",
+      purpose: "woodpecker",
+      resource_id: "node-no-proxy",
+      region: "cn-home",
+      zone: "cn-home-a",
+    })).toThrow(/requires an HTTPS proxy endpoint/i);
+    expect(insertLease).not.toHaveBeenCalled();
+  });
+
   it("persists the trusted Cell plan for fixed-pool Woodpecker leases without provider SG effects", () => {
     const workerLaunchPlanFactory = vi.fn((leaseId: string) => buildWorkerLaunchPlan({ profile: profile(), leaseId }));
     const capability = {

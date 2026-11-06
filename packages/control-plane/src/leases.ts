@@ -137,6 +137,10 @@ export class LeaseManager {
       ? null
       : freezeWorkerLaunchPlan(parseWorkerLaunchPlanSnapshot(this.workerLaunchPlanFactory(leaseId), leaseId));
     const fixedPool = input.resource_class === "fixed_pool";
+    if (input.purpose === "woodpecker" && workerLaunchPlan != null &&
+        !workerLaunchPlan.proxies?.some((proxy) => proxy.purpose === "https")) {
+      throw new EcfError("validation", "Woodpecker Cell WorkerLaunchPlan requires an HTTPS proxy endpoint for C03 readiness");
+    }
     if (workerLaunchPlan != null && !fixedPool && workerLaunchPlan.backend !== input.provider) {
       throw new EcfError("validation", "trusted Cell plan backend conflicts with the selected lease provider");
     }
