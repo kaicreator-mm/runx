@@ -1048,6 +1048,12 @@ describe("C03 elastic renderer Woodpecker-agent admission gate", () => {
   };
 
   it("hard-gates BOTH agent start paths: probes run fail-closed before host-service or container start", () => {
+    const malformedTrustedEnv = { ...trustedEnv, HTTPS_PROXY: "" };
+    const malformedUserData = renderElasticAgentUserData(baseSpec, "lease-malformed", malformedTrustedEnv);
+    expect(malformedUserData).toContain('if [ -z "${HTTPS_PROXY:-}" ]; then');
+    expect(malformedUserData).toContain("reason=gate_unavailable");
+    expect(malformedUserData).toContain('curl --proxy "${HTTPS_PROXY:-}"');
+
     const ud = renderElasticAgentUserData(baseSpec, "lease-1", trustedEnv);
     for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"]) {
       const exportAt = ud.indexOf(`export ${key}=`);
@@ -1091,7 +1097,8 @@ describe("C03 elastic renderer Woodpecker-agent admission gate", () => {
     const ud = renderElasticAgentUserData(baseSpec, "lease-1");
     // the gate is rendered but exits 0 immediately without a trusted proxy
     expect(ud.indexOf("ecf_worker_readiness_gate 'https://wp.internal' || exit 1")).toBeGreaterThan(-1);
-    expect(ud).toContain('if [ -z "${HTTPS_PROXY:-}" ] && [ -z "${HTTP_PROXY:-}" ]; then return 0; fi');
+    expect(ud).toContain('if [ "${ECF_WORKER_READINESS_ENABLED:-0}" != "1" ]; then return 0; fi');
+    expect(ud).toContain('if [ -z "${HTTPS_PROXY:-}" ]; then');
     expect(ud).not.toContain("export HTTPS_PROXY=");
     expect(ud).not.toContain("export ECF_WORKER_READINESS_");
     // pre-existing invariants intact

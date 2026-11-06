@@ -388,6 +388,14 @@ describe("C03 trusted Cell proxy bootstrap", () => {
     expect(ud).toContain("ECF_WORKER_READINESS_ENABLED=1");
   });
 
+  it("fails closed when readiness is enabled but the trusted HTTPS proxy is absent", () => {
+    const malformed = { ...trustedEnv, HTTPS_PROXY: "" };
+    const ud = renderUserData(spec(), malformed);
+    expect(ud).toContain('if [ -z "${HTTPS_PROXY:-}" ]; then');
+    expect(ud).toContain("reason=gate_unavailable");
+    expect(ud).toContain('curl --proxy "${HTTPS_PROXY:-}"');
+  });
+
   it("overrides caller proxy/bypass values with the trusted plan and rejects caller Cell identity", () => {
     for (const key of ["HTTP_PROXY", "https_proxy", "ALL_PROXY", "NO_PROXY"]) {
       const userData = renderUserData(spec({ env: { [key]: "caller-value" } }), trustedEnv);
@@ -450,7 +458,8 @@ describe("C03 trusted Cell proxy bootstrap", () => {
     // legacy non-Cell bootstrap keeps the same inert gate (returns 0 without trusted proxy)
     const legacy = renderUserData(spec());
     expect(legacy.indexOf("ecf_worker_readiness_gate 'https://wp.example.com' || exit 1")).toBeGreaterThan(-1);
-    expect(legacy).toContain('if [ -z "${HTTPS_PROXY:-}" ] && [ -z "${HTTP_PROXY:-}" ]; then return 0; fi');
+    expect(legacy).toContain('if [ "${ECF_WORKER_READINESS_ENABLED:-0}" != "1" ]; then return 0; fi');
+    expect(legacy).toContain('if [ -z "${HTTPS_PROXY:-}" ]; then');
     expect(legacy).not.toContain("export HTTPS_PROXY=");
   });
 });
