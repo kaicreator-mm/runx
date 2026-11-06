@@ -305,6 +305,17 @@ describe("M04 WorkerOperations", () => {
     });
     expect(harness.engine.callsOf("release")).toHaveLength(1);
 
+    const createReplay = await operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-release-unknown-1",
+      maxSeconds: 600,
+    });
+    expect(createReplay.kind).toBe("replay");
+    expect(createReplay.worker.lease_id).toBe(created.worker.lease_id);
+    expect(createReplay.worker.state).toBe("Releasing");
+    expect(createReplay.worker.certainty).toBe("UNKNOWN");
+    expect(harness.engine.callsOf("acquire")).toHaveLength(1);
+
     const retry = await operations.releaseWorker({
       tenant: TENANT,
       leaseId: created.worker.lease_id,
