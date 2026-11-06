@@ -250,6 +250,7 @@ export class LeaseManager {
     const offer = input.offer;
     if (plan == null ||
         offer.resource_class !== "elastic" ||
+        offer.billing === "fixed" ||
         offer.provider !== plan.backend ||
         offer.provider !== lease.provider ||
         offer.region !== plan.topology.region ||
