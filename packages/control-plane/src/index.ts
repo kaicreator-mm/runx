@@ -76,6 +76,8 @@ export { PoolManager, nodeIdFromPoolOffer } from "./pool.ts";
 export type { PoolHeartbeatPatch, PoolManagerDeps } from "./pool.ts";
 
 export { LeaseManager } from "./leases.ts";
+export { WorkerOperations } from "./worker-operations.ts";
+export type { CreateWorkerInput, WorkerCreateResult, WorkerListPage, WorkerOperationsDeps, WorkerReleaseResult, WorkerSnapshot } from "./worker-operations.ts";
 export type { CreateLeaseInput, LeaseManagerConfig, LeaseManagerDeps, ObserveSummary, RenewSummary } from "./leases.ts";
 
 export { EvidenceService } from "./evidence.ts";
