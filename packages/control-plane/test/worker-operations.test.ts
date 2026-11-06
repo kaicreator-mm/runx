@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CellProfileSchema, buildWorkerLaunchPlan } from "@ecf/contracts";
 import { WorkerOperations } from "../src/worker-operations.ts";
@@ -6,6 +9,14 @@ import type { Harness } from "./fakes.ts";
 
 const TENANT = "tenant-m04";
 const IMAGE_REF = `registry.internal/ecf/node-agent@sha256:${"a".repeat(64)}`;
+
+const tempDirs: string[] = [];
+
+function tempDbPath(): string {
+  const dir = mkdtempSync(join(tmpdir(), "runx-m04-worker-"));
+  tempDirs.push(dir);
+  return join(dir, "control-plane.sqlite");
+}
 
 function cellProfile(requiredCapabilities: string[] = []) {
   return CellProfileSchema.parse({
@@ -58,6 +69,7 @@ describe("M04 WorkerOperations", () => {
 
   afterEach(async () => {
     await harness.cp.close();
+    for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
   it("creates a Cell-bound worker lease through the canonical LeaseManager", async () => {
@@ -155,6 +167,75 @@ describe("M04 WorkerOperations", () => {
       first.worker.lease_id,
       first.worker.lease_id,
     ]);
+  });
+
+  it("resumes the same Acquiring lease and deterministic token after a file-backed CP restart", async () => {
+    const dbPath = tempDbPath();
+    const profile = cellProfile();
+    const workerLaunchPlanFactory = (leaseId: string) => buildWorkerLaunchPlan({ profile, leaseId });
+    const firstHarness = makeHarness(
+      { effectiveTenant: TENANT, dbPath },
+      { workerLaunchPlanFactory },
+    );
+    let firstClosed = false;
+    try {
+      firstHarness.cp.nodeImages.register(makeNodeImage({ agent_capabilities: { features: [] } }), true);
+      firstHarness.offerEngine.offers = [makeOffer({ offer_id: "m04-restart-offer" })];
+      firstHarness.engine.acquireResults.push({ status: "retry_later", message: "response was lost before restart" });
+      const firstOperations = new WorkerOperations({
+        store: firstHarness.store,
+        leases: firstHarness.leases,
+        offerEngine: firstHarness.offerEngine,
+        config: firstHarness.config,
+        nodeImages: firstHarness.cp.nodeImages,
+        clock: firstHarness.clock.fn,
+      });
+      const first = await firstOperations.createWorker({
+        tenant: TENANT,
+        requestKey: "worker-restart-1",
+        maxSeconds: 600,
+      });
+      expect(first.worker.state).toBe("Acquiring");
+      expect(first.worker.certainty).toBe("UNKNOWN");
+      const originalLeaseId = first.worker.lease_id;
+      const originalToken = firstHarness.leases.acquireToken(originalLeaseId);
+      expect(firstHarness.engine.callsOf("acquire")).toHaveLength(1);
+
+      await firstHarness.cp.close();
+      firstClosed = true;
+
+      const secondHarness = makeHarness(
+        { effectiveTenant: TENANT, dbPath },
+        { workerLaunchPlanFactory },
+      );
+      try {
+        secondHarness.offerEngine.offers = [makeOffer({ offer_id: "m04-restart-offer" })];
+        const secondOperations = new WorkerOperations({
+          store: secondHarness.store,
+          leases: secondHarness.leases,
+          offerEngine: secondHarness.offerEngine,
+          config: secondHarness.config,
+          nodeImages: secondHarness.cp.nodeImages,
+          clock: secondHarness.clock.fn,
+        });
+        const replay = await secondOperations.createWorker({
+          tenant: TENANT,
+          requestKey: "worker-restart-1",
+          maxSeconds: 600,
+        });
+
+        expect(replay.kind).toBe("replay");
+        expect(replay.worker.lease_id).toBe(originalLeaseId);
+        expect(replay.worker.state).toBe("Bound");
+        expect(secondHarness.leases.acquireToken(originalLeaseId)).toBe(originalToken);
+        expect(secondHarness.engine.callsOf("acquire").map((call) => call.leaseId)).toEqual([originalLeaseId]);
+        expect(secondHarness.store.listLeases({ tenant: TENANT, purpose: "worker" })).toHaveLength(1);
+      } finally {
+        await secondHarness.cp.close();
+      }
+    } finally {
+      if (!firstClosed) await firstHarness.cp.close();
+    }
   });
 
   it("fails closed when the pinned image lacks a required Cell capability", async () => {
