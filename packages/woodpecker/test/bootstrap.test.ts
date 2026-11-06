@@ -3,6 +3,11 @@
  * credentials in user-data, and Woodpecker 3.18.1 agent env invariants.
  */
 import { describe, expect, it } from "vitest";
+import { spawn, spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { EcfError } from "@ecf/contracts";
 import { BootstrapSpecSchema, buildBootstrap, pinnedAgentImage, renderPoolCommand, renderUserData } from "../src/bootstrap.ts";
 import type { BootstrapSpec } from "../src/bootstrap.ts";
@@ -482,4 +487,251 @@ describe("C03 trusted Cell proxy bootstrap", () => {
     expect(runtimeGate).not.toContain("if command -v nerdctl");
   });
 
+});
+
+// ---------------------------------------------------------------------------
+// C03 selected-runtime behavioral gate smoke (subprocess): the rendered gate
+// functions are extracted from the real user-data and executed by bash against
+// a fake CONNECT proxy, a fake controller and stub docker/nerdctl binaries.
+// Covers the six selected-runtime scenarios: a healthy selected runtime passes;
+// a healthy UNSELECTED runtime never rescues an unhealthy selected one; empty
+// or unknown selection fails closed; a baked host-agent service never
+// substitutes for a working selected runtime.
+// ---------------------------------------------------------------------------
+describe("C03 selected-runtime behavioral gate smoke", () => {
+  const bashProbe = spawnSync("bash", ["-c", "command -v curl >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1"], { encoding: "utf8" });
+  const itShell = bashProbe.status === 0 ? it : it.skip;
+
+  function listen(onConnection: (socket: net.Socket) => void): Promise<{ server: net.Server; port: number }> {
+    const server = net.createServer(onConnection);
+    return new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => resolve({ server, port: (server.address() as net.AddressInfo).port }));
+    });
+  }
+
+  /** Fake CONNECT proxy: answers 200 to any CONNECT, 204 to plain requests. */
+  function startConnectProxy() {
+    return listen((socket) => {
+      socket.once("data", (buf) => {
+        if (buf.toString("latin1").startsWith("CONNECT ")) socket.end("HTTP/1.1 200 Connection established\r\n\r\n");
+        else socket.end("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n");
+      });
+    });
+  }
+
+  /** Fake controller: accepts direct TCP and answers 204. */
+  function startController() {
+    return listen((socket) => {
+      socket.once("data", () => socket.end("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"));
+    });
+  }
+
+  /** Stub docker/nerdctl binaries: "healthy" prints a version, "dead" exits 1. */
+  function runtimeStubDir(stubs: { docker?: "healthy" | "dead"; nerdctl?: "healthy" | "dead" }): string {
+    const dir = mkdtempSync(join(tmpdir(), "ecf-rt-stub-"));
+    for (const [name, health] of Object.entries(stubs)) {
+      const body = health === "healthy"
+        ? name === "docker" ? "#!/bin/sh\necho 27.0.3\n" : "#!/bin/sh\necho 'Client: v2.0.0\nServer: containerd v1.7'\n"
+        : "#!/bin/sh\nexit 1\n";
+      writeFileSync(join(dir, name), body);
+      chmodSync(join(dir, name), 0o755);
+    }
+    return dir;
+  }
+
+  /** Extract the three rendered probe functions from the real user-data. */
+  function extractGateFunctions(ud: string): string {
+    const lines = ud.split("\n");
+    const start = lines.indexOf("ecf_readiness_proxy_connect() {");
+    const gateStart = lines.indexOf("ecf_worker_readiness_gate() {");
+    if (start < 0 || gateStart <= start) throw new Error("rendered gate functions not found");
+    let end = -1;
+    for (let j = gateStart + 1; j < lines.length; j++) {
+      if (lines[j] === "}") { end = j; break; }
+    }
+    if (end < 0) throw new Error("gate function end not found");
+    return lines.slice(start, end + 1).join("\n");
+  }
+
+  /** Extract the rendered RUNTIME selection block (must fail closed on none). */
+  function extractRuntimeSelect(ud: string): string {
+    const lines = ud.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i]?.includes("then RUNTIME=docker")) continue;
+      for (let j = i + 1; j < Math.min(i + 6, lines.length); j++) {
+        if (lines[j]?.trim() === "fi") {
+          const block = lines.slice(i, j + 1).join("\n");
+          if (block.includes("RUNTIME=''")) return block;
+          break;
+        }
+      }
+    }
+    throw new Error("RUNTIME selection block not found");
+  }
+
+  /** Async spawn: the in-process fake proxy/controller must stay responsive while curl probes them (spawnSync would block the event loop and every probe would time out). */
+  function runBash(script: string): Promise<{ status: number | null; stdout: string; stderr: string }> {
+    return new Promise((resolve, reject) => {
+      const child = spawn("bash", ["-c", script], { timeout: 25_000 });
+      let stdout = "";
+      let stderr = "";
+      child.stdout?.on("data", (d) => (stdout += d));
+      child.stderr?.on("data", (d) => (stderr += d));
+      child.on("error", reject);
+      child.on("close", (code) => resolve({ status: code, stdout, stderr }));
+    });
+  }
+
+  async function runGate(opts: {
+    ud: string;
+    stubPath: string;
+    proxyPort: number;
+    controllerPort: number;
+    forceRuntime?: string;
+    hostAgent?: boolean;
+  }): Promise<{ status: number | null; stdout: string; stderr: string }> {
+    const gate = extractGateFunctions(opts.ud);
+    const select = opts.forceRuntime === undefined ? extractRuntimeSelect(opts.ud) : `RUNTIME='${opts.forceRuntime}'`;
+    const script = [
+      "set -u",
+      // Controlled PATH: the stub dir first, then ONLY the curl/timeout
+      // directories — a system docker/nerdctl in the ambient PATH must never
+      // leak into the selection. MSYS bash only resolves POSIX-style PATH
+      // entries, so a Windows stub dir is converted with cygpath when present.
+      "CURL_DIR=\"$(dirname \"$(command -v curl)\")\"",
+      "TIMEOUT_DIR=\"$(dirname \"$(command -v timeout)\")\"",
+      `STUB='${opts.stubPath.replace(/\\/g, "/")}'`,
+      "if command -v cygpath >/dev/null 2>&1; then STUB=\"$(cygpath -u \"$STUB\")\"; fi",
+      "export PATH=\"$STUB:$CURL_DIR:$TIMEOUT_DIR\"",
+      `export HTTPS_PROXY='http://127.0.0.1:${opts.proxyPort}/'`,
+      "export HTTP_PROXY=''",
+      "export NO_PROXY=''",
+      "export ECF_WORKER_READINESS_ENABLED=1",
+      "export ECF_WORKER_READINESS_TIMEOUT_MS=1500",
+      "export ECF_WORKER_READINESS_BACKOFF_BASE_MS=40",
+      "export ECF_WORKER_READINESS_BACKOFF_MAX_MS=160",
+      ...(opts.hostAgent ? ["export HOST_AGENT=1"] : []),
+      select,
+      gate,
+      "if ecf_worker_readiness_gate 'http://127.0.0.1:" + opts.controllerPort + "/healthz'; then",
+      '  echo "SMOKE_GATE=PASS runtime=$RUNTIME"',
+      "else",
+      '  echo "SMOKE_GATE=FAIL runtime=$RUNTIME"',
+      "fi",
+    ].join("\n");
+    return runBash(script);
+  }
+
+  itShell("a) selected docker healthy → gate passes", { timeout: 30_000 }, async () => {
+    const [proxy, controller] = await Promise.all([startConnectProxy(), startController()]);
+    const stubDir = runtimeStubDir({ docker: "healthy" });
+    try {
+      const r = await runGate({ ud: renderUserData(spec()), stubPath: stubDir, proxyPort: proxy.port, controllerPort: controller.port });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("SMOKE_GATE=PASS runtime=docker");
+      expect(r.stderr).toContain("worker_readiness_ok");
+    } finally {
+      proxy.server.close();
+      controller.server.close();
+      rmSync(stubDir, { recursive: true, force: true });
+    }
+  });
+
+  itShell("b) selected docker unhealthy while nerdctl is healthy → gate fails on runtime_capability", { timeout: 30_000 }, async () => {
+    const [proxy, controller] = await Promise.all([startConnectProxy(), startController()]);
+    const stubDir = runtimeStubDir({ docker: "dead", nerdctl: "healthy" });
+    try {
+      const r = await runGate({ ud: renderUserData(spec()), stubPath: stubDir, proxyPort: proxy.port, controllerPort: controller.port });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("SMOKE_GATE=FAIL runtime=docker");
+      expect(r.stderr).toContain("worker_readiness_exhausted stage=runtime_capability");
+      expect(r.stderr).not.toContain("worker_readiness_ok");
+    } finally {
+      proxy.server.close();
+      controller.server.close();
+      rmSync(stubDir, { recursive: true, force: true });
+    }
+  });
+
+  itShell("c) selected nerdctl healthy → gate passes", { timeout: 30_000 }, async () => {
+    const [proxy, controller] = await Promise.all([startConnectProxy(), startController()]);
+    const stubDir = runtimeStubDir({ nerdctl: "healthy" });
+    try {
+      const r = await runGate({ ud: renderUserData(spec()), stubPath: stubDir, proxyPort: proxy.port, controllerPort: controller.port });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("SMOKE_GATE=PASS runtime=nerdctl");
+      expect(r.stderr).toContain("worker_readiness_ok");
+    } finally {
+      proxy.server.close();
+      controller.server.close();
+      rmSync(stubDir, { recursive: true, force: true });
+    }
+  });
+
+  itShell("d) selected nerdctl unhealthy while docker is healthy → gate fails, no docker fallback", { timeout: 30_000 }, async () => {
+    const [proxy, controller] = await Promise.all([startConnectProxy(), startController()]);
+    const stubDir = runtimeStubDir({ docker: "healthy", nerdctl: "dead" });
+    try {
+      const r = await runGate({
+        ud: renderUserData(spec()),
+        stubPath: stubDir,
+        proxyPort: proxy.port,
+        controllerPort: controller.port,
+        forceRuntime: "nerdctl",
+      });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("SMOKE_GATE=FAIL runtime=nerdctl");
+      expect(r.stderr).toContain("worker_readiness_exhausted stage=runtime_capability");
+      expect(r.stderr).not.toContain("worker_readiness_ok");
+    } finally {
+      proxy.server.close();
+      controller.server.close();
+      rmSync(stubDir, { recursive: true, force: true });
+    }
+  });
+
+  itShell("e) empty or unknown runtime selection → gate fails closed", { timeout: 30_000 }, async () => {
+    const [proxy, controller] = await Promise.all([startConnectProxy(), startController()]);
+    const stubDir = runtimeStubDir({ docker: "healthy", nerdctl: "healthy" });
+    try {
+      const ud = renderUserData(spec());
+      const empty = await runGate({ ud, stubPath: stubDir, proxyPort: proxy.port, controllerPort: controller.port, forceRuntime: "" });
+      expect(empty.status).toBe(0);
+      expect(empty.stdout).toContain("SMOKE_GATE=FAIL runtime=");
+      expect(empty.stderr).toContain("worker_readiness_exhausted stage=runtime_capability");
+      const unknown = await runGate({ ud, stubPath: stubDir, proxyPort: proxy.port, controllerPort: controller.port, forceRuntime: "podman" });
+      expect(unknown.status).toBe(0);
+      expect(unknown.stdout).toContain("SMOKE_GATE=FAIL runtime=podman");
+      expect(unknown.stderr).toContain("worker_readiness_exhausted stage=runtime_capability");
+    } finally {
+      proxy.server.close();
+      controller.server.close();
+      rmSync(stubDir, { recursive: true, force: true });
+    }
+  });
+
+  itShell("f) baked host-agent service never substitutes for a working selected runtime", { timeout: 30_000 }, async () => {
+    const [proxy, controller] = await Promise.all([startConnectProxy(), startController()]);
+    // HOST_AGENT=1 (baked image with the agent as a host service) and the
+    // selected docker engine present but dead: admission must still fail.
+    const stubDir = runtimeStubDir({ docker: "dead", nerdctl: "healthy" });
+    try {
+      const r = await runGate({
+        ud: renderUserData(spec()),
+        stubPath: stubDir,
+        proxyPort: proxy.port,
+        controllerPort: controller.port,
+        hostAgent: true,
+      });
+      expect(r.status).toBe(0);
+      expect(r.stdout).toContain("SMOKE_GATE=FAIL runtime=docker");
+      expect(r.stderr).toContain("worker_readiness_exhausted stage=runtime_capability");
+      expect(r.stderr).not.toContain("worker_readiness_ok");
+    } finally {
+      proxy.server.close();
+      controller.server.close();
+      rmSync(stubDir, { recursive: true, force: true });
+    }
+  });
 });
