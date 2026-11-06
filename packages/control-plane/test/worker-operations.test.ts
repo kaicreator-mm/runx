@@ -204,9 +204,14 @@ describe("M04 WorkerOperations", () => {
       await firstHarness.cp.close();
       firstClosed = true;
 
+      const changedProfile = cellProfile();
+      const changedPlanFactory = (leaseId: string) => buildWorkerLaunchPlan({
+        profile: CellProfileSchema.parse({ ...changedProfile, env: { ...changedProfile.env, ECF_CONFIG_ROTATED: "true" } }),
+        leaseId,
+      });
       const secondHarness = makeHarness(
         { effectiveTenant: TENANT, dbPath },
-        { workerLaunchPlanFactory },
+        { workerLaunchPlanFactory: changedPlanFactory },
       );
       try {
         secondHarness.offerEngine.offers = [makeOffer({ offer_id: "m04-restart-offer" })];
@@ -227,6 +232,7 @@ describe("M04 WorkerOperations", () => {
         expect(replay.kind).toBe("replay");
         expect(replay.worker.lease_id).toBe(originalLeaseId);
         expect(replay.worker.state).toBe("Bound");
+        expect(replay.worker.cell_config_revision).toBe(first.worker.cell_config_revision);
         expect(secondHarness.leases.acquireToken(originalLeaseId)).toBe(originalToken);
         expect(secondHarness.engine.callsOf("acquire").map((call) => call.leaseId)).toEqual([originalLeaseId]);
         expect(secondHarness.store.listLeases({ tenant: TENANT, purpose: "worker" })).toHaveLength(1);
@@ -235,6 +241,71 @@ describe("M04 WorkerOperations", () => {
       }
     } finally {
       if (!firstClosed) await firstHarness.cp.close();
+    }
+  });
+
+  it("uses the image revision pinned before asynchronous offer discovery even if active revision rotates", async () => {
+    const pinned = makeNodeImage({
+      revision_id: "ni-worker-pinned",
+      images: [{ provider: "aliyun", region: "cn-home", image_id: "m-pinned-worker-image" }],
+      agent_capabilities: { features: [] },
+    });
+    const rotated = makeNodeImage({
+      revision_id: "ni-worker-rotated",
+      images: [{ provider: "aliyun", region: "cn-home", image_id: "m-rotated-worker-image" }],
+      agent_capabilities: { features: [] },
+    });
+    harness.cp.nodeImages.register(pinned, true);
+    harness.offerEngine.offers = [makeOffer({ offer_id: "m04-pinned-image-offer" })];
+    const collect = harness.offerEngine.collectOffers.bind(harness.offerEngine);
+    harness.offerEngine.collectOffers = async (requirement) => {
+      harness.cp.nodeImages.register(rotated, true);
+      return collect(requirement);
+    };
+
+    const result = await operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-image-pin-1",
+      maxSeconds: 600,
+    });
+    const lease = harness.leases.get(result.worker.lease_id);
+    expect(lease.node_image).toEqual({
+      revision_id: "ni-worker-pinned",
+      provider_image_id: "m-pinned-worker-image",
+    });
+    expect(harness.engine.callsOf("acquire")[0]?.spec?.node_image).toEqual(lease.node_image);
+    expect(harness.cp.nodeImages.activeRevisionId()).toBe("ni-worker-rotated");
+  });
+
+  it("admits a Cell-required Agent capability only when the pinned image advertises it", async () => {
+    const profile = cellProfile(["agent_task_journal"]);
+    const other = makeHarness(
+      { effectiveTenant: TENANT },
+      { workerLaunchPlanFactory: (leaseId) => buildWorkerLaunchPlan({ profile, leaseId }) },
+    );
+    try {
+      other.cp.nodeImages.register(makeNodeImage({
+        agent_capabilities: { features: ["agent_task_journal"] },
+      }), true);
+      other.offerEngine.offers = [makeOffer({ offer_id: "m04-capability-positive" })];
+      const service = new WorkerOperations({
+        store: other.store,
+        leases: other.leases,
+        offerEngine: other.offerEngine,
+        config: other.config,
+        nodeImages: other.cp.nodeImages,
+        clock: other.clock.fn,
+      });
+      const result = await service.createWorker({
+        tenant: TENANT,
+        requestKey: "worker-capability-positive",
+        maxSeconds: 600,
+      });
+      expect(result.worker.state).toBe("Bound");
+      expect(result.worker.cell_id).toBe("cell-m04");
+      expect(other.engine.callsOf("acquire")).toHaveLength(1);
+    } finally {
+      await other.cp.close();
     }
   });
 
