@@ -91,7 +91,7 @@ describe("Woodpecker endpoints", () => {
     const command = job.spec.execution.command;
     expect(command.slice(0, 2)).toEqual(["/bin/sh", "-c"]);
     const oneLiner = command[2] as string;
-    expect(oneLiner).toContain("docker run -d --rm");
+    expect(oneLiner).toContain("docker run --pull=never -d --rm");
     expect(oneLiner).toContain("--name 'wp-agent-1'");
     expect(oneLiner).toContain("-v /var/run/docker.sock:/var/run/docker.sock"); // agent runs steps as sibling containers
     expect(oneLiner).toContain("-e WOODPECKER_SERVER='https://wp.internal'");
@@ -112,7 +112,7 @@ describe("Woodpecker endpoints", () => {
       payload: { agent_id: "agent-1", lease_id: "node-1", epoch: 1, role: "pool", state: "idle", observed_at: h.clock.now },
     });
     expect(hb.json().assignment?.job_id).toBe(job.job_id);
-    expect(hb.json().assignment?.spec.execution.command[2]).toContain("docker run -d --rm");
+    expect(hb.json().assignment?.spec.execution.command[2]).toContain("docker run --pull=never -d --rm");
   });
 
   it("dedupes by idempotency_key: two POSTs → one lease + one job (AC8)", async () => {
