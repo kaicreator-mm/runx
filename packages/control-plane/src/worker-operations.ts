@@ -64,7 +64,6 @@ export interface WorkerSnapshot {
   cell_config_revision: string | null;
   created_at: string;
   updated_at: string;
-  last_error: string | null;
 }
 
 export interface WorkerListPage {
@@ -109,7 +108,6 @@ function snapshot(lease: LeaseRecord): WorkerSnapshot {
     cell_config_revision: lease.cell_config_revision ?? null,
     created_at: lease.created_at,
     updated_at: lease.updated_at,
-    last_error: lease.last_error ?? null,
   };
 }
 
