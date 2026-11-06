@@ -881,9 +881,30 @@ export class WoodpeckerService {
         });
         return leaseId;
       } catch (err) {
-        if (jobId) this.cancelLinkedJob(jobId, "fixed-pool bootstrap admission failed");
-        if (leaseId) await this.leases.release(leaseId).catch(() => undefined);
-        this.pool.release(node.node_id, req.cpu, req.memory_gib); // never leak the allocation or a pre-acquire lease
+        // Cleanup is deliberately independent: a failed job transition must
+        // not prevent lease finalization or return of the fixed-pool capacity.
+        if (jobId) {
+          try {
+            this.cancelLinkedJob(jobId, "fixed-pool bootstrap admission failed");
+          } catch {
+            // Preserve the original admission error; lease/capacity cleanup
+            // below still runs if the linked job row is already corrupt.
+          }
+        }
+        if (leaseId) {
+          try {
+            await this.leases.release(leaseId);
+          } catch {
+            // The original failure remains primary; the durable lease is
+            // recoverable through the existing sweeper/reconciliation path.
+          }
+        }
+        try {
+          this.pool.release(node.node_id, req.cpu, req.memory_gib);
+        } catch {
+          // Preserve the primary error; capacity reconciliation can repair a
+          // failed local release without retaining the admission request.
+        }
         throw err;
       }
     }
