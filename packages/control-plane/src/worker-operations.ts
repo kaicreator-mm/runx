@@ -283,7 +283,7 @@ export class WorkerOperations {
     const pinnedImage = pinnedImageRef == null
       ? undefined
       : this.nodeImages.revision(pinnedImageRef.revision_id);
-    if (pinnedImageRef == null || !imageSupportsPlan(pinnedImage, plan)) {
+    if (pinnedImageRef == null || pinnedImage == null || !imageSupportsPlan(pinnedImage, plan)) {
       this.leases.recordLaunchMaterialError(current.lease_id, "write-ahead NodeImageRevision is missing or lacks trusted Cell capabilities");
       return this.leases.get(current.lease_id);
     }
