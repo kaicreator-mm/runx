@@ -251,6 +251,9 @@ function envAssignments(
     WOODPECKER_HOSTNAME: spec.agent_name,
     WOODPECKER_MAX_WORKFLOWS: "1",
     ECF_EGRESS_CLASS: spec.egress_class,
+    // The standalone container renderer has no Docker socket by default;
+    // explicitly select local so the readiness gate and agent use the same backend.
+    WOODPECKER_BACKEND: "local",
     // reserved keys are dropped before the spread: the fixed token and
     // one-workflow invariants win structurally even for unvalidated input
     ...withoutReservedEnv(spec.env),

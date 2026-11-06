@@ -493,7 +493,11 @@ describe("C03 trusted Cell proxy bootstrap", () => {
 describe("C03 backend projection", () => {
   it("defaults the containerized agent to local and mounts Docker socket only for Docker backend", () => {
     const local = renderUserData(spec());
+    expect(local).toContain("-e WOODPECKER_BACKEND='local'");
     expect(local).not.toContain("-v /var/run/docker.sock:/var/run/docker.sock");
+
+    const poolLocal = renderPoolCommand(spec());
+    expect(poolLocal).toContain("-e WOODPECKER_BACKEND='local'");
 
     const docker = renderUserData(spec({ env: { WOODPECKER_BACKEND: "docker" } }));
     expect(docker).toContain("-v /var/run/docker.sock:/var/run/docker.sock");
