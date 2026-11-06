@@ -1,0 +1,93 @@
+schema: ads/task-pack/v1
+task_id: SUPPORT-802
+title: CLI AgentConfig schema-backed construction after C03 readiness fields
+repository: kaicreator-mm/runx
+version: v0.6.3
+parent_issue: "#631"
+source_task: "#655"
+task_issue: "#802"
+integration_target: version/v0.6.3
+baseline:
+  branch: version/v0.6.3
+  commit: 840405649054e9f6703dc4e7aad2a54d04f913fe
+  tree: e3a1942577129f4b0bbffeb177dd87b6ba28d93c
+  evidence:
+    - "kaicreator-mm/runx#802@6687425957"
+    - "kaicreator-mm/runx#802@6688516483"
+    - "kaicreator-mm/runx#631@6686778793"
+goal: >-
+  Remove the deterministic @ecf/cli AgentConfig typecheck regression caused by
+  C03's four defaulted worker_readiness fields. Centralize programmatic CLI
+  AgentConfig construction through the existing exported AgentConfigSchema so
+  defaults and fail-closed trusted Cell validation are applied consistently.
+problem:
+  failure: "Woodpecker Pipeline #347, node24-linux-full-regression, recursive typecheck."
+  errors:
+    - "packages/cli/src/e2e.ts: agentConfigFor missing four worker_readiness_* fields"
+    - "packages/cli/src/local-nodes.ts: agentConfig missing four worker_readiness_* fields"
+    - "packages/cli/test/critical-journeys.test.ts: agentConfigFor missing four worker_readiness_* fields"
+  classification: deterministic_cross_package_contract_regression
+  retry: NOT_APPLICABLE
+design:
+  - "Add packages/cli/src/agent-config.ts with a single createAgentConfig factory."
+  - "Use the existing AgentConfigSchema exported by @ecf/node-agent; do not duplicate readiness defaults."
+  - "Preserve explicitly resolved agent_id, role, epoch and lease_id, including lease_id=null for pool/test agents; omit null lease_id from the schema input before parsing."
+  - "Let schema parsing apply all defaulted fields and enforce the existing trusted Cell readiness superRefine rules."
+  - "Replace all three direct AgentConfig literals with the shared factory."
+  - "Do not edit C03-owned node-agent or control-plane paths."
+allowed_changes:
+  - packages/cli/src/agent-config.ts
+  - packages/cli/test/agent-config.test.ts
+  - packages/cli/src/e2e.ts
+  - packages/cli/src/local-nodes.ts
+  - packages/cli/test/critical-journeys.test.ts
+forbidden_changes:
+  - packages/node-agent/**
+  - packages/control-plane/**
+  - packages/woodpecker/**
+  - .woodpecker/**
+  - provider/cloud/SSH/Host/production configuration
+  - scripts/**
+  - unrelated packages, tests or documentation
+  - main
+  - release
+  - deployment
+acceptance:
+  - "All three known CLI AgentConfig construction sites call the shared factory; no direct object literal remains at those sites."
+  - "Factory uses AgentConfigSchema.parse and does not duplicate the four worker_readiness defaults."
+  - "Factory preserves explicit identity and nullable pool lease identity."
+  - "Omitted readiness fields resolve to false, 5000, 1000 and 30000 respectively."
+  - "Explicit valid readiness values are preserved."
+  - "Invalid trusted Cell metadata with readiness disabled is rejected by the existing schema."
+  - "No node-agent, C03, provider, cloud, CI workflow or production path is changed."
+  - "The full workspace recursive typecheck succeeds on the exact candidate SHA."
+required_gates:
+  pre_ci:
+    - "Node v24.21.0 and pnpm 10.15.1; frozen dependency install."
+    - "TypeScript AST/syntax preflight on every changed TypeScript file before CI."
+    - "pnpm --filter @ecf/cli typecheck"
+    - "pnpm --filter @ecf/node-agent typecheck"
+    - "pnpm -r typecheck (all workspace exported-type consumers)."
+  focused:
+    - "pnpm --filter @ecf/cli test"
+    - "pnpm --filter @ecf/node-agent test"
+    - "Factory tests cover defaults, explicit overrides, pool role/null lease and trusted Cell fail-closed validation."
+  final:
+    - "Fresh independent Exact-SHA review of the complete PR and frozen write set."
+    - "After version/v0.6.3 integration, canonical v06-release-regression Woodpecker pipeline SUCCESS on the exact merge SHA."
+    - "Pipeline #347 is deterministic; do not retry the unchanged SHA."
+execution:
+  profile: LOCAL_BUILDER
+  environment: LOCAL
+  rationale: "Node24/pnpm syntax, recursive typecheck and package tests require the repository's local execution environment; one Local Builder owns implementation, in-scope repair and all local gates as one work unit."
+  one_writer: true
+  claim_required_before_source_mutation: true
+  review_policy: independent_exact_sha_required
+  repair_policy: reviewer_may_repair_all_in_scope_findings_as_one_batch_under_active_claim
+effects:
+  - source and deterministic tests only
+  - no live cloud/provider/SSH/Host/production effects
+  - no paid API
+merge: "version/v0.6.3 only after final exact-SHA review and required gates; no main merge"
+release: NOT_AUTHORIZED
+deployment: NOT_AUTHORIZED
