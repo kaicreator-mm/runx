@@ -444,7 +444,13 @@ describe("C02-A trusted Cell plan persistence and pre-acquire capability gate", 
   });
 
   it("rejects a Woodpecker Cell plan without HTTPS proxy before inserting a durable lease", () => {
-    const workerLaunchPlanFactory = vi.fn((leaseId: string) => buildWorkerLaunchPlan({ profile: profile(), leaseId }));
+    // Same Cell topology, but with the HTTPS proxy endpoint removed: the plan is
+    // present yet cannot prove the HTTPS CONNECT admission path.
+    const workerLaunchPlanFactory = vi.fn((leaseId: string) =>
+      buildWorkerLaunchPlan({
+        profile: { ...profile(), proxies: profile().proxies.filter((p) => p.purpose !== "https") },
+        leaseId,
+      }));
     const cellLeases = new LeaseManager({
       store, engine, jobs, clock: clock.fn, config, workerLaunchPlanFactory,
     });
