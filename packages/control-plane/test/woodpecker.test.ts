@@ -1009,3 +1009,79 @@ describe("C03 trusted Cell plan handoff to Woodpecker pool", () => {
     expect(command).not.toContain("cp.internal");
   });
 });
+
+
+describe("C03 elastic renderer Woodpecker-agent admission gate", () => {
+  const baseSpec: BootstrapSpec = {
+    woodpecker_server: "https://wp.internal",
+    agent_token: "wp-token-abc",
+    agent_name: "wp-agent-1",
+    agent_image: "woodpeckerci/woodpecker-agent:v3.18.1",
+    agent_image_digest: DIGEST,
+    egress_class: "registries",
+    env: {},
+  };
+  const trustedEnv = {
+    HTTP_PROXY: "http://10.12.1.8:3128/",
+    HTTPS_PROXY: "http://10.12.1.8:3129/",
+    http_proxy: "http://10.12.1.8:3128/",
+    https_proxy: "http://10.12.1.8:3129/",
+    ALL_PROXY: "http://10.12.1.8:3129/",
+    all_proxy: "http://10.12.1.8:3129/",
+    NO_PROXY: "",
+    no_proxy: "",
+    ECF_CELL_ID: "cell-c03",
+    ECF_CELL_CONFIG_REVISION: "a".repeat(64),
+    ECF_CELL_PROXY_HTTPS_URL: "http://10.12.1.8:3129/",
+    ECF_WORKER_READINESS_ENABLED: "1",
+    ECF_WORKER_READINESS_TIMEOUT_MS: "5000",
+    ECF_WORKER_READINESS_BACKOFF_BASE_MS: "1000",
+    ECF_WORKER_READINESS_BACKOFF_MAX_MS: "30000",
+  };
+
+  it("hard-gates BOTH agent start paths: probes run fail-closed before host-service or container start", () => {
+    const ud = renderElasticAgentUserData(baseSpec, "lease-1", trustedEnv);
+    const probeStart = ud.indexOf("ecf_readiness_proxy_connect() {");
+    const gateDef = ud.indexOf("ecf_worker_readiness_gate() {");
+    const hostGate = ud.indexOf("ecf_worker_readiness_gate 'https://wp.internal' || exit 1");
+    expect(probeStart).toBeGreaterThan(-1);
+    expect(gateDef).toBeGreaterThan(probeStart);
+    expect(hostGate).toBeGreaterThan(gateDef);
+    // second call guards the container path
+    const containerGate = ud.indexOf("ecf_worker_readiness_gate 'https://wp.internal' || exit 1", hostGate + 1);
+    expect(containerGate).toBeGreaterThan(hostGate);
+    // host path: gate is the FIRST branch statement, before runtime mutation and agent start
+    const hostBranch = ud.indexOf("if [ -x /usr/local/bin/woodpecker-agent ] && (systemctl cat ecf-woodpecker-agent");
+    expect(hostBranch).toBeGreaterThan(-1);
+    expect(hostGate).toBeGreaterThan(hostBranch);
+    expect(hostGate).toBeLessThan(ud.indexOf("systemctl restart ecf-woodpecker-agent"));
+    // container path: gate precedes runtime proxy mutation and the agent container run
+    expect(containerGate).toBeLessThan(ud.indexOf('configure_ecf_runtime_proxy "$RUNTIME"'));
+    expect(containerGate).toBeLessThan(ud.indexOf('"$RUNTIME" run -d'));
+    // three typed probe stages + bounded circuit backoff
+    for (const stage of ["proxy_https_connect", "controller_tcp", "runtime_capability"]) {
+      expect(ud).toContain(`stage=${stage}`);
+    }
+    expect(ud).toContain("worker_readiness_exhausted stage=$stage attempts=3");
+    // readiness bounds are projected from the trusted env, never caller input
+    expect(ud).toContain("export ECF_WORKER_READINESS_TIMEOUT_MS='5000'");
+    expect(ud).toContain("export ECF_WORKER_READINESS_BACKOFF_MAX_MS='30000'");
+    // typed diagnostics never echo endpoints or tokens (P9/§16.2)
+    const gateBlock = ud.slice(probeStart, hostGate);
+    expect(gateBlock).not.toContain("wp.internal");
+    expect(gateBlock).not.toContain("wp-token-abc");
+    expect(gateBlock).not.toContain("10.12.1.8");
+  });
+
+  it("legacy elastic bootstrap without a trusted plan keeps the inert gate and unchanged bytes", () => {
+    const ud = renderElasticAgentUserData(baseSpec, "lease-1");
+    // the gate is rendered but exits 0 immediately without a trusted proxy
+    expect(ud.indexOf("ecf_worker_readiness_gate 'https://wp.internal' || exit 1")).toBeGreaterThan(-1);
+    expect(ud).toContain('if [ -z "${HTTPS_PROXY:-}" ] && [ -z "${HTTP_PROXY:-}" ]; then return 0; fi');
+    expect(ud).not.toContain("export HTTPS_PROXY=");
+    expect(ud).not.toContain("export ECF_WORKER_READINESS_");
+    // pre-existing invariants intact
+    expect(ud).toContain("WOODPECKER_AGENT_SECRET='wp-token-abc'");
+    expect(ud).toContain(`woodpeckerci/woodpecker-agent:v3.18.1@${DIGEST}`);
+  });
+});

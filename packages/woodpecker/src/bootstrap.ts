@@ -288,6 +288,68 @@ export function renderUserData(
     "  else echo 'ecf-bootstrap: proxy_runtime_config_unavailable' >&2; return 1; fi",
     "}",
   ];
+  // C03 worker admission gate: exported ECF_WORKER_READINESS_* alone cannot
+  // stop the woodpecker-agent binary from registering, so the bootstrap script
+  // itself must prove the trusted proxy HTTPS CONNECT, the direct controller
+  // TCP path and runtime capability BEFORE starting the agent (host service or
+  // container). Mirrors @ecf/node-agent runWorkerReadiness: 3 bounded attempts,
+  // exponential circuit backoff, typed stage diagnostics only (P9/§16.2).
+  const readinessGate = [
+    "ecf_readiness_proxy_connect() {",
+    "  local code",
+    "  code=\"$(curl --proxy \"${HTTPS_PROXY:-${HTTP_PROXY:-}}\" --proxytunnel -sS -o /dev/null --connect-timeout \"$2\" --max-time \"$2\" -w '%{http_connect}' \"$1\" 2>/dev/null)\" || true",
+    "  case \"$code\" in 200|2??) return 0;; *) return 1;; esac",
+    "}",
+    "ecf_readiness_controller_tcp() {",
+    "  local t",
+    "  t=\"$(curl -x \"\" -sS -o /dev/null --connect-timeout \"$2\" --max-time \"$2\" -w '%{time_connect}' \"$1\" 2>/dev/null)\" || true",
+    "  case \"$t\" in \"\"|0|0.000000) return 1;; *) return 0;; esac",
+    "}",
+    "ecf_readiness_runtime_capability() {",
+    "  local v",
+    "  if [ -x /usr/local/bin/woodpecker-agent ] && { systemctl cat ecf-woodpecker-agent >/dev/null 2>&1 || [ -f /etc/init.d/ecf-woodpecker-agent ]; }; then return 0; fi",
+    "  if command -v docker >/dev/null 2>&1; then",
+    "    v=\"$(timeout \"$1\" docker version --format \"{{.Server.Version}}\" 2>/dev/null)\" || true",
+    "    [ -n \"$v\" ] && return 0",
+    "  fi",
+    "  if command -v nerdctl >/dev/null 2>&1; then",
+    "    v=\"$(timeout \"$1\" nerdctl info 2>/dev/null)\" || true",
+    "    [ -n \"$v\" ] && return 0",
+    "  fi",
+    "  return 1",
+    "}",
+    "ecf_worker_readiness_gate() {",
+    "  local controller_url=\"$1\"",
+    "  local timeout_s=$(( ${ECF_WORKER_READINESS_TIMEOUT_MS:-5000} / 1000 ))",
+    "  local base_ms=\"${ECF_WORKER_READINESS_BACKOFF_BASE_MS:-1000}\" max_ms=\"${ECF_WORKER_READINESS_BACKOFF_MAX_MS:-30000}\"",
+    "  local attempt=1 stage=proxy_https_connect wait_ms=0",
+    "  [ \"$timeout_s\" -lt 1 ] && timeout_s=1",
+    "  if [ -z \"${HTTPS_PROXY:-}\" ] && [ -z \"${HTTP_PROXY:-}\" ]; then return 0; fi",
+    "  if [ -z \"$controller_url\" ] || ! command -v curl >/dev/null 2>&1; then",
+    "    echo \"ecf-bootstrap: worker_readiness_failed stage=proxy_https_connect reason=gate_unavailable\" >&2",
+    "    return 1",
+    "  fi",
+    "  while [ \"$attempt\" -le 3 ]; do",
+    "    if ecf_readiness_proxy_connect \"$controller_url\" \"$timeout_s\"; then",
+    "      stage=controller_tcp",
+    "      if ecf_readiness_controller_tcp \"$controller_url\" \"$timeout_s\"; then",
+    "        stage=runtime_capability",
+    "        if ecf_readiness_runtime_capability \"$timeout_s\"; then",
+    "          echo \"ecf-bootstrap: worker_readiness_ok attempts=$attempt\" >&2",
+    "          return 0",
+    "        fi",
+    "      fi",
+    "    fi",
+    "    wait_ms=$(( base_ms * (1 << (attempt - 1)) ))",
+    "    [ \"$wait_ms\" -gt \"$max_ms\" ] && wait_ms=\"$max_ms\"",
+    "    echo \"ecf-bootstrap: worker_readiness_failed stage=$stage attempt=$attempt retry_after_ms=$wait_ms\" >&2",
+    "    if [ \"$attempt\" -lt 3 ]; then sleep \"$(( wait_ms / 1000 )).$(printf \"%03d\" $(( wait_ms % 1000 )))\" 2>/dev/null || sleep 1; fi",
+    "    attempt=$(( attempt + 1 ))",
+    "  done",
+    "  echo \"ecf-bootstrap: worker_readiness_exhausted stage=$stage attempts=3\" >&2",
+    "  return 1",
+    "}",
+  ];
   const lines: string[] = [
     "#!/bin/bash",
     "# ECF woodpecker-agent bootstrap — cloud-init user-data for elastic VMs (§14, §21 M7).",
@@ -297,7 +359,9 @@ export function renderUserData(
     "set -euo pipefail",
     "",
     ...Object.entries(trustedEnv)
-      .filter(([key]) => key === "HTTP_PROXY" || key === "HTTPS_PROXY" || key === "NO_PROXY")
+      .filter(([key]) =>
+        key === "HTTP_PROXY" || key === "HTTPS_PROXY" || key === "NO_PROXY" ||
+        key.startsWith("ECF_WORKER_READINESS_"))
       .map(([key, value]) => `export ${key}=${shQuote(value)}`),
     "export DEBIAN_FRONTEND=noninteractive",
     "if [ -x /usr/local/bin/woodpecker-agent ] && (systemctl cat ecf-woodpecker-agent >/dev/null 2>&1 || [ -f /etc/init.d/ecf-woodpecker-agent ]); then HOST_AGENT=1; else HOST_AGENT=0; fi",
@@ -316,6 +380,9 @@ export function renderUserData(
     "else RUNTIME=''",
     "fi",
     ...proxyRuntimeSetup,
+    ...readinessGate,
+    // C03: hard admission gate BEFORE runtime proxy mutation and agent start.
+    `ecf_worker_readiness_gate ${shQuote(spec.woodpecker_server)} || exit 1`,
     "if [ -n \"$RUNTIME\" ]; then configure_ecf_runtime_proxy \"$RUNTIME\"; elif [ \"$HOST_AGENT\" = 0 ]; then echo 'ecf-bootstrap: no container runtime available after install' >&2; exit 1; fi",
     "",
     `IMAGE=${shQuote(pinnedAgentImage(spec))}`,

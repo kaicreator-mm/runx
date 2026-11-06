@@ -403,4 +403,36 @@ describe("C03 trusted Cell proxy bootstrap", () => {
     expect(() => renderUserData(legacy)).not.toThrow();
     expect(renderPoolCommand(legacy)).toContain("HTTPS_PROXY='http://legacy-proxy:3128/'");
   });
+
+  it("hard-gates agent admission: readiness probes run fail-closed before any agent start", () => {
+    const ud = renderUserData(spec(), trustedEnv);
+    const probeStart = ud.indexOf("ecf_readiness_proxy_connect() {");
+    const gateDef = ud.indexOf("ecf_worker_readiness_gate() {");
+    const gateCall = ud.indexOf("ecf_worker_readiness_gate 'https://wp.example.com' || exit 1");
+    expect(probeStart).toBeGreaterThan(-1);
+    expect(gateDef).toBeGreaterThan(probeStart);
+    expect(gateCall).toBeGreaterThan(gateDef);
+    // the gate precedes BOTH start paths and the runtime proxy mutation
+    expect(gateCall).toBeLessThan(ud.indexOf('configure_ecf_runtime_proxy "$RUNTIME"'));
+    expect(gateCall).toBeLessThan(ud.indexOf('"$RUNTIME" run -d'));
+    expect(gateCall).toBeLessThan(ud.indexOf("systemctl restart ecf-woodpecker-agent"));
+    // three typed probe stages + bounded circuit backoff
+    for (const stage of ["proxy_https_connect", "controller_tcp", "runtime_capability"]) {
+      expect(ud).toContain(`stage=${stage}`);
+    }
+    expect(ud).toContain("worker_readiness_exhausted stage=$stage attempts=3");
+    // readiness bounds are projected from the trusted env, not caller input
+    expect(ud).toContain("export ECF_WORKER_READINESS_TIMEOUT_MS='5000'");
+    expect(ud).toContain("export ECF_WORKER_READINESS_BACKOFF_MAX_MS='30000'");
+    // typed diagnostics never echo endpoints or tokens (P9/§16.2)
+    const gateBlock = ud.slice(probeStart, gateCall);
+    expect(gateBlock).not.toContain("wp.example.com");
+    expect(gateBlock).not.toContain("agent-token-xyz");
+    expect(gateBlock).not.toContain("10.12.1.8");
+    // legacy non-Cell bootstrap keeps the same inert gate (returns 0 without trusted proxy)
+    const legacy = renderUserData(spec());
+    expect(legacy.indexOf("ecf_worker_readiness_gate 'https://wp.example.com' || exit 1")).toBeGreaterThan(-1);
+    expect(legacy).toContain('if [ -z "${HTTPS_PROXY:-}" ] && [ -z "${HTTP_PROXY:-}" ]; then return 0; fi');
+    expect(legacy).not.toContain("export HTTPS_PROXY=");
+  });
 });
