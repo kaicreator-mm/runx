@@ -42,8 +42,9 @@ import { mkdir, open, readdir, readFile, rm, stat, writeFile } from "node:fs/pro
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createHash } from "node:crypto";
-import { connect as netConnect } from "node:net";
-import { connect as tlsConnect } from "node:tls";
+import { connect as netConnect, isIP as netIsIP } from "node:net";
+import { checkServerIdentity, connect as tlsConnect } from "node:tls";
+import type { ConnectionOptions as TlsConnectionOptions } from "node:tls";
 import { execFile } from "node:child_process";
 import { EcfError, type StorageBackend, type StorageObjectMeta } from "@ecf/contracts";
 import { RuntimeRevisionRecordSchema } from "@ecf/contracts";
@@ -262,7 +263,19 @@ function probeTcpEndpoint(targetUrl: string, timeoutMs: number): Promise<boolean
   });
 }
 
-function probeProxyConnect(proxyUrl: string, targetUrl: string, timeoutMs: number): Promise<boolean> {
+/**
+ * Prove the CONNECT tunnel can complete TLS to the configured HTTPS controller.
+ * A proxy's 2xx CONNECT status alone is insufficient: broken proxies can
+ * acknowledge CONNECT and immediately close the tunnel. Normal controller
+ * requests still perform their own certificate validation; an optional CA is
+ * exposed only to keep the local TLS integration test deterministic.
+ */
+export function probeProxyConnect(
+  proxyUrl: string,
+  targetUrl: string,
+  timeoutMs: number,
+  tlsOptions: Pick<TlsConnectionOptions, "ca"> = {},
+): Promise<boolean> {
   let proxy: URL;
   let target: URL;
   try {
@@ -277,18 +290,19 @@ function probeProxyConnect(proxyUrl: string, targetUrl: string, timeoutMs: numbe
     return Promise.resolve(false);
   }
   const proxyHost = proxy.hostname.replace(/^\[|\]$/g, "");
-  const targetHost = target.hostname;
+  const targetHost = target.hostname.replace(/^\[|\]$/g, "");
   const targetPort = target.port ? Number(target.port) : 443;
   const proxyPort = proxy.port ? Number(proxy.port) : proxy.protocol === "https:" ? 443 : 80;
-  if (!proxyHost || !Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65_535 ||
+  if (!proxyHost || !targetHost || !Number.isInteger(proxyPort) || proxyPort < 1 || proxyPort > 65_535 ||
       !Number.isInteger(targetPort) || targetPort < 1 || targetPort > 65_535) {
     return Promise.resolve(false);
   }
-  const authority = targetHost.includes(":") ? `[${targetHost.replace(/^\[|\]$/g, "")}]:${targetPort}` : `${targetHost}:${targetPort}`;
+  const authority = targetHost.includes(":") ? "[" + targetHost + "]:" + targetPort : targetHost + ":" + targetPort;
   return new Promise((resolve) => {
     const socket = proxy.protocol === "https:"
       ? tlsConnect({ host: proxyHost, port: proxyPort, ...(proxyHost.includes(":") ? {} : { servername: proxyHost }) })
       : netConnect({ host: proxyHost, port: proxyPort });
+    let tunnel: ReturnType<typeof tlsConnect> | undefined;
     let settled = false;
     let response = "";
     let deadline: ReturnType<typeof setTimeout> | undefined;
@@ -296,26 +310,40 @@ function probeProxyConnect(proxyUrl: string, targetUrl: string, timeoutMs: numbe
       if (settled) return;
       settled = true;
       if (deadline != null) clearTimeout(deadline);
+      tunnel?.destroy();
       socket.destroy();
       resolve(ok);
     };
-    deadline = setTimeout(() => finish(false), timeoutMs);
-    socket.setTimeout(timeoutMs, () => finish(false));
-    socket.once("error", () => finish(false));
-    socket.once(proxy.protocol === "https:" ? "secureConnect" : "connect", () => {
-      socket.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\nProxy-Connection: Keep-Alive\r\n\r\n`);
-    });
-    socket.on("data", (chunk: Buffer) => {
+    const onProxyData = (chunk: Buffer): void => {
       if (settled) return;
       response += chunk.toString("latin1");
       if (response.length > 8_192) return finish(false);
+      const headerEnd = response.indexOf("\r\n\r\n");
+      if (headerEnd < 0) return;
       const lineEnd = response.indexOf("\r\n");
-      if (lineEnd < 0) return;
-      finish(/^HTTP\/1\.[01] 2\d\d(?:\s|$)/.test(response.slice(0, lineEnd)));
+      if (lineEnd < 0 || !/^HTTP\/1\.[01] 2\d\d(?:\s|$)/.test(response.slice(0, lineEnd))) {
+        return finish(false);
+      }
+      socket.off("data", onProxyData);
+      const tlsTargetOptions: TlsConnectionOptions = {
+        socket,
+        ...(netIsIP(targetHost) === 0 ? { servername: targetHost } : {}),
+        ...tlsOptions,
+        checkServerIdentity: (_hostname, certificate) => checkServerIdentity(targetHost, certificate),
+      };
+      tunnel = tlsConnect(tlsTargetOptions);
+      tunnel.once("secureConnect", () => finish(true));
+      tunnel.once("error", () => finish(false));
+      tunnel.once("close", () => finish(false));
+    };
+    deadline = setTimeout(() => finish(false), timeoutMs);
+    socket.once("error", () => finish(false));
+    socket.once(proxy.protocol === "https:" ? "secureConnect" : "connect", () => {
+      socket.write("CONNECT " + authority + " HTTP/1.1\r\nHost: " + authority + "\r\nProxy-Connection: Keep-Alive\r\n\r\n");
     });
+    socket.on("data", onProxyData);
   });
 }
-
 function probeRuntime(backend: AgentConfig["runtime_backend"], timeoutMs: number): Promise<boolean> {
   const command = backend === "process" ? process.execPath : backend === "docker" ? "docker" : "nerdctl";
   const args = backend === "process" ? ["--version"] : backend === "docker"
