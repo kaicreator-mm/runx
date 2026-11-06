@@ -881,29 +881,35 @@ export class WoodpeckerService {
         });
         return leaseId;
       } catch (err) {
-        // Cleanup is deliberately independent: a failed job transition must
-        // not prevent lease finalization or return of the fixed-pool capacity.
+        // Preserve the reservation if any cleanup step fails: releasing pool
+        // capacity while a linked job or lease may still be live is unsafe.
+        const cleanupErrors: unknown[] = [];
         if (jobId) {
           try {
             this.cancelLinkedJob(jobId, "fixed-pool bootstrap admission failed");
-          } catch {
-            // Preserve the original admission error; lease/capacity cleanup
-            // below still runs if the linked job row is already corrupt.
+          } catch (cleanupError) {
+            cleanupErrors.push(cleanupError);
           }
         }
-        if (leaseId) {
+        if (cleanupErrors.length === 0 && leaseId) {
           try {
-            await this.leases.release(leaseId);
-          } catch {
-            // The original failure remains primary; the durable lease is
-            // recoverable through the existing sweeper/reconciliation path.
+            const result = await this.leases.release(leaseId);
+            if (result.status !== "released" && result.status !== "not_found") {
+              cleanupErrors.push(new Error(result.message ?? "fixed-pool lease release was not confirmed"));
+            }
+          } catch (cleanupError) {
+            cleanupErrors.push(cleanupError);
           }
         }
-        try {
-          this.pool.release(node.node_id, req.cpu, req.memory_gib);
-        } catch {
-          // Preserve the primary error; capacity reconciliation can repair a
-          // failed local release without retaining the admission request.
+        if (cleanupErrors.length === 0) {
+          try {
+            this.pool.release(node.node_id, req.cpu, req.memory_gib);
+          } catch (cleanupError) {
+            cleanupErrors.push(cleanupError);
+          }
+        }
+        if (cleanupErrors.length > 0) {
+          throw new AggregateError([err, ...cleanupErrors], "fixed-pool bootstrap admission failed and cleanup was incomplete; reservation retained where safe");
         }
         throw err;
       }
@@ -1050,7 +1056,14 @@ export class WoodpeckerService {
           // it is never reconstructed from caller bootstrap env.
           spec.user_data = renderElasticAgentUserData(req.bootstrap, lease.lease_id, trustedEnv);
         } catch (err) {
-          await this.leases.release(lease.lease_id).catch(() => undefined);
+          try {
+            const cleanup = await this.leases.release(lease.lease_id);
+            if (cleanup.status !== "released" && cleanup.status !== "not_found") {
+              throw new Error(cleanup.message ?? "write-ahead lease release was not confirmed");
+            }
+          } catch (cleanupError) {
+            throw new AggregateError([err, cleanupError], "elastic bootstrap admission failed and its write-ahead lease could not be closed");
+          }
           throw err;
         }
         const result = await this.leases.acquire(lease.lease_id, spec);
