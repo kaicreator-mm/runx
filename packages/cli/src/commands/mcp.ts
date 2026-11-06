@@ -7,8 +7,9 @@
  */
 import { parseArgs } from "node:util";
 import { EcfError } from "@ecf/contracts";
-import { createImageOperationTools, startMcpHttpServer } from "@ecf/mcp";
-import type { ImageOperationsPort, McpHttpServerHandle } from "@ecf/mcp";
+import { WorkerOperations } from "@ecf/control-plane";
+import { createImageOperationTools, createWorkerOperationTools, startMcpHttpServer } from "@ecf/mcp";
+import type { ImageOperationsPort, McpHttpServerHandle, WorkerOperationsPort } from "@ecf/mcp";
 import { loadConfig } from "../config.ts";
 import { buildSystem } from "../compose.ts";
 import { composeM02McpTools } from "../mcp-composition.ts";
@@ -61,14 +62,23 @@ export async function run(
   try {
     const tenant = system.cp.config.effectiveTenant;
     if (tenant == null || tenant.trim() === "") {
-      throw new EcfError("validation", "M03 MCP image tools require a configured effective tenant");
+      throw new EcfError("validation", "M03/M04 MCP tools require a configured effective tenant");
     }
     const imageOperations: ImageOperationsPort = system.cp.nodeImageOperations;
     const imageTools = createImageOperationTools(imageOperations, tenant);
+    const workerOperations: WorkerOperationsPort = new WorkerOperations({
+      store: system.cp.store,
+      leases: system.cp.leases,
+      offerEngine: system.offerEngine,
+      config: system.cp.config,
+      nodeImages: system.cp.nodeImages,
+    });
+    const workerTools = createWorkerOperationTools(workerOperations, tenant);
     const trustedPorts = options.trustedOperationPorts;
     const tools = composeM02McpTools(system.cp, {
       ...(trustedPorts ?? {}),
       imageTools: [...imageTools, ...(trustedPorts?.imageTools ?? [])],
+      workerTools: [...workerTools, ...(trustedPorts?.workerTools ?? [])],
     });
     handle = await startMcpHttpServer({
       host: "127.0.0.1",
