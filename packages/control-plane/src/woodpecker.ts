@@ -489,9 +489,19 @@ export function renderElasticAgentUserData(
     "systemctl restart ssh 2>/dev/null || systemctl restart sshd 2>/dev/null || service ssh restart || rc-service sshd restart 2>/dev/null || true",
     "",
     "if [ -x /usr/local/bin/woodpecker-agent ] && (systemctl cat ecf-woodpecker-agent >/dev/null 2>&1 || [ -f /etc/init.d/ecf-woodpecker-agent ]); then",
+    // The baked branch must select RUNTIME before the gate probes it: the
+    // runtime_capability stage dispatches on the selected backend (c681e0a1)
+    // and `set -u` aborts the whole script on an unbound RUNTIME — without
+    // this selection a baked image with a fully healthy engine would abort
+    // admission with an unbound-variable error instead of a typed stage, so
+    // no baked host-agent image could ever pass the gate.
+    "  if command -v docker >/dev/null 2>&1; then RUNTIME=docker",
+    "  elif command -v nerdctl >/dev/null 2>&1; then RUNTIME=nerdctl",
+    "  else RUNTIME=''",
+    "  fi",
     // C03: hard admission gate BEFORE any agent start or runtime mutation.
     `  ecf_worker_readiness_gate ${shQuote(bp.woodpecker_server)} || exit 1`,
-    "  if command -v docker >/dev/null 2>&1; then configure_ecf_runtime_proxy docker; elif command -v nerdctl >/dev/null 2>&1; then configure_ecf_runtime_proxy nerdctl; fi",
+    "  if [ -n \"$RUNTIME\" ]; then configure_ecf_runtime_proxy \"$RUNTIME\"; fi",
     "  # Baked image (systemd or Alpine/OpenRC): agent as a HOST service; the",
     "  # per-lease token/config lands in the service's env file. Docker is NOT",
     "  # required here — checked BEFORE the docker install so no-docker images",
