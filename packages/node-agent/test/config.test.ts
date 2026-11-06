@@ -197,6 +197,26 @@ describe("C03 trusted worker readiness config", () => {
     expect(() => loadAgentConfig({ ...CELL_ENV, ECF_CELL_PROXY_HTTPS_URL: "http://proxy.internal:3128/private" })).toThrow(/unauthenticated HTTP\(S\) proxy URL/i);
   });
 
+  it("rejects Cell metadata when readiness is disabled or omitted", () => {
+    expect(() => loadAgentConfig({ ...CELL_ENV, ECF_WORKER_READINESS_ENABLED: "0" }))
+      .toThrow(/trusted Cell identity cannot disable worker readiness/i);
+    const { ECF_WORKER_READINESS_ENABLED: _unused, ...withoutFlag } = CELL_ENV;
+    expect(() => loadAgentConfig(withoutFlag))
+      .toThrow(/trusted Cell identity cannot disable worker readiness/i);
+  });
+
+  it("rejects CLI bypass or proxy redirection of trusted Cell readiness", () => {
+    for (const flag of [
+      "--worker-readiness-enabled=false",
+      "--cell-id=another-cell",
+      "--cell-proxy-https-url=http://caller.invalid:3128/",
+      "--worker-readiness-timeout-ms=100",
+    ]) {
+      expect(() => loadAgentConfig(CELL_ENV, [flag]))
+        .toThrow(/cannot be overridden via CLI flags/i);
+    }
+  });
+
   it("accepts only explicit boolean readiness values", () => {
     expect(loadAgentConfig({ ...BASE_ENV, ECF_WORKER_READINESS_ENABLED: "false" }).worker_readiness_enabled).toBe(false);
     expect(() => loadAgentConfig({ ...BASE_ENV, ECF_WORKER_READINESS_ENABLED: "sometimes" })).toThrow(/true\/false or 1\/0/i);
