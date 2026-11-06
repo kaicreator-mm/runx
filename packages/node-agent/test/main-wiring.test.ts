@@ -11,6 +11,8 @@
  */
 import { tmpdir } from "node:os";
 import path from "node:path";
+import net from "node:net";
+import { createServer as createTlsServer } from "node:tls";
 import { describe, expect, it } from "vitest";
 import type { JobAssignment, StorageBackend, StorageObjectMeta } from "@ecf/contracts";
 import type { RuntimeRevisionRecord } from "@ecf/contracts";
@@ -23,6 +25,7 @@ import {
   RUNTIME_REVISION_LOOKUP_UNAVAILABLE,
   revisionBackedJobLane,
   wireEnvironmentRunnerHandlers,
+  probeProxyConnect,
 } from "../src/main.ts";
 
 function memStorage(): StorageBackend {
@@ -376,6 +379,59 @@ describe("T08 M2 graceful shutdown ordering", () => {
 });
 
 
+const READINESS_TLS_KEY = [
+  "-----BEGIN PRIVATE KEY-----",
+  "MIIEuwIBADANBgkqhkiG9w0BAQEFAASCBKUwggShAgEAAoIBAQDYZ384Y7q555NX",
+  "qKKEhWT35xsjIFZuhGx2PofmZdgzO/D5lMaZ2bOw4KH6MWDu4d8KC+t6gzpLxA+E",
+  "VxTQAkgR8h/nzimu12JnTHdvZrsYwQ1Wk7+G6qt4rrZE5NIRGesrt2m33kOveJd4",
+  "VHcda0hnbX5ej2aslGr30kyYhEwOwq2xOqyiSLredRjbOf0HrE3Kk2cTiccaSYxZ",
+  "JXBqdlLxN8QExVhMNXtQXGQ9nGra2DSEECehgZN87LnIzxAWXhxmnQoZpNMHsptk",
+  "oSc8djYCjWmjWIx4iGaRDZ1UGH/gY2PBujx4eM9KqaklYf0mfXwNrZwpO1PFhNkE",
+  "rStux+/5AgMBAAECgf87CQD7NUynIRBNeZq/2nl5P0Dynt6Wh7a0+ES5hmINe5dc",
+  "3bEJFcj+3uC5lZHh9/xrSYI1BRVJTJDN6+7rDaFSHg0mwXAf/IM0rVXQEcg4q4So",
+  "lig2vJxY020l4KCPMg2TbIeKneKK59bJUrNWtZmOgS3v527vRH+1yKyjuqyFCToI",
+  "ZdT1Xa1S85cZvkmc4mMvhzItUx77Rb25JOFBFdfiBVQNgnKi5QNHTMuqwXkQZLjW",
+  "J7g2KuoQPYhem0TpMEKo6ingW2XnxlVbeVkX8voSQ068U9PxzGJ2Ld4ihDgLIuY0",
+  "9tHrGaGPb7KR43JqxK9oOnX4wxMhakjuEFTdK+ECgYEA7v/rbgeW66ehQT0t5a7o",
+  "2GG6IzZwTgqBfLQjYfWw5amYDMgpDVPUEKtpJHTllsVTEI+7NGqYXNt05yzIgr2y",
+  "qqazB3EKNONLKzbbSOTMM4KMVnR1gNE2lkFzPEsTsLdkvH3Qe60R8ZJcz/aFSjW+",
+  "MNj7RY6rlaMiJn+XQ4IK1pkCgYEA58wf9/lTpwtjDFLQ860NydX5HHydPgkpyu4U",
+  "ZZ22dS+MekN3hAQ1snCe3yxUXKCgAiM/T4Nrj31hv4FLvc0bTAUoJFAuFim+hV21",
+  "Kd44Vn8xdeOI/Ne2+Sf7Dr+NwRNLQ7JzWmr/Ki2Oi+Buf7CKG1V2DQhtH0+db9Vi",
+  "eAgVoGECgYEA3kSpmfF6/PwvrrGL/sB1Ec+JQXg+Z4XDuMr64P6SnnPj0XdRHnDo",
+  "lvwi02HXpykqQAu7yVqdCjaaeOggLd7ny2cutmv9VwRPgwgIVbla40i05S53nO50",
+  "+rYxyk/0JvPXvqivfGWPe39ny4xzl3l1wI362Ux+7LIDb5RXg9Pr6nkCgYA7wXyw",
+  "UZ9GHgJfx+3EE+XNFZNNy7ZBqt0SSoQJmjnSRfrB/iiOaQNqx+u8/tGUu3fkdS+6",
+  "ENgmupz7YJqlCH4z/9RUYDMxVXufKAQvEfGWIt4eVRUYkYfC/ZKUP7+MeavafOON",
+  "+K1lMy9fUfFKi7leyI5RV83B16VvkiP7a6IfoQKBgFxEdt3t+yA8ukH0eWdR4eol",
+  "UZrJdMHZ7ABF658oXHcyfuFgFsIT2hLs1q43aB2JdkfzTF9KNZCghffX4mb2t4jE",
+  "UZqtbNy1m4dLNtPH5+OYreeq3gqzH3nb13lFOL6Vkf1OE38sZ31MekTSAclT3iyN",
+  "5/hpyDa+cGd452fJ3r0U",
+  "-----END PRIVATE KEY-----",
+].join("\n");
+
+const READINESS_TLS_CERT = [
+  "-----BEGIN CERTIFICATE-----",
+  "MIIDJzCCAg+gAwIBAgIUPfZc9FPDpnZmhPV786E6F1xOUVgwDQYJKoZIhvcNAQEL",
+  "BQAwFDESMBAGA1UEAwwJMTI3LjAuMC4xMCAXDTI2MTEwNjEwMjI1NFoYDzIxMjYx",
+  "MDEzMTAyMjU0WjAUMRIwEAYDVQQDDAkxMjcuMC4wLjEwggEiMA0GCSqGSIb3DQEB",
+  "AQUAA4IBDwAwggEKAoIBAQDYZ384Y7q555NXqKKEhWT35xsjIFZuhGx2PofmZdgz",
+  "O/D5lMaZ2bOw4KH6MWDu4d8KC+t6gzpLxA+EVxTQAkgR8h/nzimu12JnTHdvZrsY",
+  "wQ1Wk7+G6qt4rrZE5NIRGesrt2m33kOveJd4VHcda0hnbX5ej2aslGr30kyYhEwO",
+  "wq2xOqyiSLredRjbOf0HrE3Kk2cTiccaSYxZJXBqdlLxN8QExVhMNXtQXGQ9nGra",
+  "2DSEECehgZN87LnIzxAWXhxmnQoZpNMHsptkoSc8djYCjWmjWIx4iGaRDZ1UGH/g",
+  "Y2PBujx4eM9KqaklYf0mfXwNrZwpO1PFhNkErStux+/5AgMBAAGjbzBtMB0GA1Ud",
+  "DgQWBBRK93v1D+oBQYOrH9hgUPy1lJ9XdzAfBgNVHSMEGDAWgBRK93v1D+oBQYOr",
+  "H9hgUPy1lJ9XdzAPBgNVHRMBAf8EBTADAQH/MBoGA1UdEQQTMBGHBH8AAAGCCWxv",
+  "Y2FsaG9zdDANBgkqhkiG9w0BAQsFAAOCAQEAYrJCSlsgt1CKEUWKjq+BLy6QE46o",
+  "uATYnJufzZcts7g2bBdOngGfnlJINAp23zuU/RCjmqCLbrrVkj6QVqDcSCflyKZL",
+  "yXkCJwAQhn+MT6u+8xWQrBulPsPQkTWoV/I3SNZxS93p4AEzPT40RjCkFt82IHXR",
+  "5Yan9BEUz+4RiQ+SFi/4HxyMccomYa8OpKHJhgdvxV34l1rJ3/hkqXWaKYX4o6rQ",
+  "AKOhTi8ykTMUwzZWOKPRdY+CMZH0K4OqKuEOCzdwiYfNuFqynnlMmSReSUHdpTJb",
+  "OT8erLx5ebTo67Hv68kU1QcNqgpXA8LjezQMXDw0/WR0DSpmsX6iS7LmYQ==",
+  "-----END CERTIFICATE-----",
+].join("\n");
+
 describe("C03 worker readiness admission gate", () => {
   function readyConfig(overrides: Partial<AgentConfig> = {}) {
     return makeConfig({
@@ -390,6 +446,98 @@ describe("C03 worker readiness admission gate", () => {
       ...overrides,
     });
   }
+
+  async function listenTlsTarget() {
+    const server = createTlsServer({ key: READINESS_TLS_KEY, cert: READINESS_TLS_CERT }, (socket) => socket.end());
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
+    return { server, port: (server.address() as net.AddressInfo).port };
+  }
+
+  async function listenConnectProxy(targetPort: number, closeAfterConnect = false) {
+    const server = net.createServer((client) => {
+      let request = "";
+      const onData = (chunk: Buffer): void => {
+        request += chunk.toString("latin1");
+        const headerEnd = request.indexOf("\r\n\r\n");
+        if (headerEnd < 0) return;
+        client.off("data", onData);
+        const firstLine = request.slice(0, request.indexOf("\r\n"));
+        if (!/^CONNECT .+ HTTP\/1\.[01]$/.test(firstLine)) {
+          client.end("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n");
+          return;
+        }
+        if (closeAfterConnect) {
+          client.end("HTTP/1.1 200 Connection established\r\n\r\n");
+          return;
+        }
+        const upstream = net.connect({ host: "127.0.0.1", port: targetPort }, () => {
+          client.write("HTTP/1.1 200 Connection established\r\n\r\n");
+          const remainder = Buffer.from(request.slice(headerEnd + 4), "latin1");
+          if (remainder.length > 0) upstream.write(remainder);
+          client.pipe(upstream);
+          upstream.pipe(client);
+        });
+        upstream.once("error", () => client.destroy());
+        client.once("error", () => upstream.destroy());
+        client.once("close", () => upstream.destroy());
+      };
+      client.on("data", onData);
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
+    return { server, port: (server.address() as net.AddressInfo).port };
+  }
+
+  it("requires a completed TLS handshake after a 2xx CONNECT response", async () => {
+    const target = await listenTlsTarget();
+    const proxy = await listenConnectProxy(target.port);
+    try {
+      const config = readyConfig({
+        control_plane_url: "https://localhost:" + target.port + "/healthz",
+        cell_proxy_https_url: "http://127.0.0.1:" + proxy.port + "/",
+        worker_readiness_timeout_ms: 2_000,
+      });
+      await runWorkerReadiness(config, {
+        probeProxyHttpsConnect: (proxyUrl, targetUrl, timeoutMs) =>
+          probeProxyConnect(proxyUrl, targetUrl, timeoutMs, { ca: READINESS_TLS_CERT }),
+        probeControllerTcp: async () => true,
+        probeRuntimeCapability: async () => true,
+        sleep: async () => {},
+      });
+    } finally {
+      proxy.server.close();
+      target.server.close();
+    }
+  });
+
+  it("rejects a proxy that returns CONNECT 200 and then closes before TLS", async () => {
+    const target = await listenTlsTarget();
+    const proxy = await listenConnectProxy(target.port, true);
+    try {
+      const config = readyConfig({
+        control_plane_url: "https://localhost:" + target.port + "/healthz",
+        cell_proxy_https_url: "http://127.0.0.1:" + proxy.port + "/",
+        worker_readiness_timeout_ms: 500,
+        worker_readiness_backoff_base_ms: 100,
+        worker_readiness_backoff_max_ms: 100,
+      });
+      await expect(runWorkerReadiness(config, {
+        probeProxyHttpsConnect: (proxyUrl, targetUrl, timeoutMs) =>
+          probeProxyConnect(proxyUrl, targetUrl, timeoutMs, { ca: READINESS_TLS_CERT }),
+        probeControllerTcp: async () => true,
+        probeRuntimeCapability: async () => true,
+        sleep: async () => {},
+      })).rejects.toMatchObject({ stage: "proxy_https_connect", attempts: 3 });
+    } finally {
+      proxy.server.close();
+      target.server.close();
+    }
+  });
 
   it("probes HTTPS CONNECT, exact controller TCP endpoint, then runtime capability", async () => {
     const events: string[] = [];
