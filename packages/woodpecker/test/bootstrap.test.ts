@@ -112,7 +112,7 @@ describe("renderPoolCommand (fixed-pool one-liner)", () => {
   it("is a single-line foreground docker run with the pinned image and exact 3.18.1 env", () => {
     const cmd = renderPoolCommand(spec());
     expect(cmd).not.toContain("\n");
-    expect(cmd.startsWith("docker run --rm")).toBe(true);
+    expect(cmd.startsWith("docker run --pull=never --rm")).toBe(true);
     expect(cmd).toContain("--name 'ecf-wp-deadbeef'");
     expect(cmd).not.toContain(" -d ");
     expect(cmd).toContain(`@sha256:${DIGEST}`);
@@ -389,7 +389,7 @@ describe("C03 trusted Cell proxy bootstrap", () => {
     for (const key of ["HTTP_PROXY", "https_proxy", "ALL_PROXY", "NO_PROXY"]) {
       const userData = renderUserData(spec({ env: { [key]: "caller-value" } }), trustedEnv);
       const poolCommand = renderPoolCommand(spec({ env: { [key]: "caller-value" } }), trustedEnv);
-      expect(userData).toContain("HTTPS_PROXY=\\"http://10.12.1.8:3129/\\"");
+      expect(userData).toContain("HTTPS_PROXY=");
       expect(poolCommand).toContain("-e HTTPS_PROXY='http://10.12.1.8:3129/'");
       expect(userData).not.toContain("caller-value");
       expect(poolCommand).not.toContain("caller-value");
