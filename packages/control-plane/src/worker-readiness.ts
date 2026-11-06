@@ -4,10 +4,9 @@
  * This module derives worker-facing readiness identity only from the durable,
  * lease-bound C02 WorkerLaunchPlan. Request/bootstrap env is never an input.
  */
-import { EcfError } from "@ecf/contracts";
+import { EcfError, WorkerLaunchPlanSchema } from "@ecf/contracts";
 import {
   compileCellProxyLaunchPlanFromWorkerPlan,
-  parseWorkerLaunchPlanSnapshot,
 } from "./cell-network.ts";
 
 export interface WorkerReadinessEnvOptions {
@@ -28,9 +27,11 @@ export interface WorkerReadinessEnvOptions {
 export function workerReadinessEnvFromPlan(
   options: WorkerReadinessEnvOptions,
 ): Readonly<Record<string, string>> {
-  const plan = parseWorkerLaunchPlanSnapshot(options.plan, options.leaseId);
-  const proxy = compileCellProxyLaunchPlanFromWorkerPlan(plan, options.leaseId);
+  // The existing C02 compiler verifies the snapshot digest and lease identity;
+  // do not import C02's private parser or rebuild authority from request env.
+  const proxy = compileCellProxyLaunchPlanFromWorkerPlan(options.plan, options.leaseId);
   if (proxy == null) return Object.freeze({});
+  const plan = WorkerLaunchPlanSchema.parse(options.plan);
 
   const httpsProxy = proxy.workerEnv.HTTPS_PROXY;
   if (httpsProxy == null || httpsProxy === "") {
