@@ -315,6 +315,7 @@ export class WorkerOperations {
       for (const estimate of ranked) {
         const offer = estimate.offer;
         if (offer.resource_class !== "elastic" ||
+            offer.billing === "fixed" ||
             offer.provider !== plan.backend ||
             offer.region !== plan.topology.region ||
             (plan.topology.zone != null && offer.zone !== plan.topology.zone) ||
@@ -399,8 +400,10 @@ export class WorkerOperations {
   }
 
   statusWorker(input: { tenant: string; leaseId: string }): WorkerSnapshot | undefined {
+    const tenant = input.tenant.trim();
+    if (tenant === "") return undefined;
     const lease = this.store.getLease(input.leaseId);
-    if (lease === undefined || lease.tenant !== input.tenant || lease.purpose !== WORKER_PURPOSE) return undefined;
+    if (lease === undefined || lease.tenant !== tenant || lease.purpose !== WORKER_PURPOSE) return undefined;
     return snapshot(lease);
   }
 
@@ -424,8 +427,12 @@ export class WorkerOperations {
   }
 
   async releaseWorker(input: { tenant: string; leaseId: string }): Promise<WorkerReleaseResult> {
+    const tenant = input.tenant.trim();
+    if (tenant === "") {
+      return { found: false, released: false, already_released: false, certainty: "KNOWN", state: null };
+    }
     const lease = this.store.getLease(input.leaseId);
-    if (lease === undefined || lease.tenant !== input.tenant || lease.purpose !== WORKER_PURPOSE) {
+    if (lease === undefined || lease.tenant !== tenant || lease.purpose !== WORKER_PURPOSE) {
       return { found: false, released: false, already_released: false, certainty: "KNOWN", state: null };
     }
     if (lease.state === "Released") {
@@ -441,7 +448,7 @@ export class WorkerOperations {
     return {
       found: true,
       released,
-      already_released: result.status === "not_found",
+      already_released: false,
       certainty: current?.state === "Releasing" ? "UNKNOWN" : "KNOWN",
       state: current?.state ?? null,
     };
