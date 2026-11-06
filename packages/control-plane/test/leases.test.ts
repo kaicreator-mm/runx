@@ -414,6 +414,12 @@ describe("C02-A trusted Cell plan persistence and pre-acquire capability gate", 
       id: "proxy-main", purpose: "http", listenHost: "10.12.1.7", listenPort: 3128,
       workerProxyUrl: "http://10.12.1.7:3128/", allowedCidrs: ["10.12.0.0/16"],
       readiness: { path: "/health", intervalSeconds: 3 },
+    }, {
+      // C03: woodpecker Cell plans require an HTTPS proxy endpoint — the
+      // worker admission gate proves the HTTPS CONNECT path before registration.
+      id: "proxy-main-tls", purpose: "https", listenHost: "10.12.1.8", listenPort: 3129,
+      workerProxyUrl: "http://10.12.1.8:3129/", allowedCidrs: ["10.12.0.0/16"],
+      readiness: { path: "/health", intervalSeconds: 3 },
     }],
   });
   const config = {
