@@ -233,6 +233,9 @@ function assertNoTrustedEnvOverride(
     "ECF_CELL_ID", "ECF_CELL_CONFIG_REVISION", "ECF_CELL_PROXY_HTTPS_URL",
     "ECF_WORKER_READINESS_ENABLED", "ECF_WORKER_READINESS_TIMEOUT_MS",
     "ECF_WORKER_READINESS_BACKOFF_BASE_MS", "ECF_WORKER_READINESS_BACKOFF_MAX_MS",
+    // Do not let caller env redirect the Docker backend away from the Engine
+    // whose readiness was checked by the bootstrap script.
+    "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH",
   ]);
   const attempted = Object.keys(spec.env).find((key) => reserved.has(key.toUpperCase()));
   if (attempted) {

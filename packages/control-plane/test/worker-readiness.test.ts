@@ -116,6 +116,10 @@ describe("workerReadinessEnvFromPlan", () => {
     expect(() => assertNoCallerWorkerReadinessOverride({ NO_PROXY: "cp.internal" }, trusted)).not.toThrow();
     expect(() => assertNoCallerWorkerReadinessOverride({ ECF_CELL_ID: "attacker-cell" }, trusted))
       .toThrow(/reserved by the trusted Cell worker-readiness plan/i);
+    for (const key of ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"]) {
+      expect(() => assertNoCallerWorkerReadinessOverride({ [key]: "caller-selected-endpoint" }, trusted))
+        .toThrow(/reserved by the trusted Cell worker-readiness plan/i);
+    }
     expect(() => assertNoCallerWorkerReadinessOverride({ HTTPS_PROXY: "http://legacy:3128/" }, {})).not.toThrow();
   });
 

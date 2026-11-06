@@ -414,6 +414,14 @@ describe("C03 trusted Cell proxy bootstrap", () => {
     expect(() => renderPoolCommand(spec({ env: { ECF_CELL_ID: "attacker-cell" } }), trustedEnv)).toThrow(EcfError);
   });
 
+  it("rejects caller Docker endpoint/context overrides when trusted readiness is active", () => {
+    for (const key of ["DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"]) {
+      const input = spec({ env: { [key]: "caller-selected-endpoint" } });
+      expect(() => renderUserData(input, trustedEnv)).toThrow(EcfError);
+      expect(() => renderPoolCommand(input, trustedEnv)).toThrow(EcfError);
+    }
+  });
+
   it("keeps legacy request-owned proxy env compatible when no trusted Cell plan exists", () => {
     const legacy = spec({ env: { HTTPS_PROXY: "http://legacy-proxy:3128/" } });
     expect(() => renderUserData(legacy)).not.toThrow();

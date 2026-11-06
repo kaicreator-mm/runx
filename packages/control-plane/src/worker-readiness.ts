@@ -91,6 +91,13 @@ export function assertNoCallerWorkerReadinessOverride(
     "ECF_WORKER_READINESS_TIMEOUT_MS",
     "ECF_WORKER_READINESS_BACKOFF_BASE_MS",
     "ECF_WORKER_READINESS_BACKOFF_MAX_MS",
+    // Docker backend endpoint/context must remain the same local Engine that
+    // the bootstrap runtime probe validates and whose socket is mounted.
+    "DOCKER_HOST",
+    "DOCKER_CONTEXT",
+    "DOCKER_CONFIG",
+    "DOCKER_TLS_VERIFY",
+    "DOCKER_CERT_PATH",
   ]);
   const attempted = Object.keys(requestEnv).find((key) => forbidden.has(key.toUpperCase()));
   if (attempted) {
