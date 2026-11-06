@@ -252,7 +252,10 @@ export function createWorkerOperationTools(
         certainty: CERTAINTY,
         state: LEASE_STATE.nullable(),
       },
-      run: async (args) => operations.releaseWorker({ tenant, leaseId: String(args["lease_id"]) }),
+      run: async (args) => {
+        const result = await operations.releaseWorker({ tenant, leaseId: String(args["lease_id"]) });
+        return { ...result };
+      },
     },
   ];
 }
