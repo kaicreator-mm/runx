@@ -207,6 +207,30 @@ export class LeaseManager {
     return lease;
   }
 
+  /**
+   * Attach one ranked provider offer to a write-ahead worker lease. This is a
+   * Requested-only admission step; it performs no provider effect and keeps
+   * offer identity inside the canonical lease row before acquire begins.
+   */
+  bindWorkerOffer(leaseId: string, offer: ComputeOffer): LeaseRecord {
+    const lease = this.get(leaseId);
+    if (lease.state !== "Requested" || lease.offer != null) {
+      throw new EcfError("conflict", "worker offer can only be bound once to a Requested lease");
+    }
+    const plan = lease.worker_launch_plan;
+    if (plan == null || offer.provider !== lease.provider || offer.region !== lease.region ||
+        (plan.topology.zone != null && offer.zone !== plan.topology.zone)) {
+      throw new EcfError("validation", "provider offer conflicts with the trusted Cell lease plan");
+    }
+    this.store.updateLease(leaseId, {
+      account: offer.account,
+      billing: offer.billing,
+      zone: offer.zone === "" ? null : offer.zone,
+      offer,
+    }, this.clock());
+    return this.get(leaseId);
+  }
+
   /** The deterministic provider client token for this lease (§17.1). */
   acquireToken(leaseId: string): string {
     return leaseAcquireToken(this.get(leaseId));
