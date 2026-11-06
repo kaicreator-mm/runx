@@ -61,6 +61,14 @@ export const AgentConfigSchema = z.object({
   worker_readiness_backoff_base_ms: z.number().int().min(100).max(30_000).default(1_000),
   worker_readiness_backoff_max_ms: z.number().int().min(1_000).max(300_000).default(30_000),
 }).superRefine((config, ctx) => {
+  if ((config.cell_id || config.cell_config_revision || config.cell_proxy_https_url) &&
+      !config.worker_readiness_enabled) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["worker_readiness_enabled"],
+      message: "trusted Cell identity cannot disable worker readiness",
+    });
+  }
   if (config.worker_readiness_enabled) {
     if (!config.cell_id) ctx.addIssue({ code: "custom", path: ["cell_id"], message: "Cell id is required when worker readiness is enabled" });
     if (!config.cell_config_revision) ctx.addIssue({ code: "custom", path: ["cell_config_revision"], message: "Cell config revision is required when worker readiness is enabled" });
@@ -124,6 +132,13 @@ const NUMERIC_FIELDS: ReadonlySet<string> = new Set([
 
 const BOOLEAN_FIELDS: ReadonlySet<string> = new Set(["worker_readiness_enabled"]);
 const CONFIG_FIELDS: ReadonlySet<string> = new Set(Object.values(AGENT_ENV_MAP));
+// Trusted worker fields are provisioned by the immutable lease bootstrap; flags
+// may not turn off readiness or redirect its Cell/proxy identity.
+const TRUSTED_WORKER_FIELDS: ReadonlySet<string> = new Set([
+  "cell_id", "cell_config_revision", "cell_proxy_https_url",
+  "worker_readiness_enabled", "worker_readiness_timeout_ms",
+  "worker_readiness_backoff_base_ms", "worker_readiness_backoff_max_ms",
+]);
 
 /** Loose token payload without HMAC verification (agent side; see header). */
 export interface AgentTokenParts {
@@ -179,6 +194,9 @@ export function loadAgentConfig(
     const field = key.replace(/-/g, "_");
     if (!CONFIG_FIELDS.has(field)) {
       throw new EcfError("validation", `unknown agent flag: --${key}`);
+    }
+    if (TRUSTED_WORKER_FIELDS.has(field)) {
+      throw new EcfError("validation", "trusted Cell worker readiness cannot be overridden via CLI flags");
     }
     raw[field] = value;
   }
