@@ -279,6 +279,17 @@ export class WorkerOperations {
       this.leases.recordLaunchMaterialError(current.lease_id, "write-ahead lease has no trusted WorkerLaunchPlan");
       return this.leases.get(current.lease_id);
     }
+    const pinnedImageRef = current.node_image;
+    const pinnedImage = pinnedImageRef == null
+      ? undefined
+      : this.nodeImages.revision(pinnedImageRef.revision_id);
+    if (pinnedImageRef == null || !imageSupportsPlan(pinnedImage, plan)) {
+      this.leases.recordLaunchMaterialError(current.lease_id, "write-ahead NodeImageRevision is missing or lacks trusted Cell capabilities");
+      return this.leases.get(current.lease_id);
+    }
+    // Resolve every candidate against the image revision already persisted in
+    // Requested. A later active-image rotation must never change this request.
+    const pinnedRegistry = new NodeImageRegistry([pinnedImage], pinnedImage.revision_id);
     const requirement = safeRequirement(plan, {
       maxSeconds: current.ttl_seconds,
       interruptible: current.interruptible,
@@ -318,17 +329,15 @@ export class WorkerOperations {
         }
         if (!inStock) continue;
 
-        const imageRef = this.nodeImages.refFor(offer.provider, offer.region);
-        if (imageRef == null) continue;
-        const image = this.nodeImages.revision(imageRef.revision_id);
-        if (!imageSupportsPlan(image, plan)) continue;
+        const imageRef = pinnedRegistry.refFor(offer.provider, offer.region);
+        if (imageRef == null || imageRef.provider_image_id !== pinnedImageRef.provider_image_id) continue;
 
         current = this.leases.get(lease.lease_id);
         if (current.state !== "Requested") return current;
         if (current.offer != null) return this.acquirePersistedRequested(current);
 
         try {
-          const bound = this.leases.bindWorkerOfferWithImage(lease.lease_id, { offer, nodeImage: imageRef });
+          const bound = this.leases.bindWorkerOfferWithImage(lease.lease_id, { offer, nodeImage: pinnedImageRef });
           return await this.acquirePersistedRequested(bound, stage);
         } catch (error) {
           const latest = this.leases.get(lease.lease_id);
