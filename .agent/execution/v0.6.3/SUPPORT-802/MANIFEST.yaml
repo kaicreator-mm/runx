@@ -1,0 +1,70 @@
+schema: ads/execution-pack/v1
+pack_id: runx-v063-support-802-agentconfig-contract-84040564-r1
+task_id: SUPPORT-802
+repository: kaicreator-mm/runx
+version: v0.6.3
+parent_issue: "#631"
+task_issue: "#802"
+source_task: "#655"
+integration_target: version/v0.6.3
+base_sha: 840405649054e9f6703dc4e7aad2a54d04f913fe
+base_tree: e3a1942577129f4b0bbffeb177dd87b6ba28d93c
+task_pack_ref: kaicreator-mm/runx#802
+task_pack_path: .agent/execution/v0.6.3/SUPPORT-802/TASK-PACK.yaml
+task_pack_blob: 8c7fa45687eca205c579460bea0fd0a8c98e5878
+frozen_task_pack_blob: 8c7fa45687eca205c579460bea0fd0a8c98e5878
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+source_inventory: kaicreator-mm/runx#802@6688516483
+owner_scope_authorization: "Current Project Owner instruction in ChatGPT on 2026-11-06: continue Runx v0.6.3 using optimized ADS #1359 Delivery-First execution."
+branch: task/v0.6.3-support-802-agentconfig-contract-r1
+execution_profile: LOCAL_BUILDER
+execution_environment: LOCAL
+claim_policy: accepted_claim_required_before_source_mutation
+review_policy: independent_exact_sha_required
+one_writer: true
+allowed_changes:
+  - packages/cli/src/agent-config.ts
+  - packages/cli/test/agent-config.test.ts
+  - packages/cli/src/e2e.ts
+  - packages/cli/src/local-nodes.ts
+  - packages/cli/test/critical-journeys.test.ts
+forbidden_changes:
+  - packages/node-agent/**
+  - packages/control-plane/**
+  - packages/woodpecker/**
+  - .woodpecker/**
+  - provider/cloud/SSH/Host/production configuration
+  - scripts/**
+  - unrelated packages, tests or documentation
+  - main
+  - release
+  - deployment
+acceptance:
+  - "All three CLI AgentConfig construction sites use the shared factory."
+  - "Factory calls the existing exported AgentConfigSchema.parse; readiness defaults are not duplicated."
+  - "Explicit agent identity and lease_id=null are preserved."
+  - "Schema defaults resolve readiness to false/5000/1000/30000."
+  - "Explicit valid readiness values are preserved and invalid trusted Cell readiness is rejected."
+  - "No C03/node-agent/control-plane/provider/CI workflow paths change."
+  - "All affected package tests and recursive workspace typecheck pass on the final exact SHA."
+required_gates:
+  pre_ci:
+    - "Node v24.21.0 / pnpm 10.15.1 frozen install."
+    - "TypeScript AST/syntax preflight on all changed TypeScript files."
+    - "pnpm --filter @ecf/cli typecheck"
+    - "pnpm --filter @ecf/node-agent typecheck"
+    - "pnpm -r typecheck"
+  focused:
+    - "pnpm --filter @ecf/cli test"
+    - "pnpm --filter @ecf/node-agent test"
+  final:
+    - "Independent Exact-SHA review after Builder delivery."
+    - "Canonical version/v0.6.3 Woodpecker v06-release-regression SUCCESS after version integration."
+ci: "do not trigger before syntax, affected typechecks, recursive workspace typecheck, package tests and independent exact-SHA review PASS"
+merge: "version/v0.6.3 only after review and required gates; no main merge"
+release: NOT_AUTHORIZED
+deployment: NOT_AUTHORIZED
+effects:
+  - source and deterministic tests only
+  - no live cloud/provider/SSH/Host/production effects
+  - no paid API

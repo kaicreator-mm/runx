@@ -55,6 +55,7 @@ import {
 } from "@ecf/node-agent";
 import type { AgentConfig, JobGateBoundary, RunOptions, RunResult } from "@ecf/node-agent";
 import { createAdminServer } from "@ecf/admin";
+import { createAgentConfig } from "../src/agent-config.ts";
 import { CliConfigSchema } from "../src/config.ts";
 import { buildSystem } from "../src/compose.ts";
 import type { System } from "../src/compose.ts";
@@ -239,7 +240,7 @@ class ConvergedHostExecutor {
 }
 
 function agentConfigFor(cpUrl: string, token: string, workDir: string): AgentConfig {
-  return {
+  return createAgentConfig({
     control_plane_url: cpUrl,
     agent_token: token,
     agent_id: "int001-agent",
@@ -254,7 +255,7 @@ function agentConfigFor(cpUrl: string, token: string, workDir: string): AgentCon
     internal_cidrs: [],
     log_flush_ms: 50,
     log_chunk_max_bytes: 4096,
-  };
+  });
 }
 
 /**
