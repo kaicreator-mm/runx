@@ -237,7 +237,7 @@ export class LeaseManager {
    * asynchronous offer/stock lookup; this synchronous CAS-like operation
    * makes concurrent retries converge on the same immutable placement.
    */
-  bindWorkerOffer(
+  bindWorkerOfferWithImage(
     leaseId: string,
     input: { offer: ComputeOffer; nodeImage: NodeImageRevisionRef },
   ): LeaseRecord {
