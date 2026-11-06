@@ -186,6 +186,55 @@ describe("M04 WorkerOperations", () => {
     }
   });
 
+  it("rejects fixed-billing offers from the elastic worker path", async () => {
+    harness.offerEngine.offers = [makeOffer({
+      offer_id: "invalid-fixed-elastic",
+      billing: "fixed",
+      resource_class: "elastic",
+    })];
+
+    const result = await operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-fixed-billing-negative",
+      maxSeconds: 600,
+    });
+
+    expect(result.worker.state).toBe("Failed");
+    expect(harness.engine.callsOf("acquire")).toHaveLength(0);
+  });
+
+  it("treats provider not_found as a successful first release, not a replay", async () => {
+    const created = await operations.createWorker({
+      tenant: TENANT,
+      requestKey: "worker-release-not-found-1",
+      maxSeconds: 600,
+    });
+    harness.engine.releaseResults.push({ status: "not_found" });
+
+    const firstRelease = await operations.releaseWorker({
+      tenant: TENANT,
+      leaseId: created.worker.lease_id,
+    });
+    expect(firstRelease).toMatchObject({
+      found: true,
+      released: true,
+      already_released: false,
+      certainty: "KNOWN",
+      state: "Released",
+    });
+
+    const replay = await operations.releaseWorker({
+      tenant: TENANT,
+      leaseId: created.worker.lease_id,
+    });
+    expect(replay).toMatchObject({
+      found: true,
+      released: true,
+      already_released: true,
+      state: "Released",
+    });
+  });
+
   it("scopes status and bounded list to the trusted tenant and makes release idempotent", async () => {
     const created = await operations.createWorker({
       tenant: TENANT,
@@ -203,10 +252,11 @@ describe("M04 WorkerOperations", () => {
 
     expect(operations.statusWorker({ tenant: "tenant-foreign", leaseId: created.worker.lease_id })).toBeUndefined();
     expect(operations.statusWorker({ tenant: TENANT, leaseId: foreign.lease_id })).toBeUndefined();
+    expect(operations.statusWorker({ tenant: ` ${TENANT} `, leaseId: created.worker.lease_id })).toBeDefined();
     expect(operations.listWorkers({ tenant: TENANT, limit: 10 }).items.map((item) => item.lease_id))
       .toEqual([created.worker.lease_id]);
 
-    const released = await operations.releaseWorker({ tenant: TENANT, leaseId: created.worker.lease_id });
+    const released = await operations.releaseWorker({ tenant: ` ${TENANT} `, leaseId: created.worker.lease_id });
     expect(released).toMatchObject({ found: true, released: true, certainty: "KNOWN", state: "Released" });
     const repeated = await operations.releaseWorker({ tenant: TENANT, leaseId: created.worker.lease_id });
     expect(repeated).toMatchObject({ found: true, released: true, already_released: true, state: "Released" });
