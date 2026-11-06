@@ -69,9 +69,19 @@ describe("workerReadinessEnvFromPlan", () => {
     expect(Object.keys(env)).not.toContain("ECF_AGENT_SECRET");
   });
 
-  it("keeps legacy non-proxy plans on the empty readiness envelope", () => {
-    const plan = buildWorkerLaunchPlan({ profile: profile([]), leaseId: "lease-legacy-1" });
-    expect(workerReadinessEnvFromPlan({ plan, leaseId: "lease-legacy-1" })).toEqual({});
+  it("fails closed for a Cell-bound plan without the required HTTPS proxy endpoint", () => {
+    const plan = buildWorkerLaunchPlan({ profile: profile([]), leaseId: "lease-no-proxy" });
+    expect(() => workerReadinessEnvFromPlan({ plan, leaseId: "lease-no-proxy" }))
+      .toThrow(/must include an HTTPS proxy endpoint/i);
+  });
+
+  it("clears caller HTTP proxy variables when the trusted Cell plan has no HTTP proxy", () => {
+    const plan = buildWorkerLaunchPlan({ profile: profile([httpsProxy]), leaseId: "lease-https-only" });
+    const env = workerReadinessEnvFromPlan({ plan, leaseId: "lease-https-only" });
+    expect(env.HTTP_PROXY).toBe("");
+    expect(env.http_proxy).toBe("");
+    expect(env.HTTPS_PROXY).toBe(httpsProxy.workerProxyUrl);
+    expect(env.https_proxy).toBe(httpsProxy.workerProxyUrl);
   });
 
   it("rejects a plan bound to another lease", () => {

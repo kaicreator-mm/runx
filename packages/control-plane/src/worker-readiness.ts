@@ -20,9 +20,8 @@ export interface WorkerReadinessEnvOptions {
 /**
  * Build immutable worker env from the exact persisted plan.
  *
- * A plan without private proxy endpoints remains a legacy non-Cell bootstrap.
- * Once a proxy is configured, HTTPS_PROXY is mandatory because the worker
- * admission gate proves an HTTPS CONNECT path before the agent can register.
+ * A WorkerLaunchPlan is Cell-bound. C03 requires its HTTPS proxy endpoint;
+ * only leases without a persisted Cell plan remain on the legacy non-Cell path.
  */
 export function workerReadinessEnvFromPlan(
   options: WorkerReadinessEnvOptions,
@@ -30,7 +29,9 @@ export function workerReadinessEnvFromPlan(
   // The existing C02 compiler verifies the snapshot digest and lease identity;
   // do not import C02's private parser or rebuild authority from request env.
   const proxy = compileCellProxyLaunchPlanFromWorkerPlan(options.plan, options.leaseId);
-  if (proxy == null) return Object.freeze({});
+  if (proxy == null) {
+    throw new EcfError("validation", "trusted Cell WorkerLaunchPlan must include an HTTPS proxy endpoint for worker readiness");
+  }
   const plan = WorkerLaunchPlanSchema.parse(options.plan);
 
   const httpsProxy = proxy.workerEnv.HTTPS_PROXY;
@@ -51,10 +52,12 @@ export function workerReadinessEnvFromPlan(
     throw new EcfError("validation", "worker readiness backoff max must be >= base and <= 300000 ms");
   }
 
-  const httpProxy = proxy.workerEnv.HTTP_PROXY;
+  const httpProxy = proxy.workerEnv.HTTP_PROXY ?? "";
   return Object.freeze({
     ...proxy.workerEnv,
-    ...(httpProxy != null ? { http_proxy: httpProxy } : {}),
+    HTTP_PROXY: httpProxy,
+    http_proxy: httpProxy,
+    HTTPS_PROXY: httpsProxy,
     https_proxy: httpsProxy,
     ALL_PROXY: httpsProxy,
     all_proxy: httpsProxy,

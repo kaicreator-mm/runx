@@ -976,6 +976,14 @@ describe("C03 trusted Cell plan handoff to Woodpecker pool", () => {
     const row = h.store.getWoodpeckerLease(leaseId);
     const job = h.jobs.get(row?.job_id as string);
     const command = job.spec.execution.command[2] as string;
+    const dockerRun = command.indexOf("docker run --pull=never -d --rm");
+    expect(dockerRun).toBeGreaterThan(0);
+    expect(command.indexOf("worker_readiness_ok")).toBeGreaterThanOrEqual(0);
+    expect(command.indexOf("worker_readiness_ok")).toBeLessThan(dockerRun);
+    for (const stage of ["proxy_https_connect", "controller_tcp", "runtime_capability"]) {
+      expect(command.slice(0, dockerRun)).toContain(`stage=${stage}`);
+    }
+    expect(command.slice(0, dockerRun)).not.toContain("10.12.1.8");
     expect(command).toContain("-e HTTPS_PROXY='http://10.12.1.8:3129/'");
     expect(command).toContain("-e https_proxy='http://10.12.1.8:3129/'");
     expect(command).toContain("-e ALL_PROXY='http://10.12.1.8:3129/'");
@@ -1063,6 +1071,7 @@ describe("C03 elastic renderer Woodpecker-agent admission gate", () => {
       expect(ud).toContain(`stage=${stage}`);
     }
     expect(ud).toContain("worker_readiness_exhausted stage=$stage attempts=3");
+    expect(ud).toContain('while [ "$attempt" -le 3 ]; do\n    stage=proxy_https_connect');
     // readiness bounds are projected from the trusted env, never caller input
     expect(ud).toContain("export ECF_WORKER_READINESS_TIMEOUT_MS='5000'");
     expect(ud).toContain("export ECF_WORKER_READINESS_BACKOFF_MAX_MS='30000'");

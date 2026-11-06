@@ -218,6 +218,48 @@ function shQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+/** Fail-closed fixed-pool gate for the actual Woodpecker controller and Docker runtime. */
+function renderPoolReadinessGate(controllerUrl: string): string {
+  return [
+    "set -eu",
+    'if [ "${ECF_WORKER_READINESS_ENABLED:-0}" = "1" ]; then',
+    '  timeout_ms="${ECF_WORKER_READINESS_TIMEOUT_MS:-5000}"',
+    '  timeout_s="$(printf \'%d.%03d\' "$(( timeout_ms / 1000 ))" "$(( timeout_ms % 1000 ))")"',
+    '  runtime_timeout_s=$(( (timeout_ms + 999) / 1000 ))',
+    '  base_ms="${ECF_WORKER_READINESS_BACKOFF_BASE_MS:-1000}"',
+    '  max_ms="${ECF_WORKER_READINESS_BACKOFF_MAX_MS:-30000}"',
+    `  controller_url=${shQuote(controllerUrl)}`,
+    '  if [ -z "${HTTPS_PROXY:-}" ] || ! command -v curl >/dev/null 2>&1; then',
+    '    echo "ecf-bootstrap: worker_readiness_failed stage=proxy_https_connect reason=gate_unavailable" >&2',
+    '    exit 1',
+    '  fi',
+    '  attempt=1',
+    '  ready=0',
+    '  stage=proxy_https_connect',
+    '  while [ "$attempt" -le 3 ]; do',
+    '    stage=proxy_https_connect',
+    '    code="$(curl --proxy "$HTTPS_PROXY" --proxytunnel -sS -o /dev/null --connect-timeout "$timeout_s" --max-time "$timeout_s" -w \'%{http_connect}\' "$controller_url" 2>/dev/null)" || true',
+    '    case "$code" in 2??) proxy_ok=1;; *) proxy_ok=0;; esac',
+    '    if [ "$proxy_ok" = 1 ]; then',
+    '      stage=controller_tcp',
+    '      t="$(curl -x "" -sS -o /dev/null --connect-timeout "$timeout_s" --max-time "$timeout_s" -w \'%{time_connect}\' "$controller_url" 2>/dev/null)" || true',
+    '      case "$t" in ""|0|0.000000) controller_ok=0;; *) controller_ok=1;; esac',
+    '      if [ "$controller_ok" = 1 ]; then',
+    '        stage=runtime_capability',
+    '        runtime_version="$(timeout "$runtime_timeout_s" docker version --format "{{.Server.Version}}" 2>/dev/null)" || runtime_version=""',
+    '        if [ -n "$runtime_version" ]; then ready=1; echo "ecf-bootstrap: worker_readiness_ok attempts=$attempt" >&2; break; fi',
+    '      fi',
+    '    fi',
+    '    wait_ms=$(( base_ms * (1 << (attempt - 1)) ))',
+    '    [ "$wait_ms" -gt "$max_ms" ] && wait_ms="$max_ms"',
+    '    echo "ecf-bootstrap: worker_readiness_failed stage=$stage attempt=$attempt retry_after_ms=$wait_ms" >&2',
+    '    if [ "$attempt" -lt 3 ]; then sleep "$(( wait_ms / 1000 )).$(printf "%03d" "$(( wait_ms % 1000 ))")" 2>/dev/null || sleep 1; fi',
+    '    attempt=$(( attempt + 1 ))',
+    '  done',
+    '  if [ "$ready" -ne 1 ]; then echo "ecf-bootstrap: worker_readiness_exhausted stage=$stage attempts=3" >&2; exit 1; fi',
+    'fi',
+  ].join("\n");
+}
 /**
  * The container-run one-liner for the internal launcher job: starts the
  * digest-pinned woodpecker-agent detached on the pool node. G3: refuses
@@ -255,7 +297,10 @@ export function renderWoodpeckerPoolCommand(
   }
   parts.push(shQuote(`${bp.agent_image}@${bp.agent_image_digest}`));
   parts.push("agent");
-  return parts.join(" ");
+  const command = parts.join(" ");
+  return trustedEnv.ECF_WORKER_READINESS_ENABLED === "1"
+    ? `${renderPoolReadinessGate(bp.woodpecker_server)}\n${command}`
+    : command;
 }
 
 /**
@@ -374,21 +419,24 @@ export function renderElasticAgentUserData(
     "}",
     "ecf_worker_readiness_gate() {",
     "  local controller_url=\"$1\"",
-    "  local timeout_s=$(( ${ECF_WORKER_READINESS_TIMEOUT_MS:-5000} / 1000 ))",
+    "  local timeout_ms=\"${ECF_WORKER_READINESS_TIMEOUT_MS:-5000}\"",
+    "  local timeout_s runtime_timeout_s",
+    "  timeout_s=\"$(printf '%d.%03d' \"$(( timeout_ms / 1000 ))\" \"$(( timeout_ms % 1000 ))\")\"",
+    "  runtime_timeout_s=$(( (timeout_ms + 999) / 1000 ))",
     "  local base_ms=\"${ECF_WORKER_READINESS_BACKOFF_BASE_MS:-1000}\" max_ms=\"${ECF_WORKER_READINESS_BACKOFF_MAX_MS:-30000}\"",
     "  local attempt=1 stage=proxy_https_connect wait_ms=0",
-    "  [ \"$timeout_s\" -lt 1 ] && timeout_s=1",
     "  if [ -z \"${HTTPS_PROXY:-}\" ] && [ -z \"${HTTP_PROXY:-}\" ]; then return 0; fi",
     "  if [ -z \"$controller_url\" ] || ! command -v curl >/dev/null 2>&1; then",
     "    echo \"ecf-bootstrap: worker_readiness_failed stage=proxy_https_connect reason=gate_unavailable\" >&2",
     "    return 1",
     "  fi",
     "  while [ \"$attempt\" -le 3 ]; do",
+    "    stage=proxy_https_connect",
     "    if ecf_readiness_proxy_connect \"$controller_url\" \"$timeout_s\"; then",
     "      stage=controller_tcp",
     "      if ecf_readiness_controller_tcp \"$controller_url\" \"$timeout_s\"; then",
     "        stage=runtime_capability",
-    "        if ecf_readiness_runtime_capability \"$timeout_s\"; then",
+    "        if ecf_readiness_runtime_capability \"$runtime_timeout_s\"; then",
     "          echo \"ecf-bootstrap: worker_readiness_ok attempts=$attempt\" >&2",
     "          return 0",
     "        fi",

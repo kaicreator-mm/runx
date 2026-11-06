@@ -59,7 +59,7 @@ export const AgentConfigSchema = z.object({
   worker_readiness_enabled: z.boolean().default(false),
   worker_readiness_timeout_ms: z.number().int().min(100).max(30_000).default(5_000),
   worker_readiness_backoff_base_ms: z.number().int().min(100).max(30_000).default(1_000),
-  worker_readiness_backoff_max_ms: z.number().int().min(1_000).max(300_000).default(30_000),
+  worker_readiness_backoff_max_ms: z.number().int().min(100).max(300_000).default(30_000),
 }).superRefine((config, ctx) => {
   if ((config.cell_id || config.cell_config_revision || config.cell_proxy_https_url) &&
       !config.worker_readiness_enabled) {

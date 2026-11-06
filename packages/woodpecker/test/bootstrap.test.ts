@@ -404,6 +404,20 @@ describe("C03 trusted Cell proxy bootstrap", () => {
     expect(renderPoolCommand(legacy)).toContain("HTTPS_PROXY='http://legacy-proxy:3128/'");
   });
 
+  it("hard-gates fixed-pool Woodpecker registration before the container starts", () => {
+    const command = renderPoolCommand(spec(), trustedEnv);
+    const dockerRun = command.indexOf("docker run --pull=never --rm");
+    expect(dockerRun).toBeGreaterThan(0);
+    expect(command.indexOf("worker_readiness_ok")).toBeGreaterThanOrEqual(0);
+    expect(command.indexOf("worker_readiness_ok")).toBeLessThan(dockerRun);
+    for (const stage of ["proxy_https_connect", "controller_tcp", "runtime_capability"]) {
+      expect(command.slice(0, dockerRun)).toContain(`stage=${stage}`);
+    }
+    expect(command.slice(0, dockerRun)).not.toContain("10.12.1.8");
+    expect(command.slice(0, dockerRun)).not.toContain("agent-token-xyz");
+    expect(command.slice(0, dockerRun)).toContain("controller_url='https://wp.example.com'");
+  });
+
   it("hard-gates agent admission: readiness probes run fail-closed before any agent start", () => {
     const ud = renderUserData(spec(), trustedEnv);
     const probeStart = ud.indexOf("ecf_readiness_proxy_connect() {");
@@ -421,6 +435,7 @@ describe("C03 trusted Cell proxy bootstrap", () => {
       expect(ud).toContain(`stage=${stage}`);
     }
     expect(ud).toContain("worker_readiness_exhausted stage=$stage attempts=3");
+    expect(ud).toContain('while [ "$attempt" -le 3 ]; do\n    stage=proxy_https_connect');
     // readiness bounds are projected from the trusted env, not caller input
     expect(ud).toContain("export ECF_WORKER_READINESS_TIMEOUT_MS='5000'");
     expect(ud).toContain("export ECF_WORKER_READINESS_BACKOFF_MAX_MS='30000'");

@@ -217,6 +217,16 @@ describe("C03 trusted worker readiness config", () => {
     }
   });
 
+  it("accepts the full bounded backoff range emitted by the trusted plan compiler", () => {
+    const cfg = loadAgentConfig({
+      ...CELL_ENV,
+      ECF_WORKER_READINESS_BACKOFF_BASE_MS: "100",
+      ECF_WORKER_READINESS_BACKOFF_MAX_MS: "500",
+    });
+    expect(cfg.worker_readiness_backoff_base_ms).toBe(100);
+    expect(cfg.worker_readiness_backoff_max_ms).toBe(500);
+  });
+
   it("accepts only explicit boolean readiness values", () => {
     expect(loadAgentConfig({ ...BASE_ENV, ECF_WORKER_READINESS_ENABLED: "false" }).worker_readiness_enabled).toBe(false);
     expect(() => loadAgentConfig({ ...BASE_ENV, ECF_WORKER_READINESS_ENABLED: "sometimes" })).toThrow(/true\/false or 1\/0/i);
