@@ -96,7 +96,7 @@ describe("M04 worker MCP tools", () => {
     expect(operations.releaseWorker).toHaveBeenCalledWith({ tenant: TENANT, leaseId: worker.lease_id });
   });
 
-  it("rejects caller-supplied tenant, provider, Cell, image, credentials and launch-plan authority", () => {
+  it("rejects caller-supplied tenant, identity-assertion, provider, Cell, image, credentials and launch-plan authority", () => {
     const tools = createWorkerOperationTools({
       createWorker: vi.fn(async () => ({ kind: "created" as const, worker })),
       statusWorker: vi.fn(() => worker),
@@ -117,6 +117,10 @@ describe("M04 worker MCP tools", () => {
     expect(createSchema.safeParse({ request_key: "r1", max_seconds: 600 }).success).toBe(true);
     for (const authority of [
       { tenant: "tenant-attacker" },
+      { authenticated_principal_tenant: "tenant-attacker" },
+      { authenticatedPrincipalTenant: "tenant-attacker" },
+      { signed_assertion_tenant: "tenant-attacker" },
+      { signedAssertionTenant: "tenant-attacker" },
       { provider: "attacker-cloud" },
       { region: "attacker-region" },
       { cell_id: "attacker-cell" },
