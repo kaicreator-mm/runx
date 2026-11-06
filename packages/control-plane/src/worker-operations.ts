@@ -423,7 +423,7 @@ export class WorkerOperations {
     if (lease.state === "Released") {
       return { found: true, released: true, already_released: true, certainty: "KNOWN", state: "Released" };
     }
-    if (lease.state === "Acquiring" && lease.resource_class !== "fixed_pool") {
+    if (lease.state === "Acquiring") {
       // F-C07: never release a resource whose acquire response may have been lost.
       return { found: true, released: false, already_released: false, certainty: "UNKNOWN", state: "Acquiring" };
     }
