@@ -64,6 +64,7 @@ export interface WorkerSnapshot {
   cell_config_revision: string | null;
   created_at: string;
   updated_at: string;
+  last_error: string | null;
 }
 
 export interface WorkerListPage {
@@ -86,7 +87,7 @@ export interface WorkerReleaseResult {
 }
 
 function liveIdempotencyKey(tenant: string, requestKey: string): string {
-  return "worker:" + tenant + ":" + requestKey;
+  return "worker:" + tenant.length + ":" + tenant + ":" + requestKey;
 }
 
 function snapshot(lease: LeaseRecord): WorkerSnapshot {
@@ -108,6 +109,7 @@ function snapshot(lease: LeaseRecord): WorkerSnapshot {
     cell_config_revision: lease.cell_config_revision ?? null,
     created_at: lease.created_at,
     updated_at: lease.updated_at,
+    last_error: lease.last_error ?? null,
   };
 }
 
@@ -204,32 +206,11 @@ export class WorkerOperations {
       throw new EcfError("validation", "worker max_seconds must be an integer from 30 to 604800");
     }
     const interruptible = input.interruptible ?? true;
-    const key = liveIdempotencyKey(tenant, requestKey);
-    const inFlight = this.inFlightCreates.get(key);
-    if (inFlight !== undefined) {
-      if (inFlight.maxSeconds !== input.maxSeconds || inFlight.interruptible !== interruptible) {
-        throw new EcfError("conflict", "worker request key was already used with different immutable inputs");
-      }
-      const replay = await inFlight.promise;
-      return { kind: "replay", worker: replay.worker };
-    }
-    const normalized: CreateWorkerInput = { tenant, requestKey, maxSeconds: input.maxSeconds, interruptible };
-    const promise = this.createWorkerOnce(normalized);
-    this.inFlightCreates.set(key, { maxSeconds: input.maxSeconds, interruptible, promise });
-    try {
-      return await promise;
-    } finally {
-      if (this.inFlightCreates.get(key)?.promise === promise) this.inFlightCreates.delete(key);
-    }
-  }
-
-  private async createWorkerOnce(input: CreateWorkerInput): Promise<WorkerCreateResult> {
-    const tenant = input.tenant.trim();
-    const requestKey = input.requestKey.trim();
-    const interruptible = input.interruptible ?? true;
     const idempotencyKey = liveIdempotencyKey(tenant, requestKey);
 
-    // Synchronous durable lookup + write-ahead insert happen before any await.
+    // The lookup and Requested write-ahead reservation are synchronous and
+    // complete before the first await. Concurrent retries therefore observe
+    // the same durable lease even while offer discovery is still in flight.
     const existing = this.store.findLiveLeaseByIdempotencyKey(idempotencyKey, WORKER_PURPOSE);
     if (existing !== undefined) {
       if (existing.tenant !== tenant || existing.purpose !== WORKER_PURPOSE) {
@@ -238,7 +219,7 @@ export class WorkerOperations {
       if (existing.ttl_seconds !== input.maxSeconds || existing.interruptible !== interruptible) {
         throw new EcfError("conflict", "worker request key was already used with different immutable inputs");
       }
-      const resumed = await this.resumeExisting(existing, input);
+      const resumed = await this.resumeExisting(existing);
       return { kind: "replay", worker: snapshot(resumed) };
     }
 
@@ -247,6 +228,9 @@ export class WorkerOperations {
       throw new EcfError("validation", "worker create requires a trusted effective Cell WorkerLaunchPlan");
     }
     const trustedPlan = WorkerLaunchPlanSchema.parse(preview);
+    if (input.maxSeconds > trustedPlan.leaseTtlSeconds) {
+      throw new EcfError("validation", "worker max_seconds exceeds the trusted Cell lease TTL");
+    }
     const initialImageRef = this.nodeImages.refFor(trustedPlan.backend, trustedPlan.topology.region);
     if (initialImageRef == null) {
       throw new EcfError("validation", "no active NodeImageRevision is published for the trusted Cell backend and region");
@@ -256,8 +240,8 @@ export class WorkerOperations {
       throw new EcfError("validation", "active NodeImageRevision does not satisfy the trusted Cell Agent capabilities");
     }
 
-    // Persist the idempotency claim before the first async offer/stock read.
-    // A restart can resume this Requested row without minting another lease.
+    // Persist the tenant-scoped idempotency identity, trusted Cell snapshot,
+    // TTL and pinned image before asynchronous offer collection/stock checks.
     const lease = this.leases.createWriteAhead({
       provider: trustedPlan.backend,
       resource_class: "elastic",
@@ -273,46 +257,42 @@ export class WorkerOperations {
       zone: trustedPlan.topology.zone ?? null,
       purpose: WORKER_PURPOSE,
     });
+
     const leasePlan = lease.worker_launch_plan == null
       ? null
       : WorkerLaunchPlanSchema.parse(lease.worker_launch_plan);
     if (leasePlan == null || !samePlanContent(trustedPlan, leasePlan)) {
       this.leases.recordLaunchMaterialError(lease.lease_id, "effective Cell plan changed between preview and write-ahead");
-      const cleanup = await this.leases.release(lease.lease_id);
-      if (cleanup.status !== "released" && cleanup.status !== "not_found") {
-        throw new EcfError("internal", "worker launch-plan mismatch could not be cleaned up");
-      }
       throw new EcfError("conflict", "trusted Cell configuration changed during worker admission; retry with a new request key");
     }
 
-    const acquired = await this.resumeRequestedWithoutOffer(lease, {
-      maxSeconds: input.maxSeconds,
-      interruptible,
-    });
-    return { kind: "created", worker: snapshot(acquired) };
+    const worker = await this.acquireRequested(lease);
+    return { kind: "created", worker: snapshot(worker) };
   }
 
-  private async resumeRequestedWithoutOffer(
-    lease: LeaseRecord,
-    input: Pick<CreateWorkerInput, "maxSeconds" | "interruptible">,
-  ): Promise<LeaseRecord> {
-    const plan = lease.worker_launch_plan == null
-      ? null
-      : WorkerLaunchPlanSchema.parse(lease.worker_launch_plan);
-    const nodeImage = lease.node_image == null
-      ? undefined
-      : this.nodeImages.revision(lease.node_image.revision_id);
-    if (plan == null || nodeImage == null || !imageSupportsPlan(nodeImage, plan)) {
-      this.leases.recordLaunchMaterialError(lease.lease_id, "trusted Cell plan or pinned NodeImageRevision is unavailable");
-      const cleanup = await this.leases.release(lease.lease_id);
-      if (cleanup.status !== "released" && cleanup.status !== "not_found") {
-        throw new EcfError("internal", "invalid worker launch material could not be cleaned up");
-      }
-      throw new EcfError("validation", "trusted Cell or pinned NodeImageRevision is unavailable");
-    }
+  /**
+   * Continue a durable Requested reservation. Offer collection and stock
+   * checks are read-only; the selected offer is synchronously bound to the
+   * same lease before LeaseManager performs the only provider acquire.
+   */
+  private async acquireRequested(lease: LeaseRecord): Promise<LeaseRecord> {
+    let current = this.leases.get(lease.lease_id);
+    if (current.state !== "Requested") return current;
+    if (current.offer != null) return this.acquirePersistedRequested(current);
 
-    const requirement = safeRequirement(plan, input);
+    const plan = current.worker_launch_plan == null
+      ? null
+      : WorkerLaunchPlanSchema.parse(current.worker_launch_plan);
+    if (plan == null) {
+      this.leases.recordLaunchMaterialError(current.lease_id, "write-ahead lease has no trusted WorkerLaunchPlan");
+      return this.leases.get(current.lease_id);
+    }
+    const requirement = safeRequirement(plan, {
+      maxSeconds: current.ttl_seconds,
+      interruptible: current.interruptible,
+    });
     const failures: string[] = [];
+
     for (const stage of billingStages(requirement, this.config.allowOnDemandFallback)) {
       let offers: ComputeOffer[];
       try {
@@ -321,12 +301,22 @@ export class WorkerOperations {
         failures.push("offer collection unavailable");
         continue;
       }
+
+      // A concurrent retry may already have selected the durable offer or
+      // advanced this lease. Always follow the persisted winner.
+      current = this.leases.get(lease.lease_id);
+      if (current.state !== "Requested") return current;
+      if (current.offer != null) return this.acquirePersistedRequested(current);
+
       const ranked = rankOffers(offers, stage, this.config.costSettings, offerSatisfies);
       for (const estimate of ranked) {
         const offer = estimate.offer;
-        if (offer.provider !== lease.provider || offer.region !== lease.region) continue;
-        if (plan.topology.zone != null && plan.topology.zone !== offer.zone) continue;
-        if (!offerSatisfies(offer, stage)) continue;
+        if (offer.resource_class !== "elastic" ||
+            offer.provider !== plan.backend ||
+            offer.region !== plan.topology.region ||
+            (plan.topology.zone != null && offer.zone !== plan.topology.zone) ||
+            !offerSatisfies(offer, stage)) continue;
+
         let inStock = false;
         try {
           inStock = await this.offerEngine.checkStock(offer);
@@ -336,39 +326,75 @@ export class WorkerOperations {
         }
         if (!inStock) continue;
 
-        const bound = this.leases.bindWorkerOffer(lease.lease_id, offer);
-        const launchSpec = this.buildLaunchSpecForLease(bound, stage, nodeImage);
-        if (launchSpec == null) {
-          this.leases.recordLaunchMaterialError(lease.lease_id, "pinned launch material could not be reconstructed");
-          const cleanup = await this.leases.release(lease.lease_id);
-          if (cleanup.status !== "released" && cleanup.status !== "not_found") {
-            throw new EcfError("internal", "worker launch material could not be cleaned up");
-          }
-          throw new EcfError("validation", "pinned worker launch material is unavailable");
-        }
-        const acquired = await this.leases.acquire(lease.lease_id, launchSpec);
-        const current = this.leases.get(lease.lease_id);
-        if (acquired.status === "acquired" || acquired.status === "already_exists" || acquired.status === "retry_later") {
-          return current;
-        }
+        const imageRef = this.nodeImages.refFor(offer.provider, offer.region);
+        if (imageRef == null) continue;
+        const image = this.nodeImages.revision(imageRef.revision_id);
+        if (!imageSupportsPlan(image, plan)) continue;
 
-        const cleanup = await this.leases.release(lease.lease_id);
-        if (cleanup.status !== "released" && cleanup.status !== "not_found") {
-          throw new EcfError("internal", "definitively failed worker acquire could not be cleaned up");
+        current = this.leases.get(lease.lease_id);
+        if (current.state !== "Requested") return current;
+        if (current.offer != null) return this.acquirePersistedRequested(current);
+
+        try {
+          const bound = this.leases.bindWorkerOffer(lease.lease_id, { offer, nodeImage: imageRef });
+          return await this.acquirePersistedRequested(bound, stage);
+        } catch (error) {
+          const latest = this.leases.get(lease.lease_id);
+          if (latest.state !== "Requested") return latest;
+          if (latest.offer != null) return this.acquirePersistedRequested(latest);
+          throw error;
         }
-        throw new EcfError("provider_error", "provider definitively rejected the worker lease; retry the same request key after cleanup");
       }
     }
 
-    this.leases.recordLaunchMaterialError(
+    current = this.leases.get(lease.lease_id);
+    if (current.state !== "Requested") return current;
+    return this.leases.failRequestedBeforeAcquire(
       lease.lease_id,
-      failures.length > 0 ? failures.join("; ") : "no eligible offer with available stock",
+      "no eligible worker offer was available" + (failures.length ? ": " + failures.join("; ") : ""),
     );
-    const cleanup = await this.leases.release(lease.lease_id);
-    if (cleanup.status !== "released" && cleanup.status !== "not_found") {
-      throw new EcfError("internal", "worker request with no eligible offer could not be cleaned up");
+  }
+
+  /** Acquire only the already-persisted offer; concurrent callers converge. */
+  private async acquirePersistedRequested(
+    lease: LeaseRecord,
+    requirement?: ComputeRequirement,
+  ): Promise<LeaseRecord> {
+    const current = this.leases.get(lease.lease_id);
+    if (current.state !== "Requested") return current;
+    if (current.offer == null || current.node_image == null) return this.acquireRequested(current);
+
+    const plan = current.worker_launch_plan == null
+      ? null
+      : WorkerLaunchPlanSchema.parse(current.worker_launch_plan);
+    const image = this.nodeImages.revision(current.node_image.revision_id);
+    if (plan == null || !imageSupportsPlan(image, plan)) {
+      this.leases.recordLaunchMaterialError(current.lease_id, "pinned NodeImageRevision is unavailable or lacks trusted Cell capabilities");
+      return this.leases.get(current.lease_id);
     }
-    throw new EcfError("no_capacity", "no eligible worker offer was available");
+    const selectedRequirement = requirement ?? {
+      ...safeRequirement(plan, {
+        maxSeconds: current.ttl_seconds,
+        interruptible: current.interruptible,
+      }),
+      billing: [current.billing],
+    };
+    const launchSpec = this.buildLaunchSpecForLease(current, selectedRequirement, image);
+    if (launchSpec == null) {
+      this.leases.recordLaunchMaterialError(current.lease_id, "pinned launch material is unavailable before provider acquire");
+      return this.leases.get(current.lease_id);
+    }
+
+    try {
+      await this.leases.acquire(current.lease_id, launchSpec);
+    } catch (error) {
+      const latest = this.leases.get(current.lease_id);
+      // A concurrent duplicate may have won Requested→Acquiring. Return its
+      // durable state rather than dispatching a second provider effect.
+      if (latest.state !== "Requested") return latest;
+      throw error;
+    }
+    return this.leases.get(current.lease_id);
   }
 
   statusWorker(input: { tenant: string; leaseId: string }): WorkerSnapshot | undefined {
@@ -421,24 +447,24 @@ export class WorkerOperations {
   }
 
   private async resumeExisting(lease: LeaseRecord): Promise<LeaseRecord> {
-    if (lease.state !== "Requested" && lease.state !== "Acquiring") return lease;
-    const launchSpec = this.buildLaunchSpecForLease(lease);
+    const current = this.leases.get(lease.lease_id);
+    if (current.state === "Requested") {
+      return current.offer == null
+        ? this.acquireRequested(current)
+        : this.acquirePersistedRequested(current);
+    }
+    if (current.state !== "Acquiring") return current;
+
+    const launchSpec = this.buildLaunchSpecForLease(current);
     if (launchSpec == null) {
-      if (lease.state === "Acquiring") {
-        this.leases.recordLaunchMaterialError(lease.lease_id, "pinned launch material is unavailable; provider outcome remains indeterminate");
-      }
-      return this.leases.get(lease.lease_id);
+      this.leases.recordLaunchMaterialError(
+        current.lease_id,
+        "pinned launch material is unavailable; provider outcome remains indeterminate",
+      );
+      return this.leases.get(current.lease_id);
     }
-    const result = lease.state === "Requested"
-      ? await this.leases.acquire(lease.lease_id, launchSpec)
-      : await this.leases.resumeAcquire(lease.lease_id, launchSpec);
-    if (result.status === "failed") {
-      const cleanup = await this.leases.release(lease.lease_id);
-      if (cleanup.status !== "released" && cleanup.status !== "not_found") {
-        throw new EcfError("internal", "definitively failed worker acquire could not be cleaned up");
-      }
-    }
-    return this.leases.get(lease.lease_id);
+    await this.leases.resumeAcquire(current.lease_id, launchSpec);
+    return this.leases.get(current.lease_id);
   }
 
   private buildLaunchSpecForLease(
@@ -458,10 +484,13 @@ export class WorkerOperations {
     const pinnedRef = pinnedRegistry.refFor(lease.provider, lease.region);
     if (pinnedRef == null || pinnedRef.provider_image_id !== nodeImage.provider_image_id) return null;
     if (!imageSupportsPlan(revision, plan)) return null;
-    const req = requirement ?? safeRequirement(plan, {
-      maxSeconds: lease.ttl_seconds,
-      interruptible: lease.interruptible,
-    });
+    const req = requirement ?? {
+      ...safeRequirement(plan, {
+        maxSeconds: lease.ttl_seconds,
+        interruptible: lease.interruptible,
+      }),
+      billing: [lease.billing],
+    };
     return buildLaunchSpec(
       {
         config: this.config,
