@@ -32,6 +32,75 @@ export const ECF_KEY_PAIR_NAME = "ecf-worker";
 /** Marker for the single break-glass SSH rule; stale rules with this marker are revoked. */
 export const BREAK_GLASS_RULE_DESCRIPTION = "ecf break-glass";
 
+/**
+ * Read a complete, bounded ingress snapshot before any security-group or
+ * break-glass EIP mutation. Only an explicit empty NextToken is terminal.
+ */
+export async function readCompleteIngressSecurityGroupPermissions(
+  clients: AliyunClients,
+  input: { regionId: string; securityGroupId: string },
+): Promise<SecurityGroupPermissionItem[]> {
+  if (input.regionId.trim() === "" || input.securityGroupId.trim() === "") {
+    throw new EcfError("validation", "Ingress readback requires explicit region and security-group identity");
+  }
+  const pageSize = 500;
+  const maxPages = 20;
+  const maxRules = 10_000;
+  const seenTokens = new Set<string>();
+  const permissions: SecurityGroupPermissionItem[] = [];
+  let nextToken: string | undefined;
+  let completeIngressReadback = false;
+
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex++) {
+    const page = await clients.ecs.describeSecurityGroupAttribute({
+      regionId: input.regionId,
+      securityGroupId: input.securityGroupId,
+      direction: "ingress",
+      maxResults: pageSize,
+      ...(nextToken === undefined ? {} : { nextToken }),
+    });
+    if (page.regionId !== input.regionId || page.securityGroupId !== input.securityGroupId) {
+      throw new EcfError("validation", "Ingress page identity did not match the requested security group");
+    }
+    if (!Array.isArray(page.permissions) || typeof page.nextToken !== "string") {
+      throw new EcfError("validation", "Ingress readback omitted permissions or explicit terminal metadata");
+    }
+    if (permissions.length + page.permissions.length > maxRules) {
+      throw new EcfError("validation", "Ingress readback exceeded the bounded rule budget");
+    }
+    for (const permission of page.permissions) {
+      if (
+        permission == null ||
+        permission.direction !== "ingress" ||
+        typeof permission.ipProtocol !== "string" ||
+        permission.ipProtocol.trim() === "" ||
+        typeof permission.portRange !== "string" ||
+        permission.portRange.trim() === "" ||
+        (permission.sourceCidrIp != null && typeof permission.sourceCidrIp !== "string") ||
+        (permission.description != null && typeof permission.description !== "string")
+      ) {
+        throw new EcfError("validation", "Ingress readback returned a malformed or non-ingress rule");
+      }
+    }
+    permissions.push(...page.permissions);
+
+    if (page.nextToken === "") {
+      completeIngressReadback = true;
+      break;
+    }
+    if (page.nextToken.trim() === "" || page.nextToken.length > 4096 || seenTokens.has(page.nextToken)) {
+      throw new EcfError("validation", "Ingress readback returned a malformed or repeated pagination token");
+    }
+    seenTokens.add(page.nextToken);
+    nextToken = page.nextToken;
+  }
+
+  if (!completeIngressReadback) {
+    throw new EcfError("validation", "Ingress readback exhausted its page budget before completion");
+  }
+  return permissions;
+}
+
 // ---------------------------------------------------------------------------
 // Minimal IPv4 CIDR math (dependency-free port of the Python ipaddress use)
 // ---------------------------------------------------------------------------
@@ -238,10 +307,9 @@ export async function ensureSecurityGroup(
 
   if (opts.breakGlassIp) {
     const cidr = `${opts.breakGlassIp}/32`;
-    const { permissions } = await clients.ecs.describeSecurityGroupAttribute({
+    const permissions = await readCompleteIngressSecurityGroupPermissions(clients, {
       regionId: region,
       securityGroupId,
-      direction: "ingress",
     });
     const sshRules = permissions.filter((p) => p.portRange === "22/22" && p.ipProtocol === "tcp");
     if (!sshRules.some((p) => p.sourceCidrIp === cidr)) {
@@ -488,53 +556,10 @@ export async function reconcileCellSecurityGroupIngress(
   if (!securityGroups.some((group) => group.securityGroupId === input.securityGroupId)) {
     throw new EcfError("validation", "Cell security group is not owned by this deployment/VPC");
   }
-  // ECS DescribeSecurityGroupAttribute supports NextToken/MaxResults. Never
-  // interpret a missing token as a terminal page: only an explicit empty
-  // string proves that the complete ingress snapshot has been read.
-  const pageSize = 500;
-  const maxPages = 20;
-  const maxRules = 10_000;
-  const seenTokens = new Set<string>();
-  const permissions: SecurityGroupPermissionItem[] = [];
-  let nextToken: string | undefined;
-  let completeIngressReadback = false;
-  for (let pageIndex = 0; pageIndex < maxPages; pageIndex++) {
-    const page = await clients.ecs.describeSecurityGroupAttribute({
-      regionId: input.regionId,
-      securityGroupId: input.securityGroupId,
-      direction: "ingress",
-      maxResults: pageSize,
-      ...(nextToken === undefined ? {} : { nextToken }),
-    });
-    if (page.regionId !== input.regionId || page.securityGroupId !== input.securityGroupId) {
-      throw new EcfError("validation", "Cell SG ingress page identity did not match the owned SG");
-    }
-    if (!Array.isArray(page.permissions) || typeof page.nextToken !== "string") {
-      throw new EcfError("validation", "Cell SG ingress provider readback omitted page or terminal metadata");
-    }
-    if (permissions.length + page.permissions.length > maxRules) {
-      throw new EcfError("validation", "Cell SG ingress provider readback exceeded the bounded rule budget");
-    }
-    for (const permission of page.permissions) {
-      if (permission == null || permission.direction !== "ingress") {
-        throw new EcfError("validation", "Cell SG ingress provider returned a malformed or non-ingress rule");
-      }
-    }
-    permissions.push(...page.permissions);
-
-    if (page.nextToken === "") {
-      completeIngressReadback = true;
-      break;
-    }
-    if (page.nextToken.trim() === "" || page.nextToken.length > 4096 || seenTokens.has(page.nextToken)) {
-      throw new EcfError("validation", "Cell SG ingress provider returned a malformed or repeated pagination token");
-    }
-    seenTokens.add(page.nextToken);
-    nextToken = page.nextToken;
-  }
-  if (!completeIngressReadback) {
-    throw new EcfError("validation", "Cell SG ingress provider readback exhausted its page budget before completion");
-  }
+  const permissions = await readCompleteIngressSecurityGroupPermissions(clients, {
+    regionId: input.regionId,
+    securityGroupId: input.securityGroupId,
+  });
   const diff = planCellScopedIngressReconcile({
     regionId: input.regionId,
     securityGroupId: input.securityGroupId,
@@ -542,7 +567,7 @@ export async function reconcileCellSecurityGroupIngress(
     plan: input.plan,
     existing: permissions,
     ownershipConfirmed: true,
-    completeIngressReadback,
+    completeIngressReadback: true,
   });
   // Addition first preserves the old private listener when an authorization
   // fails, and deletion is restricted by the Cell marker in the prior diff.
