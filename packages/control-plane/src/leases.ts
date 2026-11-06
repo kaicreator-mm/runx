@@ -270,10 +270,10 @@ export class LeaseManager {
     if (lease.state !== "Requested") {
       throw new EcfError("conflict", `worker offer binding requires Requested lease, got ${lease.state}`, { lease_id: leaseId });
     }
-    if (lease.node_image != null &&
-        (lease.node_image.revision_id !== input.nodeImage.revision_id ||
-         lease.node_image.provider_image_id !== input.nodeImage.provider_image_id)) {
-      throw new EcfError("conflict", "selected worker image differs from the prevalidated write-ahead revision");
+    if (lease.node_image == null ||
+        lease.node_image.revision_id !== input.nodeImage.revision_id ||
+        lease.node_image.provider_image_id !== input.nodeImage.provider_image_id) {
+      throw new EcfError("conflict", "selected worker image must exactly match the prevalidated write-ahead revision");
     }
     const updated = this.store.updateLease(leaseId, {
       provider: offer.provider,
