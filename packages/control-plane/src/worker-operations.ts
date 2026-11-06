@@ -336,7 +336,7 @@ export class WorkerOperations {
         if (current.offer != null) return this.acquirePersistedRequested(current);
 
         try {
-          const bound = this.leases.bindWorkerOffer(lease.lease_id, { offer, nodeImage: imageRef });
+          const bound = this.leases.bindWorkerOfferWithImage(lease.lease_id, { offer, nodeImage: imageRef });
           return await this.acquirePersistedRequested(bound, stage);
         } catch (error) {
           const latest = this.leases.get(lease.lease_id);
