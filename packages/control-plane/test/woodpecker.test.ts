@@ -968,6 +968,12 @@ describe("C03 trusted Cell plan handoff to Woodpecker pool", () => {
     proxies: [httpProxy, httpsProxy],
   });
 
+  it("rejects HTTP Woodpecker server URLs when trusted readiness is enabled", () => {
+    const httpSpec = { ...baseSpec, woodpecker_server: "http://wp.internal" };
+    expect(() => renderElasticAgentUserData(httpSpec, "lease-http-server", trustedEnv)).toThrow(/requires an HTTPS Woodpecker server URL/);
+    expect(() => renderWoodpeckerPoolCommand(httpSpec, trustedEnv)).toThrow(/requires an HTTPS Woodpecker server URL/);
+  });
+
   it("passes the persisted lease-bound proxy plan into the fixed-pool agent command", async () => {
     const workerLaunchPlanFactory = (leaseId: string) => buildWorkerLaunchPlan({ profile: cellProfile, leaseId });
     const h = makeHarness({}, { workerLaunchPlanFactory });
@@ -995,6 +1001,49 @@ describe("C03 trusted Cell plan handoff to Woodpecker pool", () => {
     expect(command).toContain("-e NO_PROXY=''");
     expect(command).toContain("-e ECF_CELL_ID='cell-readiness'");
     expect(command).toContain("-e ECF_WORKER_READINESS_ENABLED='1'");
+    expect(h.engine.callsOf("acquire")).toHaveLength(0);
+  });
+
+  it("releases the fixed-pool lease and capacity when trusted Docker endpoint overrides are rejected", async () => {
+    const workerLaunchPlanFactory = (leaseId: string) => buildWorkerLaunchPlan({ profile: cellProfile, leaseId });
+    const h = makeHarness({}, { workerLaunchPlanFactory });
+    h.pool.registerNode(makeNode({ node_id: "node-cell", zone: "cn-home-a" }));
+    const base = acquireReq();
+    const body = {
+      ...base,
+      bootstrap: {
+        ...base.bootstrap,
+        env: { ...base.bootstrap.env, DOCKER_HOST: "tcp://caller.invalid:2375" },
+      },
+    };
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: body });
+    expect(res.statusCode).not.toBe(201);
+    const rows = h.store.listLeases({ purpose: "woodpecker" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.state).toBe("Released");
+    expect(h.pool.require("node-cell").cpu_allocated).toBe(0);
+    expect(h.pool.require("node-cell").memory_gib_allocated).toBe(0);
+    expect(h.engine.callsOf("acquire")).toHaveLength(0);
+    expect(h.store.getWoodpeckerLease(rows[0]!.lease_id)).toBeFalsy();
+  });
+
+  it("releases an elastic write-ahead lease when trusted Docker endpoint overrides are rejected", async () => {
+    const workerLaunchPlanFactory = (leaseId: string) => buildWorkerLaunchPlan({ profile: cellProfile, leaseId });
+    const h = makeHarness({ woodpeckerElasticBurst: true }, { workerLaunchPlanFactory });
+    h.offerEngine.offers.push(makeOffer());
+    const base = acquireReq();
+    const body = {
+      ...base,
+      bootstrap: {
+        ...base.bootstrap,
+        env: { ...base.bootstrap.env, DOCKER_HOST: "tcp://caller.invalid:2375" },
+      },
+    };
+    const res = await h.api.inject({ method: "POST", url: "/v1/woodpecker/leases", payload: body });
+    expect(res.statusCode).not.toBe(201);
+    const rows = h.store.listLeases({ purpose: "woodpecker" });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.state).toBe("Released");
     expect(h.engine.callsOf("acquire")).toHaveLength(0);
   });
 

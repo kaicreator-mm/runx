@@ -166,6 +166,23 @@ function shQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+/** Cell readiness is specifically an HTTPS CONNECT contract; never let an HTTP URL satisfy it. */
+function assertHttpsWoodpeckerServerForTrustedReadiness(
+  woodpeckerServer: string,
+  trustedEnv: Readonly<Record<string, string>>,
+): void {
+  if (trustedEnv.ECF_WORKER_READINESS_ENABLED !== "1") return;
+  let url: URL;
+  try {
+    url = new URL(woodpeckerServer);
+  } catch {
+    throw new EcfError("validation", "trusted Cell worker readiness requires a valid HTTPS Woodpecker server URL");
+  }
+  if (url.protocol !== "https:" || url.username !== "" || url.password !== "") {
+    throw new EcfError("validation", "trusted Cell worker readiness requires an HTTPS Woodpecker server URL without embedded credentials");
+  }
+}
+
 /** Fail-closed fixed-pool gate for the actual Woodpecker controller and Docker runtime. */
 function renderPoolReadinessGate(controllerUrl: string): string {
   return [
@@ -275,6 +292,7 @@ export function renderUserData(
   spec: BootstrapSpec,
   trustedEnv: Readonly<Record<string, string>> = {},
 ): string {
+  assertHttpsWoodpeckerServerForTrustedReadiness(spec.woodpecker_server, trustedEnv);
   const envFlags = envAssignments(spec, trustedEnv)
     .map((flag) => `  ${flag}`)
     .join(" \\\n");
@@ -504,6 +522,7 @@ export function renderPoolCommand(
   spec: BootstrapSpec,
   trustedEnv: Readonly<Record<string, string>> = {},
 ): string {
+  assertHttpsWoodpeckerServerForTrustedReadiness(spec.woodpecker_server, trustedEnv);
   const command = [
     "docker run --pull=never --rm",
     ...(spec.env.WOODPECKER_BACKEND === "docker" || spec.env.WOODPECKER_BACKEND === "auto-detect"

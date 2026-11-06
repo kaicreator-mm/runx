@@ -218,6 +218,23 @@ function shQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+/** Cell readiness is specifically an HTTPS CONNECT contract; never let an HTTP URL satisfy it. */
+function assertHttpsWoodpeckerServerForTrustedReadiness(
+  woodpeckerServer: string,
+  trustedEnv: Readonly<Record<string, string>>,
+): void {
+  if (trustedEnv.ECF_WORKER_READINESS_ENABLED !== "1") return;
+  let url: URL;
+  try {
+    url = new URL(woodpeckerServer);
+  } catch {
+    throw new EcfError("validation", "trusted Cell worker readiness requires a valid HTTPS Woodpecker server URL");
+  }
+  if (url.protocol !== "https:" || url.username !== "" || url.password !== "") {
+    throw new EcfError("validation", "trusted Cell worker readiness requires an HTTPS Woodpecker server URL without embedded credentials");
+  }
+}
+
 /** Fail-closed fixed-pool gate for the actual Woodpecker controller and Docker runtime. */
 function renderPoolReadinessGate(controllerUrl: string): string {
   return [
@@ -274,6 +291,7 @@ export function renderWoodpeckerPoolCommand(
   bp: BootstrapSpec,
   trustedEnv: Readonly<Record<string, string>> = {},
 ): string {
+  assertHttpsWoodpeckerServerForTrustedReadiness(bp.woodpecker_server, trustedEnv);
   assertNoCallerWorkerReadinessOverride(bp.env, trustedEnv);
   if (!bp.agent_image_digest) {
     throw new EcfError("validation", "woodpecker bootstrap image must be pinned by digest (G3)");
@@ -317,6 +335,7 @@ export function renderElasticAgentUserData(
   leaseId: string,
   trustedEnv: Readonly<Record<string, string>> = {},
 ): string {
+  assertHttpsWoodpeckerServerForTrustedReadiness(bp.woodpecker_server, trustedEnv);
   assertNoCallerWorkerReadinessOverride(bp.env, trustedEnv);
   const pinned = `${bp.agent_image}@${bp.agent_image_digest}`;
   const port = sshPortFor(leaseId);
@@ -657,7 +676,7 @@ export class WoodpeckerService {
     }
 
     const isolation: Isolation = req.isolation ?? "vm_or_trusted_pool";
-    const pooled = this.acquireFromPool(req, isolation);
+    const pooled = await this.acquireFromPool(req, isolation);
     if (pooled) return { lease_id: pooled, deduped: false, via: "fixed_pool" };
 
     if (!this.config.woodpeckerElasticBurst) {
@@ -800,7 +819,7 @@ export class WoodpeckerService {
   // Pool path (§8.1, P4 fixed-first)
   // ---------------------------------------------------------------------------
 
-  private acquireFromPool(req: AcquireAgentLeaseRequest, isolation: Isolation): string | null {
+  private async acquireFromPool(req: AcquireAgentLeaseRequest, isolation: Isolation): Promise<string | null> {
     const candidates = this.pool
       .list()
       .filter((n) => n.status === "online")
@@ -812,7 +831,8 @@ export class WoodpeckerService {
     for (const node of candidates) {
       if (!this.pool.allocate(node.node_id, req.cpu, req.memory_gib)) continue; // lost the race
       const region = node.region ?? this.config.homeRegion;
-      let leaseId: string;
+      let leaseId: string | undefined;
+      let jobId: string | undefined;
       try {
         // §14 agent lease on pool capacity: no provider API is involved, so
         // enforcement is local_reaper and TTL comes from max_seconds.
@@ -831,6 +851,7 @@ export class WoodpeckerService {
           zone: node.zone ?? null,
           resource_id: node.node_id,
         });
+        leaseId = lease.lease_id;
         const bound = this.leases.bindFixedPool(lease.lease_id, { resource_id: node.node_id, region, zone: node.zone ?? null });
         leaseId = bound.lease_id;
         const trustedEnv = lease.worker_launch_plan == null
@@ -841,6 +862,7 @@ export class WoodpeckerService {
         // Internal launcher job: flows through the normal assignment path so
         // the pool node's agent starts the woodpecker container (§14).
         const { job } = this.jobs.submit(this.buildLauncherJobSpec(req, leaseId, trustedEnv));
+        jobId = job.job_id;
         this.jobs.transition(job.job_id, "Placing");
         this.jobs.transition(job.job_id, "Acquiring");
         this.store.insertAssignment({ lease_id: node.node_id, job_id: job.job_id, issued_at: this.clock(), delivered: false });
@@ -857,7 +879,9 @@ export class WoodpeckerService {
         });
         return leaseId;
       } catch (err) {
-        this.pool.release(node.node_id, req.cpu, req.memory_gib); // never leak the allocation
+        if (jobId) this.cancelLinkedJob(jobId, "fixed-pool bootstrap admission failed");
+        if (leaseId) await this.leases.release(leaseId).catch(() => undefined);
+        this.pool.release(node.node_id, req.cpu, req.memory_gib); // never leak the allocation or a pre-acquire lease
         throw err;
       }
     }
@@ -973,30 +997,39 @@ export class WoodpeckerService {
           region: offer.region,
           zone: offer.zone === "" ? null : offer.zone,
         });
-        // Elastic woodpecker requires a node image whose cloud-init handles the
-        // "woodpecker" user_data section below (documented integration note).
-        const spec = buildLaunchSpec(
-          { config: this.config, nodeImages: this.nodeImages, clock: this.clock, agentTokenSigner: this.agentTokenSigner },
-          {
-            leaseId: lease.lease_id,
-            epoch: lease.epoch,
-            offer,
-            req: baseReq,
-            egressClass: req.bootstrap.egress_class as EgressClass,
-            tenant: WOODPECKER_TENANT,
-            purpose: "woodpecker",
-            ...(lease.worker_launch_plan != null ? { workerLaunchPlan: lease.worker_launch_plan } : {}),
-            userDataExtra: { woodpecker: { ...req.bootstrap } },
-          },
-        );
-        const trustedEnv = lease.worker_launch_plan == null
-          ? {}
-          : workerReadinessEnvFromPlan({ plan: lease.worker_launch_plan, leaseId: lease.lease_id });
-        assertNoCallerWorkerReadinessOverride(req.bootstrap.env, trustedEnv);
-        // The VM boots straight into the agent bootstrap script. The trusted
-        // plan is retained in the durable lease and projected into the script;
-        // it is never reconstructed from caller bootstrap env.
-        spec.user_data = renderElasticAgentUserData(req.bootstrap, lease.lease_id, trustedEnv);
+        // All local launch-material and trusted-plan checks happen before provider
+        // acquire. If any fail, close the write-ahead Requested row locally so a
+        // rejected bootstrap request cannot leave an orphan lease behind.
+        let spec: ReturnType<typeof buildLaunchSpec>;
+        try {
+          // Elastic woodpecker requires a node image whose cloud-init handles the
+          // "woodpecker" user_data section below (documented integration note).
+          spec = buildLaunchSpec(
+            { config: this.config, nodeImages: this.nodeImages, clock: this.clock, agentTokenSigner: this.agentTokenSigner },
+            {
+              leaseId: lease.lease_id,
+              epoch: lease.epoch,
+              offer,
+              req: baseReq,
+              egressClass: req.bootstrap.egress_class as EgressClass,
+              tenant: WOODPECKER_TENANT,
+              purpose: "woodpecker",
+              ...(lease.worker_launch_plan != null ? { workerLaunchPlan: lease.worker_launch_plan } : {}),
+              userDataExtra: { woodpecker: { ...req.bootstrap } },
+            },
+          );
+          const trustedEnv = lease.worker_launch_plan == null
+            ? {}
+            : workerReadinessEnvFromPlan({ plan: lease.worker_launch_plan, leaseId: lease.lease_id });
+          assertNoCallerWorkerReadinessOverride(req.bootstrap.env, trustedEnv);
+          // The VM boots straight into the agent bootstrap script. The trusted
+          // plan is retained in the durable lease and projected into the script;
+          // it is never reconstructed from caller bootstrap env.
+          spec.user_data = renderElasticAgentUserData(req.bootstrap, lease.lease_id, trustedEnv);
+        } catch (err) {
+          await this.leases.release(lease.lease_id).catch(() => undefined);
+          throw err;
+        }
         const result = await this.leases.acquire(lease.lease_id, spec);
         // F-C08: "retry_later" is an INDETERMINATE outcome — the first effect
         // may still materialize. The durable Acquiring lease stays for the

@@ -378,6 +378,12 @@ describe("C03 trusted Cell proxy bootstrap", () => {
     ECF_WORKER_READINESS_BACKOFF_MAX_MS: "30000",
   };
 
+  it("rejects HTTP Woodpecker server URLs when trusted readiness is enabled", () => {
+    const httpSpec = spec({ woodpeckerServer: "http://wp.example.com" });
+    expect(() => renderUserData(httpSpec, trustedEnv)).toThrow(/requires an HTTPS Woodpecker server URL/);
+    expect(() => renderPoolCommand(httpSpec, trustedEnv)).toThrow(/requires an HTTPS Woodpecker server URL/);
+  });
+
   it("exports trusted proxy before apt/curl and configures both systemd and OpenRC runtime services", () => {
     const ud = renderUserData(spec(), trustedEnv);
     for (const key of ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"]) {
