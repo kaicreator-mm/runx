@@ -62,6 +62,7 @@ describe("M04 worker MCP tools", () => {
       interruptible: false,
     });
     expect(created).toEqual({ claim: "created", worker });
+    expect(z.object(toolByName(tools, "worker_create").outputSchema).safeParse(created).success).toBe(true);
     expect(operations.createWorker).toHaveBeenCalledWith({
       tenant: TENANT,
       requestKey: "request-1",
@@ -71,10 +72,12 @@ describe("M04 worker MCP tools", () => {
 
     const status = await toolByName(tools, "worker_status").run({ lease_id: worker.lease_id });
     expect(status).toEqual({ found: true, worker });
+    expect(z.object(toolByName(tools, "worker_status").outputSchema).safeParse(status).success).toBe(true);
     expect(operations.statusWorker).toHaveBeenCalledWith({ tenant: TENANT, leaseId: worker.lease_id });
 
     const page = await toolByName(tools, "worker_list").run({ limit: 10, cursor: "cursor-1" });
     expect(page).toEqual({ workers: [worker], next_cursor: "next-page", has_more: true });
+    expect(z.object(toolByName(tools, "worker_list").outputSchema).safeParse(page).success).toBe(true);
     expect(operations.listWorkers).toHaveBeenCalledWith({
       tenant: TENANT,
       limit: 10,
@@ -89,6 +92,7 @@ describe("M04 worker MCP tools", () => {
       certainty: "UNKNOWN",
       state: "Acquiring",
     });
+    expect(z.object(toolByName(tools, "worker_release").outputSchema).safeParse(released).success).toBe(true);
     expect(operations.releaseWorker).toHaveBeenCalledWith({ tenant: TENANT, leaseId: worker.lease_id });
   });
 
