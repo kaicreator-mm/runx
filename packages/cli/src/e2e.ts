@@ -24,6 +24,7 @@ import {
   ProcessRuntime,
 } from "@ecf/node-agent";
 import type { AgentConfig } from "@ecf/node-agent";
+import { createAgentConfig } from "./agent-config.ts";
 import { CliConfigSchema } from "./config.ts";
 import { buildSystem } from "./compose.ts";
 import type { System } from "./compose.ts";
@@ -104,7 +105,7 @@ function agentConfigFor(opts: {
   epoch: number;
   workDir: string;
 }): AgentConfig {
-  return {
+  return createAgentConfig({
     control_plane_url: opts.cpUrl,
     agent_token: opts.token,
     agent_id: opts.agentId,
@@ -119,7 +120,7 @@ function agentConfigFor(opts: {
     internal_cidrs: [],
     log_flush_ms: 50,
     log_chunk_max_bytes: 4096,
-  };
+  });
 }
 
 async function pollUntil<T>(
