@@ -26,7 +26,6 @@ export interface WorkerSnapshot {
   cell_config_revision: string | null;
   created_at: string;
   updated_at: string;
-  last_error: string | null;
 }
 
 export interface WorkerListPage {
@@ -76,7 +75,6 @@ const WORKER_SNAPSHOT = z.object({
   cell_config_revision: z.string().nullable(),
   created_at: z.string(),
   updated_at: z.string(),
-  last_error: z.string().nullable(),
 });
 
 /**
