@@ -203,7 +203,8 @@ export class WorkerOperations {
     // The lookup and Requested write-ahead reservation are synchronous and
     // complete before the first await. Concurrent retries therefore observe
     // the same durable lease even while offer discovery is still in flight.
-    const existing = this.store.findLiveLeaseByIdempotencyKey(idempotencyKey, WORKER_PURPOSE);
+    const existing = this.store.findLiveLeaseByIdempotencyKey(idempotencyKey, WORKER_PURPOSE)
+      ?? this.findReleasingWorkerLease(tenant, idempotencyKey);
     if (existing !== undefined) {
       if (existing.tenant !== tenant || existing.purpose !== WORKER_PURPOSE) {
         throw new EcfError("not_found", "worker not found");
@@ -452,6 +453,28 @@ export class WorkerOperations {
       certainty: current?.state === "Releasing" ? "UNKNOWN" : "KNOWN",
       state: current?.state ?? null,
     };
+  }
+
+  /**
+   * The Store's canonical live lookup intentionally covers Requested through
+   * Active. Releasing is still an in-flight resource outcome, however, and a
+   * same-key create must not race it by minting another worker. Search only
+   * the tenant's Releasing rows through the existing bounded keyset API.
+   */
+  private findReleasingWorkerLease(tenant: string, idempotencyKey: string): LeaseRecord | undefined {
+    let cursor: string | null = null;
+    do {
+      const page = this.store.listLeasesPage({
+        filter: { tenant, purpose: WORKER_PURPOSE, states: ["Releasing"] },
+        limit: MAX_LIST_LIMIT,
+        cursor,
+      });
+      const match = page.items.find((lease) => lease.idempotency_key === idempotencyKey);
+      if (match) return match;
+      cursor = page.next_cursor;
+      if (!page.has_more) break;
+    } while (cursor != null);
+    return undefined;
   }
 
   private async resumeExisting(lease: LeaseRecord): Promise<LeaseRecord> {
