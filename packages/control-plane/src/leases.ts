@@ -130,12 +130,18 @@ export class LeaseManager {
     const now = this.clock();
     const ttl = input.ttl_seconds ?? this.config.leaseTtlSeconds ?? 3_600;
     const leaseId = newId("lease");
-    // Woodpecker still uses its legacy fixed-pool/elastic launcher; attaching a
-    // Cell snapshot would incorrectly opt it into Cell SG reconciliation.
-    const workerLaunchPlan = this.workerLaunchPlanFactory == null || input.purpose === "woodpecker"
+    // Woodpecker workers also consume the immutable Cell bootstrap snapshot.
+    // Fixed-pool leases persist it for trusted worker env only; they do not call
+    // LeaseManager.acquire and therefore never enter provider SG reconciliation.
+    const workerLaunchPlan = this.workerLaunchPlanFactory == null
       ? null
       : freezeWorkerLaunchPlan(parseWorkerLaunchPlanSnapshot(this.workerLaunchPlanFactory(leaseId), leaseId));
-    if (workerLaunchPlan != null && workerLaunchPlan.backend !== input.provider) {
+    const fixedPool = input.resource_class === "fixed_pool";
+    if (input.purpose === "woodpecker" && workerLaunchPlan != null &&
+        !workerLaunchPlan.proxies?.some((proxy) => proxy.purpose === "https")) {
+      throw new EcfError("validation", "Woodpecker Cell WorkerLaunchPlan requires an HTTPS proxy endpoint for C03 readiness");
+    }
+    if (workerLaunchPlan != null && !fixedPool && workerLaunchPlan.backend !== input.provider) {
       throw new EcfError("validation", "trusted Cell plan backend conflicts with the selected lease provider");
     }
     const requestedRegion = input.region ?? input.offer?.region ?? null;
@@ -145,7 +151,8 @@ export class LeaseManager {
       throw new EcfError("validation", "trusted Cell plan region conflicts with the selected lease offer");
     }
     if (workerLaunchPlan != null &&
-        requestedZone != null && requestedZone !== (workerLaunchPlan.topology.zone ?? null)) {
+        (requestedZone != null || fixedPool) &&
+        requestedZone !== (workerLaunchPlan.topology.zone ?? null)) {
       throw new EcfError("validation", "trusted Cell plan zone conflicts with the selected lease offer");
     }
     const region = requestedRegion ?? workerLaunchPlan?.topology.region ?? null;
@@ -229,6 +236,9 @@ export class LeaseManager {
    * fails closed; no caller can supply or override this plan.
    */
   private async reconcileCellNetworkBeforeAcquire(lease: LeaseRecord): Promise<void> {
+    // Fixed-pool networking is pre-provisioned and must never trigger provider
+    // SG reconciliation, even if an accidental caller routes it through acquire().
+    if (lease.resource_class === "fixed_pool") return;
     if (lease.cell_id == null) return;
     const plan = lease.worker_launch_plan;
     if (plan == null || plan.cellId !== lease.cell_id || plan.leaseId !== lease.lease_id) {
