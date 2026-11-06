@@ -11,6 +11,7 @@ import {
   offerSatisfies,
   rankOffers,
   signAgentToken,
+  stableStringify,
 } from "@ecf/contracts";
 import type {
   ComputeOffer,
@@ -130,7 +131,7 @@ function planContent(plan: WorkerLaunchPlan): Record<string, unknown> {
 }
 
 function samePlanContent(a: WorkerLaunchPlan, b: WorkerLaunchPlan): boolean {
-  return JSON.stringify(planContent(a)) === JSON.stringify(planContent(b));
+  return stableStringify(planContent(a)) === stableStringify(planContent(b));
 }
 
 function imageSupportsPlan(image: ReturnType<NodeImageRegistry["revision"]>, plan: WorkerLaunchPlan): boolean {
