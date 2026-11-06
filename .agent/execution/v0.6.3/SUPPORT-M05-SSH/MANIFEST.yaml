@@ -1,0 +1,111 @@
+schema: ads/execution-pack/v1
+pack_id: runx-v063-support-m05-ssh-71159f13-r1
+task_id: SUPPORT-M05-SSH
+repository: kaicreator-mm/runx
+version: v0.6.3
+parent_issue: "#631"
+task_issue: "#805"
+source_task: "#660"
+product_issue: "#632"
+integration_target: version/v0.6.3
+base_sha: 71159f135f18fad1a2b586cdacf1902a0a614d34
+base_tree: 28ce8a24b51c0df05eeec1b6d0bf88383b5921bc
+task_pack_ref: kaicreator-mm/runx#805
+task_pack_path: .agent/execution/v0.6.3/SUPPORT-M05-SSH/TASK-PACK.yaml
+task_pack_blob: f06519ddf183d700cf37e37fb9c7e1bf075b2487
+frozen_task_pack_blob: f06519ddf183d700cf37e37fb9c7e1bf075b2487
+frozen_source_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+source_inventory: kaicreator-mm/runx#805@6697016357
+owner_scope_authorization: "Current Project Owner instruction in ChatGPT on 2026-11-07: continue Runx v0.6.3 under latest ADS #1359 Delivery-First; no separate approval request for ordinary support implementation."
+branch: task/v0.6.3-support-m05-ssh-r1
+execution_profile: LOCAL_BUILDER
+execution_environment: LOCAL
+claim_policy: accepted_claim_required_before_source_mutation
+review_policy: independent_exact_sha_required
+one_writer: true
+allowed_changes:
+  - packages/contracts/src/agent.ts
+  - packages/contracts/src/cell-profile.ts
+  - packages/contracts/test/agent-ssh.test.ts
+  - packages/contracts/test/cell-profile.test.ts
+  - packages/node-agent/src/agent.ts
+  - packages/node-agent/src/main.ts
+  - packages/node-agent/src/ssh-host-key.ts
+  - packages/node-agent/test/agent.test.ts
+  - packages/node-agent/test/ssh-host-key.test.ts
+  - packages/control-plane/src/agent-gateway.ts
+  - packages/control-plane/test/agent-gateway.test.ts
+  - packages/control-plane/src/leases.ts
+  - packages/control-plane/src/worker-operations.ts
+  - packages/control-plane/src/launch.ts
+  - packages/control-plane/test/worker-operations.test.ts
+  - packages/control-plane/src/worker-ssh.ts
+  - packages/control-plane/test/worker-ssh.test.ts
+  - packages/control-plane/src/index.ts
+  - packages/mcp/src/tools/worker.ts
+  - packages/mcp/src/tools/ssh.ts
+  - packages/mcp/src/index.ts
+  - packages/mcp/test/worker.test.ts
+  - packages/mcp/test/ssh.test.ts
+  - packages/cli/src/worker-ssh-gateway.ts
+  - packages/cli/src/commands/mcp.ts
+  - packages/cli/test/mcp-command.test.ts
+  - scripts/build-alpine-image.sh
+  - scripts/inject-alpine-cloud.sh
+forbidden_changes:
+  - docs/implementation/v0.6.3/TASK-PACKS.md
+  - docs/implementation/v0.6.3/TASK-DAG.md
+  - packages/control-plane/src/v06-ssh-grant-service.ts
+  - packages/control-plane/src/v06-ssh-currentness.ts
+  - packages/cli/src/v06-ssh-authorized-keys.ts
+  - packages/cli/src/v06-ssh-client-config.ts
+  - packages/cli/src/v06-ssh-gateway-ipc.ts
+  - packages/cli/src/v06-ssh-serve-composition.ts
+  - provider lifecycle, scheduler, Woodpecker scaling, Admin, SSR, unrelated packages
+  - .woodpecker/**
+  - main
+  - release
+  - tag
+  - production deployment/configuration
+  - live cloud/provider/SSH/Gateway/Host effects
+  - paid API
+acceptance:
+  - "Complete M05 acceptance in #660 and #632 through this separate support Task; #660 Task Pack remains unchanged."
+  - "Per-worker user public key is validated, lease-bound, persisted, replay-safe and installed by bootstrap; no private key material is stored or emitted."
+  - "Authenticated Node Agent heartbeat reports only the runtime SSH host public key, bound to exact agent/lease/epoch."
+  - "CP Worker currentness uses canonical Lease, fresh Agent Host Key and provider-observed private IP; fail closed on any drift or uncertainty."
+  - "Existing V06 grant/OpenSSH primitives are reused; exactly one key/target, literal private-IP:22, strict known_hosts pins, no arbitrary forwarding."
+  - "MCP worker_create and worker_ssh_info are exported and registered in production ecf mcp."
+  - "Node24 syntax, affected package typechecks/tests, recursive typecheck and shell syntax gates PASS on final SHA."
+  - "Fresh independent Exact-SHA review PASS; canonical integrated version regression PASS once."
+  - "Real private SSH E3 remains NOT_RUN until separately authorized operator Gateway/network environment exists."
+required_gates:
+  pre_ci:
+    - "Node v24.21.0 / pnpm 10.15.1 frozen install."
+    - "TypeScript AST/syntax preflight on every changed TypeScript file."
+    - "bash -n scripts/build-alpine-image.sh scripts/inject-alpine-cloud.sh."
+    - "pnpm --filter @ecf/contracts typecheck"
+    - "pnpm --filter @ecf/node-agent typecheck"
+    - "pnpm --filter @ecf/control-plane typecheck"
+    - "pnpm --filter @ecf/mcp typecheck"
+    - "pnpm --filter @ecf/cli typecheck"
+    - "pnpm -r typecheck"
+  focused:
+    - "pnpm --filter @ecf/contracts test"
+    - "pnpm --filter @ecf/node-agent test"
+    - "pnpm --filter @ecf/control-plane test"
+    - "pnpm --filter @ecf/mcp test"
+    - "pnpm --filter @ecf/cli test"
+  final:
+    - "Fresh independent Exact-SHA review on complete 28-path write set."
+    - "Reviewer repairs in-scope defects in same Claim and reruns affected gates."
+    - "Canonical v06-release-regression once on exact integrated version candidate."
+ci: "do not trigger before Node24 syntax, affected typechecks, recursive typecheck, focused tests and independent exact-SHA review PASS"
+merge: "version/v0.6.3 only after independent review and canonical regression; no main merge"
+release: NOT_AUTHORIZED
+deployment: NOT_AUTHORIZED
+effects:
+  - source and deterministic tests only
+  - no live cloud/provider/SSH/Gateway/Host/production effects
+  - no paid API

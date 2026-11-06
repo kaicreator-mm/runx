@@ -1,0 +1,142 @@
+schema: ads/task-pack/v1
+task_id: SUPPORT-M05-SSH
+title: Complete Worker SSH bootstrap, trusted Host-Key transport and production MCP wiring
+repository: kaicreator-mm/runx
+version: v0.6.3
+parent_issue: "#631"
+source_task: "#660"
+task_issue: "#805"
+product_issue: "#632"
+integration_target: version/v0.6.3
+baseline:
+  branch: version/v0.6.3
+  commit: 71159f135f18fad1a2b586cdacf1902a0a614d34
+  tree: 28ce8a24b51c0df05eeec1b6d0bf88383b5921bc
+  evidence:
+    - "kaicreator-mm/runx#805@6697016357"
+    - "kaicreator-mm/runx#660@6697018236"
+    - "kaicreator-mm/runx#631@6696459942"
+    - "kaicreator-mm/ai-development-standard#1359@6689007669"
+goal: >-
+  Deliver the complete M05 Worker SSH trust path across Worker create/bootstrap,
+  authenticated Agent heartbeat, CP currentness, existing V06 grant/OpenSSH
+  primitives and the production MCP command. Preserve the frozen M05 Task Pack
+  and root DAG; this support Task owns one separate exact write set and one
+  continuous Builder/Repairer work unit.
+problem:
+  - "M05's original four-path set cannot carry an SSH user public key through worker_create, immutable lease retry and worker bootstrap."
+  - "The heartbeat protocol carries no worker SSH host public key, so CP cannot bind a trusted host identity to a live Worker lease/epoch."
+  - "The worker image bootstrap scripts execute fetched user-data as shell while the provider launch path sends a bootstrap-v1 JSON envelope; they also bake a shared default login public key."
+  - "M05's SSH MCP tool is not exported or registered by the real production ecf mcp command."
+  - "Existing V06 SSH grant/client/AuthorizedKeys primitives are reusable, but the existing currentness reader is Environment/Allocation-specific; Worker SSH needs a Worker Lease/provider/Agent reader."
+design:
+  - "Keep #660's original Task Pack and the frozen 47-edge root DAG byte-for-byte unchanged. This support Task is the sole Writer for the complete M05 implementation; do not create a parallel Claim on #660."
+  - "Accept an optional strict Ed25519 user public key on worker_create. Bind it to the immutable lease-specific WorkerLaunchPlan before provider acquire. Same request key + same key replays; changed key conflicts."
+  - "Do not persist or transport private key bytes. Do not place public keys in general Worker env or return them in unredacted diagnostics."
+  - "Use a dedicated optional SSH field in the immutable WorkerLaunchPlan and pass its public authorized key into the bootstrap-v1 JSON envelope."
+  - "Fix the two supported Alpine worker image user-data runners to parse the strict bootstrap-v1 JSON envelope, install only the validated per-worker public key, and preserve legacy shell user-data behavior only if explicitly supported by the current image contract."
+  - "Remove shared default SSH public keys from supported worker image build scripts. Ensure OpenSSH host keys are generated at runtime, never baked into the image."
+  - "For purpose=worker, use private target sshd port 22; preserve the existing deterministic high-port break-glass behavior for non-worker purposes."
+  - "Read only the runtime ssh_host_ed25519_key.pub public file in the Node Agent. Add it to the existing authenticated heartbeat; no private key read, log or transport."
+  - "Bind the reported Host Key to authenticated agent_id + lease_id + epoch after existing token/epoch fencing. Current key is process-local, expires with heartbeat staleness, and is empty after CP restart until a fresh heartbeat. Duplicate/malformed/missing/stale/released/mismatched key means unavailable."
+  - "Build a Worker-specific currentness reader from canonical Worker-purpose Lease, current Agent identity/epoch/heartbeat, provider-observed private IP and Host Key fingerprint. Never accept caller IP/port/epoch."
+  - "Reuse V06SshAccessGrant, durable Grant CAS, AuthorizedKeysCommand and ProxyJump/known_hosts primitives. Map Worker incarnation facts explicitly and document the projection; do not reuse Environment currentness rows as Worker authority."
+  - "Require one client key per target/grant, literal permitopen private-IP:22, short grant TTL, strict gateway/worker host-key pins, StrictHostKeyChecking=yes, no shell/PTY/X11/agent/remote/dynamic forwarding, no arbitrary target."
+  - "Read operator Gateway id/host/port/user/host public key only from trusted CLI environment configuration. Missing or invalid Gateway config returns typed unavailable; never provision a Gateway or public Worker endpoint."
+  - "Export the SSH tool and register it in the production ecf mcp command; tests must exercise the real production composition."
+  - "No new Store table or second lease/worker lifecycle. No V06 Environment SSH behavior change."
+allowed_changes:
+  - packages/contracts/src/agent.ts
+  - packages/contracts/src/cell-profile.ts
+  - packages/contracts/test/agent-ssh.test.ts
+  - packages/contracts/test/cell-profile.test.ts
+  - packages/node-agent/src/agent.ts
+  - packages/node-agent/src/main.ts
+  - packages/node-agent/src/ssh-host-key.ts
+  - packages/node-agent/test/agent.test.ts
+  - packages/node-agent/test/ssh-host-key.test.ts
+  - packages/control-plane/src/agent-gateway.ts
+  - packages/control-plane/test/agent-gateway.test.ts
+  - packages/control-plane/src/leases.ts
+  - packages/control-plane/src/worker-operations.ts
+  - packages/control-plane/src/launch.ts
+  - packages/control-plane/test/worker-operations.test.ts
+  - packages/control-plane/src/worker-ssh.ts
+  - packages/control-plane/test/worker-ssh.test.ts
+  - packages/control-plane/src/index.ts
+  - packages/mcp/src/tools/worker.ts
+  - packages/mcp/src/tools/ssh.ts
+  - packages/mcp/src/index.ts
+  - packages/mcp/test/worker.test.ts
+  - packages/mcp/test/ssh.test.ts
+  - packages/cli/src/worker-ssh-gateway.ts
+  - packages/cli/src/commands/mcp.ts
+  - packages/cli/test/mcp-command.test.ts
+  - scripts/build-alpine-image.sh
+  - scripts/inject-alpine-cloud.sh
+forbidden_changes:
+  - "docs/implementation/v0.6.3/TASK-PACKS.md"
+  - "docs/implementation/v0.6.3/TASK-DAG.md"
+  - "packages/control-plane/src/v06-ssh-grant-service.ts"
+  - "packages/control-plane/src/v06-ssh-currentness.ts"
+  - "packages/cli/src/v06-ssh-authorized-keys.ts"
+  - "packages/cli/src/v06-ssh-client-config.ts"
+  - "packages/cli/src/v06-ssh-gateway-ipc.ts"
+  - "packages/cli/src/v06-ssh-serve-composition.ts"
+  - "provider lifecycle, scheduler, Woodpecker scaling, Admin, SSR and unrelated package paths"
+  - ".woodpecker/** and CI workflow changes"
+  - "main, release, tag, production deployment or configuration"
+  - "live cloud/provider/SSH/Gateway/Host effects or paid API calls"
+acceptance:
+  - "worker_create accepts an optional structurally validated Ed25519 user public key; malformed keys/private-key material fail closed."
+  - "The public key is bound to the exact idempotent Worker lease/epoch in the persisted immutable launch snapshot; same-key replay succeeds and changed-key replay conflicts."
+  - "The bootstrap-v1 payload contains the authorized public key only; both supported Alpine bootstrap scripts parse it strictly and install only that per-worker key."
+  - "No shared default developer public key remains baked into the supported worker images; runtime host keys are generated per worker and not copied into the image."
+  - "Ordinary Worker SSH uses private target port 22 and keeps public_ip=false; non-worker break-glass high-port behavior is unchanged."
+  - "Node Agent reports only the runtime Ed25519 public host key over the existing Bearer/lease/epoch-fenced heartbeat."
+  - "CP exposes a fresh host key only for the exact current Worker lease/agent/epoch. Missing, malformed, duplicate, stale, released or changed identity fails closed; CP restart requires a fresh heartbeat."
+  - "Worker target resolution uses provider-observed RFC1918 private IP, no public IP, canonical lease state, current agent identity and current host key; no caller-controlled target/port/epoch."
+  - "Worker SSH grants use the existing V06 durable grant authority and AuthorizedKeysCommand primitives with one key/one target, literal private-IP:22 permitopen and bounded expiry."
+  - "The generated client profile pins Gateway and Worker host keys, uses ProxyJump, IdentitiesOnly and StrictHostKeyChecking=yes, and contains no private key."
+  - "No shell/PTY/X11/agent/remote/dynamic forwarding, arbitrary Gateway target or public Worker fallback is admitted."
+  - "MCP worker_create and worker_ssh_info are exported and registered by the real production ecf mcp command."
+  - "All positive and negative tests bind to the final exact SHA; real private SSH E3 remains explicitly NOT_RUN."
+required_gates:
+  pre_ci:
+    - "Node v24.21.0 and pnpm 10.15.1; frozen dependency install."
+    - "TypeScript AST/syntax preflight on every changed TypeScript file before any CI."
+    - "bash -n scripts/build-alpine-image.sh scripts/inject-alpine-cloud.sh."
+    - "pnpm --filter @ecf/contracts typecheck"
+    - "pnpm --filter @ecf/node-agent typecheck"
+    - "pnpm --filter @ecf/control-plane typecheck"
+    - "pnpm --filter @ecf/mcp typecheck"
+    - "pnpm --filter @ecf/cli typecheck"
+    - "pnpm -r typecheck"
+  focused:
+    - "pnpm --filter @ecf/contracts test"
+    - "pnpm --filter @ecf/node-agent test"
+    - "pnpm --filter @ecf/control-plane test"
+    - "pnpm --filter @ecf/mcp test"
+    - "pnpm --filter @ecf/cli test"
+    - "Focused tests cover malformed/private key, idempotent key replay/conflict, bootstrap parsing, no baked shared key, unique host key, heartbeat token/epoch binding, duplicate/stale host key, released lease, provider private-IP drift, grant expiry/revocation, exact permitopen, host-key pinning and production MCP registration."
+  final:
+    - "All affected package tests and recursive workspace typecheck pass on the final exact HEAD/TREE."
+    - "Fresh independent Exact-SHA review of the complete support PR and exact 28-path write set."
+    - "Reviewer repairs in-scope findings in this same support write set and reruns affected gates."
+    - "After review PASS and integration to version/v0.6.3, run canonical v06-release-regression exactly once on the integrated candidate."
+    - "Real private SSH E3 is NOT_RUN until an operator Gateway and authorized private network environment are separately available."
+execution:
+  profile: LOCAL_BUILDER
+  environment: LOCAL
+  rationale: "One complete native Node24/pnpm workspace work unit is required for syntax, recursive typecheck, focused tests and shell bootstrap validation. The local Builder owns implementation, all in-scope repairs and every local gate; no Web/Local source handoff or LOCAL_VALIDATION-only dispatch."
+  one_writer: true
+  claim_required_before_source_mutation: true
+  review_policy: independent_exact_sha_required
+  repair_policy: reviewer_may_repair_all_in_scope_findings_as_one_batch_under_active_claim
+effects:
+  - "source and deterministic tests only"
+  - "no live cloud/provider/SSH/Gateway/Host/production effects"
+  - "no paid API"
+merge: "version/v0.6.3 only after final exact-SHA review and canonical integration regression; no main merge"
+release: NOT_AUTHORIZED
+deployment: NOT_AUTHORIZED
