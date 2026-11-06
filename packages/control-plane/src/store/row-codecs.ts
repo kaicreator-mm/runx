@@ -105,6 +105,7 @@ export function rowToJob(row: Row): JobRecord {
 export function rowToLease(row: Row): LeaseRecord {
   const leaseId = str(row, "lease_id");
   const provider = str(row, "provider");
+  const resourceClass = str(row, "resource_class") as LeaseRecord["resource_class"];
   const region = strOrNull(row, "region");
   const zone = strOrNull(row, "zone");
   const cellId = strOrNull(row, "cell_id");
@@ -135,7 +136,7 @@ export function rowToLease(row: Row): LeaseRecord {
     const { planRevision: embeddedRevision, ...content } = workerLaunchPlan;
     if (workerLaunchPlan.leaseId !== leaseId ||
         workerLaunchPlan.cellId !== cellId ||
-        workerLaunchPlan.backend !== provider ||
+        (resourceClass !== "fixed_pool" && workerLaunchPlan.backend !== provider) ||
         workerLaunchPlan.topology.region !== region ||
         (workerLaunchPlan.topology.zone ?? null) !== zone ||
         workerLaunchPlan.configRevision !== cellConfigRevision ||
@@ -151,7 +152,7 @@ export function rowToLease(row: Row): LeaseRecord {
     epoch: num(row, "epoch"),
     provider,
     account: str(row, "account"),
-    resource_class: str(row, "resource_class") as LeaseRecord["resource_class"],
+    resource_class: resourceClass,
     resource_id: strOrNull(row, "resource_id"),
     region,
     zone,

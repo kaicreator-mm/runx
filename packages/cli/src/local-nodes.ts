@@ -18,6 +18,7 @@ import {
   ProcessRuntime,
 } from "@ecf/node-agent";
 import type { AgentConfig } from "@ecf/node-agent";
+import { createAgentConfig } from "./agent-config.ts";
 import type { System } from "./compose.ts";
 import { CpClient } from "./http-client.ts";
 import { logFixingFetch } from "./workarounds.ts";
@@ -38,7 +39,7 @@ export function createLocalNodeManager(system: System, cpUrl: string): LocalNode
   function agentConfig(nodeId: string, token: string): AgentConfig {
     const workDir = path.join(LOCAL_NODES_DIR, nodeId);
     mkdirSync(workDir, { recursive: true });
-    return {
+    return createAgentConfig({
       control_plane_url: cpUrl,
       agent_token: token,
       agent_id: `admin-${nodeId}`,
@@ -53,7 +54,7 @@ export function createLocalNodeManager(system: System, cpUrl: string): LocalNode
       internal_cidrs: [],
       log_flush_ms: 50,
       log_chunk_max_bytes: 4096,
-    };
+    });
   }
 
   return {

@@ -161,3 +161,74 @@ describe("createFsStorage (inline dev adapter)", () => {
     expect(Buffer.from((await storage.getBytes("stream.bin")) ?? []).toString()).toBe("partial");
   });
 });
+
+
+describe("C03 trusted worker readiness config", () => {
+  const CELL_ENV = {
+    ...BASE_ENV,
+    ECF_CELL_ID: "cell-readiness",
+    ECF_CELL_CONFIG_REVISION: "a".repeat(64),
+    ECF_CELL_PROXY_HTTPS_URL: "http://10.12.1.8:3129/",
+    ECF_WORKER_READINESS_ENABLED: "1",
+    ECF_WORKER_READINESS_TIMEOUT_MS: "4200",
+    ECF_WORKER_READINESS_BACKOFF_BASE_MS: "700",
+    ECF_WORKER_READINESS_BACKOFF_MAX_MS: "12000",
+  };
+
+  it("loads the trusted Cell identity, proxy endpoint and bounded readiness policy", () => {
+    const cfg = loadAgentConfig(CELL_ENV);
+    expect(cfg.cell_id).toBe("cell-readiness");
+    expect(cfg.cell_config_revision).toBe("a".repeat(64));
+    expect(cfg.cell_proxy_https_url).toBe("http://10.12.1.8:3129/");
+    expect(cfg.worker_readiness_enabled).toBe(true);
+    expect(cfg.worker_readiness_timeout_ms).toBe(4200);
+    expect(cfg.worker_readiness_backoff_base_ms).toBe(700);
+    expect(cfg.worker_readiness_backoff_max_ms).toBe(12000);
+  });
+
+  it("fails closed when enabled readiness lacks any trusted identity/proxy field", () => {
+    expect(() => loadAgentConfig({ ...BASE_ENV, ECF_WORKER_READINESS_ENABLED: "true" })).toThrow(/Cell id is required/i);
+    expect(() => loadAgentConfig({ ...CELL_ENV, ECF_CELL_CONFIG_REVISION: "bad" })).toThrow(/cell_config_revision/i);
+    expect(() => loadAgentConfig({ ...CELL_ENV, ECF_CELL_PROXY_HTTPS_URL: "" })).toThrow(/trusted HTTPS proxy URL is required/i);
+  });
+
+  it("rejects proxy credentials and non-root proxy paths", () => {
+    expect(() => loadAgentConfig({ ...CELL_ENV, ECF_CELL_PROXY_HTTPS_URL: "http://user:pass@proxy.internal:3128/" })).toThrow(/unauthenticated HTTP\(S\) proxy URL/i);
+    expect(() => loadAgentConfig({ ...CELL_ENV, ECF_CELL_PROXY_HTTPS_URL: "http://proxy.internal:3128/private" })).toThrow(/unauthenticated HTTP\(S\) proxy URL/i);
+  });
+
+  it("rejects Cell metadata when readiness is disabled or omitted", () => {
+    expect(() => loadAgentConfig({ ...CELL_ENV, ECF_WORKER_READINESS_ENABLED: "0" }))
+      .toThrow(/trusted Cell identity cannot disable worker readiness/i);
+    const { ECF_WORKER_READINESS_ENABLED: _unused, ...withoutFlag } = CELL_ENV;
+    expect(() => loadAgentConfig(withoutFlag))
+      .toThrow(/trusted Cell identity cannot disable worker readiness/i);
+  });
+
+  it("rejects CLI bypass or proxy redirection of trusted Cell readiness", () => {
+    for (const flag of [
+      "--worker-readiness-enabled=false",
+      "--cell-id=another-cell",
+      "--cell-proxy-https-url=http://caller.invalid:3128/",
+      "--worker-readiness-timeout-ms=100",
+    ]) {
+      expect(() => loadAgentConfig(CELL_ENV, [flag]))
+        .toThrow(/cannot be overridden via CLI flags/i);
+    }
+  });
+
+  it("accepts the full bounded backoff range emitted by the trusted plan compiler", () => {
+    const cfg = loadAgentConfig({
+      ...CELL_ENV,
+      ECF_WORKER_READINESS_BACKOFF_BASE_MS: "100",
+      ECF_WORKER_READINESS_BACKOFF_MAX_MS: "500",
+    });
+    expect(cfg.worker_readiness_backoff_base_ms).toBe(100);
+    expect(cfg.worker_readiness_backoff_max_ms).toBe(500);
+  });
+
+  it("accepts only explicit boolean readiness values", () => {
+    expect(loadAgentConfig({ ...BASE_ENV, ECF_WORKER_READINESS_ENABLED: "false" }).worker_readiness_enabled).toBe(false);
+    expect(() => loadAgentConfig({ ...BASE_ENV, ECF_WORKER_READINESS_ENABLED: "sometimes" })).toThrow(/true\/false or 1\/0/i);
+  });
+});

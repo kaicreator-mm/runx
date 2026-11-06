@@ -76,6 +76,14 @@ export const BootstrapSpecSchema = z.object({
   // neither renderer can be reached by newline/shell/EnvironmentFile injection
   // shapes or reserved-key variants.
   for (const [key, value] of Object.entries(spec.env)) {
+    if (/^ECF_(?:CELL_|WORKER_READINESS_)/i.test(key)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["env", key],
+        message: `env key ${key} is reserved for the trusted Cell worker-readiness plan and cannot be supplied via bootstrap env`,
+      });
+      continue;
+    }
     if (isReservedWoodpeckerEnvKey(key)) {
       ctx.addIssue({
         code: "custom",
@@ -158,6 +166,68 @@ function shQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
+/** Cell readiness is specifically an HTTPS CONNECT contract; never let an HTTP URL satisfy it. */
+function assertHttpsWoodpeckerServerForTrustedReadiness(
+  woodpeckerServer: string,
+  trustedEnv: Readonly<Record<string, string>>,
+): void {
+  if (trustedEnv.ECF_WORKER_READINESS_ENABLED !== "1") return;
+  let url: URL;
+  try {
+    url = new URL(woodpeckerServer);
+  } catch {
+    throw new EcfError("validation", "trusted Cell worker readiness requires a valid HTTPS Woodpecker server URL");
+  }
+  if (url.protocol !== "https:" || url.username !== "" || url.password !== "") {
+    throw new EcfError("validation", "trusted Cell worker readiness requires an HTTPS Woodpecker server URL without embedded credentials");
+  }
+}
+
+/** Fail-closed fixed-pool gate for the actual Woodpecker controller and Docker runtime. */
+function renderPoolReadinessGate(controllerUrl: string): string {
+  return [
+    "set -eu",
+    'if [ "${ECF_WORKER_READINESS_ENABLED:-0}" = "1" ]; then',
+    '  timeout_ms="${ECF_WORKER_READINESS_TIMEOUT_MS:-5000}"',
+    '  timeout_s="$(printf \'%d.%03d\' "$(( timeout_ms / 1000 ))" "$(( timeout_ms % 1000 ))")"',
+    '  runtime_timeout_s=$(( (timeout_ms + 999) / 1000 ))',
+    '  base_ms="${ECF_WORKER_READINESS_BACKOFF_BASE_MS:-1000}"',
+    '  max_ms="${ECF_WORKER_READINESS_BACKOFF_MAX_MS:-30000}"',
+    `  controller_url=${shQuote(controllerUrl)}`,
+    '  if [ -z "${HTTPS_PROXY:-}" ] || ! command -v curl >/dev/null 2>&1; then',
+    '    echo "ecf-bootstrap: worker_readiness_failed stage=proxy_https_connect reason=gate_unavailable" >&2',
+    '    exit 1',
+    '  fi',
+    '  attempt=1',
+    '  ready=0',
+    '  stage=proxy_https_connect',
+    '  while [ "$attempt" -le 3 ]; do',
+    '    stage=proxy_https_connect',
+    '    if code="$(curl --proxy "$HTTPS_PROXY" --proxytunnel -sS -o /dev/null --connect-timeout "$timeout_s" --max-time "$timeout_s" -w \'%{http_connect}\' "$controller_url" 2>/dev/null)"; then',
+    '      case "$code" in 2??) proxy_ok=1;; *) proxy_ok=0;; esac',
+    '    else',
+    '      proxy_ok=0',
+    '    fi',
+    '    if [ "$proxy_ok" = 1 ]; then',
+    '      stage=controller_tcp',
+    '      t="$(curl -x "" -sS -o /dev/null --connect-timeout "$timeout_s" --max-time "$timeout_s" -w \'%{time_connect}\' "$controller_url" 2>/dev/null)" || true',
+    '      case "$t" in ""|0|0.000000) controller_ok=0;; *) controller_ok=1;; esac',
+    '      if [ "$controller_ok" = 1 ]; then',
+    '        stage=runtime_capability',
+    '        runtime_version="$(timeout "$runtime_timeout_s" docker version --format "{{.Server.Version}}" 2>/dev/null)" || runtime_version=""',
+    '        if [ -n "$runtime_version" ]; then ready=1; echo "ecf-bootstrap: worker_readiness_ok attempts=$attempt" >&2; break; fi',
+    '      fi',
+    '    fi',
+    '    wait_ms=$(( base_ms * (1 << (attempt - 1)) ))',
+    '    [ "$wait_ms" -gt "$max_ms" ] && wait_ms="$max_ms"',
+    '    echo "ecf-bootstrap: worker_readiness_failed stage=$stage attempt=$attempt retry_after_ms=$wait_ms" >&2',
+    '    if [ "$attempt" -lt 3 ]; then sleep "$(( wait_ms / 1000 )).$(printf "%03d" "$(( wait_ms % 1000 ))")" 2>/dev/null || sleep 1; fi',
+    '    attempt=$(( attempt + 1 ))',
+    '  done',
+    '  if [ "$ready" -ne 1 ]; then echo "ecf-bootstrap: worker_readiness_exhausted stage=$stage attempts=3" >&2; exit 1; fi',
+    'fi',
+  ].join("\n");
+}
 /**
  * Env var names for the agent container.
  *
@@ -174,16 +244,43 @@ function shQuote(value: string): string {
  * `WOODPECKER_AGENT_TOKEN` is intentionally NOT emitted: v3.18.1 authenticates
  * the agent through WOODPECKER_AGENT_SECRET (or its *_FILE variant).
  */
-function envAssignments(spec: BootstrapSpec): string[] {
+function assertNoTrustedEnvOverride(
+  spec: BootstrapSpec,
+  trustedEnv: Readonly<Record<string, string>>,
+): void {
+  if (trustedEnv.ECF_WORKER_READINESS_ENABLED !== "1") return;
+  const reserved = new Set([
+    "ECF_CELL_ID", "ECF_CELL_CONFIG_REVISION", "ECF_CELL_PROXY_HTTPS_URL",
+    "ECF_WORKER_READINESS_ENABLED", "ECF_WORKER_READINESS_TIMEOUT_MS",
+    "ECF_WORKER_READINESS_BACKOFF_BASE_MS", "ECF_WORKER_READINESS_BACKOFF_MAX_MS",
+    // Do not let caller env redirect the Docker backend away from the Engine
+    // whose readiness was checked by the bootstrap script.
+    "DOCKER_HOST", "DOCKER_CONTEXT", "DOCKER_CONFIG", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH",
+  ]);
+  const attempted = Object.keys(spec.env).find((key) => reserved.has(key.toUpperCase()));
+  if (attempted) {
+    throw new EcfError("validation", "bootstrap env key " + attempted + " is reserved by the trusted Cell worker-readiness plan");
+  }
+}
+
+function envAssignments(
+  spec: BootstrapSpec,
+  trustedEnv: Readonly<Record<string, string>> = {},
+): string[] {
+  assertNoTrustedEnvOverride(spec, trustedEnv);
   const env: Record<string, string> = {
     WOODPECKER_SERVER: spec.woodpecker_server,
     WOODPECKER_AGENT_SECRET: spec.agent_token,
     WOODPECKER_HOSTNAME: spec.agent_name,
     WOODPECKER_MAX_WORKFLOWS: "1",
     ECF_EGRESS_CLASS: spec.egress_class,
+    // The standalone container renderer has no Docker socket by default;
+    // explicitly select local so the readiness gate and agent use the same backend.
+    WOODPECKER_BACKEND: "local",
     // reserved keys are dropped before the spread: the fixed token and
     // one-workflow invariants win structurally even for unvalidated input
     ...withoutReservedEnv(spec.env),
+    ...trustedEnv,
   };
   return Object.entries(env).map(([key, value]) => `-e ${key}=${shQuote(value)}`);
 }
@@ -194,8 +291,12 @@ function envAssignments(spec: BootstrapSpec): string[] {
  * break-glass SSH port, then runs the digest-pinned agent image with
  * restart=on-failure. No custom node image required.
  */
-export function renderUserData(spec: BootstrapSpec): string {
-  const envFlags = envAssignments(spec)
+export function renderUserData(
+  spec: BootstrapSpec,
+  trustedEnv: Readonly<Record<string, string>> = {},
+): string {
+  assertHttpsWoodpeckerServerForTrustedReadiness(spec.woodpecker_server, trustedEnv);
+  const envFlags = envAssignments(spec, trustedEnv)
     .map((flag) => `  ${flag}`)
     .join(" \\\n");
   // systemd EnvironmentFile form (host-agent path on baked images). Values
@@ -214,11 +315,129 @@ export function renderUserData(spec: BootstrapSpec): string {
     // reserved keys are dropped before the spread: the fixed token and
     // one-workflow invariants win structurally even for unvalidated input
     ...withoutReservedEnv(spec.env),
+    ...trustedEnv,
   })
     .map(([k, v]) =>
       SYSTEMD_ENV_FILE_PLAIN_VALUE_PATTERN.test(v) ? `${k}=${v}` : `${k}="${escapeSystemdEnvFileValue(v)}"`,
     )
     .join("\n");
+  const proxyDaemonEnv = Object.entries(trustedEnv).filter(([key]) =>
+    key === "HTTP_PROXY" || key === "HTTPS_PROXY" || key === "NO_PROXY",
+  );
+  const proxyDaemonDropIn = proxyDaemonEnv.length === 0
+    ? ""
+    : ["[Service]", ...proxyDaemonEnv.map(([key, value]) => `Environment="${key}=${escapeSystemdEnvFileValue(value)}"`)].join("\n");
+  const proxyOpenRcEnv = proxyDaemonEnv.map(([key, value]) => "export " + key + "=" + shQuote(value)).join("\n");
+  const proxyRuntimeSetup = [
+    "configure_ecf_runtime_proxy() {",
+    "  local runtime=\"$1\"",
+    "  if [ -z \"${HTTPS_PROXY:-}\" ] && [ -z \"${HTTP_PROXY:-}\" ]; then return 0; fi",
+    "  if [ \"$runtime\" = docker ]; then unit=docker.service; openrc_service=docker; openrc_conf=/etc/conf.d/docker; dropin=/etc/systemd/system/docker.service.d/99-ecf-cell-proxy.conf",
+    "  elif [ \"$runtime\" = nerdctl ]; then unit=containerd.service; openrc_service=containerd; openrc_conf=/etc/conf.d/containerd; dropin=/etc/systemd/system/containerd.service.d/99-ecf-cell-proxy.conf",
+    "  else echo 'ecf-bootstrap: proxy_runtime_unknown' >&2; return 1; fi",
+    "  if command -v systemctl >/dev/null 2>&1; then",
+    "    install -d -m 755 \"$(dirname \"$dropin\")\"",
+    "    cat > \"$dropin\" <<'ECF_PROXY_SYSTEMD_EOF'",
+    proxyDaemonDropIn,
+    "ECF_PROXY_SYSTEMD_EOF",
+    "    systemctl daemon-reload",
+    "    systemctl restart \"$unit\"",
+    "  elif command -v rc-service >/dev/null 2>&1; then",
+    "    install -d -m 755 /etc/conf.d",
+    "    tmp=$(mktemp)",
+    "    if [ -f \"$openrc_conf\" ]; then sed '/# BEGIN ECF CELL PROXY/,/# END ECF CELL PROXY/d' \"$openrc_conf\" > \"$tmp\"; else : > \"$tmp\"; fi",
+    "    cat >> \"$tmp\" <<'ECF_PROXY_OPENRC_EOF'",
+    "# BEGIN ECF CELL PROXY",
+    proxyOpenRcEnv,
+    "# END ECF CELL PROXY",
+    "ECF_PROXY_OPENRC_EOF",
+    "    install -m 0644 \"$tmp\" \"$openrc_conf\"",
+    "    rm -f \"$tmp\"",
+    "    rc-service \"$openrc_service\" restart",
+    "  else echo 'ecf-bootstrap: proxy_runtime_config_unavailable' >&2; return 1; fi",
+    "}",
+  ];
+  // C03 worker admission gate: exported ECF_WORKER_READINESS_* alone cannot
+  // stop the woodpecker-agent binary from registering, so the bootstrap script
+  // itself must prove the trusted proxy HTTPS CONNECT, the direct controller
+  // TCP path and runtime capability BEFORE starting the agent (host service or
+  // container). Mirrors @ecf/node-agent runWorkerReadiness: 3 bounded attempts,
+  // exponential circuit backoff, typed stage diagnostics only (P9/§16.2).
+  const readinessGate = [
+    "ecf_readiness_proxy_connect() {",
+    "  local code",
+    "  if code=\"$(curl --proxy \"${HTTPS_PROXY:-}\" --proxytunnel -sS -o /dev/null --connect-timeout \"$2\" --max-time \"$2\" -w '%{http_connect}' \"$1\" 2>/dev/null)\"; then",
+    "    case \"$code\" in 2??) return 0;; esac",
+    "  fi",
+    "  return 1",
+    "}",
+    "ecf_readiness_controller_tcp() {",
+    "  local t",
+    "  t=\"$(curl -x \"\" -sS -o /dev/null --connect-timeout \"$2\" --max-time \"$2\" -w '%{time_connect}' \"$1\" 2>/dev/null)\" || true",
+    "  case \"$t\" in \"\"|0|0.000000) return 1;; *) return 0;; esac",
+    "}",
+    "ecf_readiness_runtime_capability() {",
+    "  local v backend=\"${WOODPECKER_BACKEND:-docker}\"",
+    "  case \"$backend\" in",
+    "    docker|auto-detect)",
+    "      # Docker backend requires the Docker Engine API; nerdctl info is not equivalent.",
+    "      [ \"$RUNTIME\" = docker ] || return 1",
+    "      v=\"$(timeout \"$1\" docker version --format \"{{.Server.Version}}\" 2>/dev/null)\" || true",
+    "      [ -n \"$v\" ]",
+    "      ;;",
+    "    local)",
+    "      # A baked host agent's local backend needs no daemon; a containerized local agent",
+    "      # still needs its selected runtime to start the agent container.",
+    "      if [ \"${HOST_AGENT:-0}\" = \"1\" ]; then return 0; fi",
+    "      case \"$RUNTIME\" in",
+    "        docker) v=\"$(timeout \"$1\" docker version --format \"{{.Server.Version}}\" 2>/dev/null)\" || true ;;",
+    "        nerdctl) v=\"$(timeout \"$1\" nerdctl info 2>/dev/null)\" || true ;;",
+    "        *) return 1 ;;",
+    "      esac",
+    "      [ -n \"$v\" ]",
+    "      ;;",
+    "    *) return 1 ;;",
+    "  esac",
+    "}",
+    "ecf_worker_readiness_gate() {",
+    "  local controller_url=\"$1\"",
+    "  local timeout_ms=\"${ECF_WORKER_READINESS_TIMEOUT_MS:-5000}\"",
+    "  local timeout_s runtime_timeout_s",
+    "  timeout_s=\"$(printf '%d.%03d' \"$(( timeout_ms / 1000 ))\" \"$(( timeout_ms % 1000 ))\")\"",
+    "  runtime_timeout_s=$(( (timeout_ms + 999) / 1000 ))",
+    "  local base_ms=\"${ECF_WORKER_READINESS_BACKOFF_BASE_MS:-1000}\" max_ms=\"${ECF_WORKER_READINESS_BACKOFF_MAX_MS:-30000}\"",
+    "  local attempt=1 stage=proxy_https_connect wait_ms=0",
+    "  if [ \"${ECF_WORKER_READINESS_ENABLED:-0}\" != \"1\" ]; then return 0; fi",
+    "  if [ -z \"${HTTPS_PROXY:-}\" ]; then",
+    "    echo \"ecf-bootstrap: worker_readiness_failed stage=proxy_https_connect reason=gate_unavailable\" >&2",
+    "    return 1",
+    "  fi",
+    "  if [ -z \"$controller_url\" ] || ! command -v curl >/dev/null 2>&1; then",
+    "    echo \"ecf-bootstrap: worker_readiness_failed stage=proxy_https_connect reason=gate_unavailable\" >&2",
+    "    return 1",
+    "  fi",
+    "  while [ \"$attempt\" -le 3 ]; do",
+    "    stage=proxy_https_connect",
+    "    if ecf_readiness_proxy_connect \"$controller_url\" \"$timeout_s\"; then",
+    "      stage=controller_tcp",
+    "      if ecf_readiness_controller_tcp \"$controller_url\" \"$timeout_s\"; then",
+    "        stage=runtime_capability",
+    "        if ecf_readiness_runtime_capability \"$runtime_timeout_s\"; then",
+    "          echo \"ecf-bootstrap: worker_readiness_ok attempts=$attempt\" >&2",
+    "          return 0",
+    "        fi",
+    "      fi",
+    "    fi",
+    "    wait_ms=$(( base_ms * (1 << (attempt - 1)) ))",
+    "    [ \"$wait_ms\" -gt \"$max_ms\" ] && wait_ms=\"$max_ms\"",
+    "    echo \"ecf-bootstrap: worker_readiness_failed stage=$stage attempt=$attempt retry_after_ms=$wait_ms\" >&2",
+    "    if [ \"$attempt\" -lt 3 ]; then sleep \"$(( wait_ms / 1000 )).$(printf \"%03d\" $(( wait_ms % 1000 )))\" 2>/dev/null || sleep 1; fi",
+    "    attempt=$(( attempt + 1 ))",
+    "  done",
+    "  echo \"ecf-bootstrap: worker_readiness_exhausted stage=$stage attempts=3\" >&2",
+    "  return 1",
+    "}",
+  ];
   const lines: string[] = [
     "#!/bin/bash",
     "# ECF woodpecker-agent bootstrap — cloud-init user-data for elastic VMs (§14, §21 M7).",
@@ -227,8 +446,18 @@ export function renderUserData(spec: BootstrapSpec): string {
     "# credentials — only the per-lease Woodpecker agent token below.",
     "set -euo pipefail",
     "",
+    ...Object.entries(trustedEnv)
+      .filter(([key]) =>
+        key === "HTTP_PROXY" || key === "HTTPS_PROXY" ||
+        key === "http_proxy" || key === "https_proxy" ||
+        key === "ALL_PROXY" || key === "all_proxy" ||
+        key === "NO_PROXY" || key === "no_proxy" ||
+        key.startsWith("ECF_WORKER_READINESS_"))
+      .map(([key, value]) => `export ${key}=${shQuote(value)}`),
     "export DEBIAN_FRONTEND=noninteractive",
-    "if ! command -v docker >/dev/null 2>&1 && ! command -v nerdctl >/dev/null 2>&1; then",
+    "if [ -x /usr/local/bin/woodpecker-agent ] && (systemctl cat ecf-woodpecker-agent >/dev/null 2>&1 || [ -f /etc/init.d/ecf-woodpecker-agent ]); then HOST_AGENT=1; else HOST_AGENT=0; fi",
+    "if [ \"$HOST_AGENT\" = 1 ]; then WOODPECKER_BACKEND=" + shQuote(spec.env.WOODPECKER_BACKEND ?? "docker") + "; else WOODPECKER_BACKEND=" + shQuote(spec.env.WOODPECKER_BACKEND ?? "local") + "; fi",
+    "if [ \"$HOST_AGENT\" = 0 ] && ! command -v docker >/dev/null 2>&1 && { [ \"$WOODPECKER_BACKEND\" != local ] || ! command -v nerdctl >/dev/null 2>&1; }; then",
     "  echo 'ecf-bootstrap: installing docker (public base image)' >&2",
     "  apt-get update -qq",
     "  apt-get install -y -qq ca-certificates curl gnupg >/dev/null",
@@ -240,8 +469,13 @@ export function renderUserData(spec: BootstrapSpec): string {
     "fi",
     "if command -v docker >/dev/null 2>&1; then RUNTIME=docker",
     "elif command -v nerdctl >/dev/null 2>&1; then RUNTIME=nerdctl",
-    'else echo "ecf-bootstrap: no container runtime available after install" >&2; exit 1',
+    "else RUNTIME=''",
     "fi",
+    ...proxyRuntimeSetup,
+    ...readinessGate,
+    // C03: hard admission gate BEFORE runtime proxy mutation and agent start.
+    `ecf_worker_readiness_gate ${shQuote(spec.woodpecker_server)} || exit 1`,
+    "if [ \"$HOST_AGENT\" = 1 ] && [ \"$WOODPECKER_BACKEND\" = local ]; then :; elif [ -n \"$RUNTIME\" ]; then configure_ecf_runtime_proxy \"$RUNTIME\"; elif [ \"$HOST_AGENT\" = 0 ]; then echo 'ecf-bootstrap: no container runtime available after install' >&2; exit 1; fi",
     "",
     `IMAGE=${shQuote(pinnedAgentImage(spec))}`,
   ];
@@ -260,7 +494,7 @@ export function renderUserData(spec: BootstrapSpec): string {
   }
   lines.push(
     "",
-    "if [ -x /usr/local/bin/woodpecker-agent ] && (systemctl cat ecf-woodpecker-agent >/dev/null 2>&1 || [ -f /etc/init.d/ecf-woodpecker-agent ]); then",
+    "if [ \"$HOST_AGENT\" = 1 ]; then",
     "  # Baked image: agent as a HOST service (systemd or OpenRC/Alpine);",
     "  # docker only runs steps.",
     "  install -d -m 700 /etc/ecf-agent",
@@ -272,6 +506,9 @@ export function renderUserData(spec: BootstrapSpec): string {
     "  # Public base image: agent in a container (logs to console).",
     `  "$RUNTIME" run -d --name ${shQuote(spec.agent_name)} \\`,
     "    --restart on-failure \\",
+    ...(spec.env.WOODPECKER_BACKEND === "docker" || spec.env.WOODPECKER_BACKEND === "auto-detect"
+      ? ["    -v /var/run/docker.sock:/var/run/docker.sock \\"]
+      : []),
     `${envFlags} \\`,
     '    "$IMAGE"',
     "fi",
@@ -281,15 +518,26 @@ export function renderUserData(spec: BootstrapSpec): string {
 }
 
 /**
- * Equivalent ONE-LINE command for FIXED-POOL nodes (§8.1): submitted as an ECF
+ * Legacy requests remain a one-line command; trusted Cell plans prepend a
+ * fail-closed readiness gate before the FIXED-POOL container command (§8.1).
  * job through the normal job pipeline (foreground; the pipeline owns retries
  * and cleanup, hence --rm and no --restart).
  */
-export function renderPoolCommand(spec: BootstrapSpec): string {
-  return [
-    "docker run --rm",
+export function renderPoolCommand(
+  spec: BootstrapSpec,
+  trustedEnv: Readonly<Record<string, string>> = {},
+): string {
+  assertHttpsWoodpeckerServerForTrustedReadiness(spec.woodpecker_server, trustedEnv);
+  const command = [
+    "docker run --pull=never --rm",
+    ...(spec.env.WOODPECKER_BACKEND === "docker" || spec.env.WOODPECKER_BACKEND === "auto-detect"
+      ? ["-v /var/run/docker.sock:/var/run/docker.sock"]
+      : []),
     `--name ${shQuote(spec.agent_name)}`,
-    ...envAssignments(spec),
+    ...envAssignments(spec, trustedEnv),
     shQuote(pinnedAgentImage(spec)),
   ].join(" ");
+  return trustedEnv.ECF_WORKER_READINESS_ENABLED === "1"
+    ? `${renderPoolReadinessGate(spec.woodpecker_server)}\n${command}`
+    : command;
 }

@@ -1,0 +1,110 @@
+schema: ads/execution-pack/v1
+pack_id: runx-v063-c03-bootstrap-readiness-71e7d33-r1
+task_id: C03-BOOTSTRAP-READINESS
+repository: kaicreator-mm/runx
+version: v0.6.3
+parent_issue: "#631"
+task_issue: "#655"
+integration_target: version/v0.6.3
+base_sha: 71e7d33baff9df33020abce6b06bb6564df2e01c
+task_pack_ref: kaicreator-mm/runx#655
+frozen_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+owner_scope_approval: kaicreator-mm/runx#655@6613245912
+source_inventory: kaicreator-mm/runx#655@6660582570
+branch: task/v0.6.3-c03-bootstrap-readiness-r1
+execution_profile: WEB_BUILDER
+execution_environment: WEB
+review_policy: independent_exact_sha_required
+claim_policy: accepted_claim_required_before_source_mutation
+allowed_changes:
+  - packages/control-plane/src/woodpecker.ts
+  - packages/control-plane/src/leases.ts
+  - packages/control-plane/src/store/row-codecs.ts
+  - packages/control-plane/src/worker-readiness.ts
+  - packages/woodpecker/src/bootstrap.ts
+  - packages/control-plane/test/worker-readiness.test.ts
+  - packages/control-plane/test/leases.test.ts
+  - packages/control-plane/test/woodpecker.test.ts
+  - packages/woodpecker/test/bootstrap.test.ts
+  - packages/node-agent/src/config.ts
+  - packages/node-agent/src/main.ts
+  - packages/node-agent/test/config.test.ts
+  - packages/node-agent/test/main-wiring.test.ts
+  - packages/node-agent/test/helpers.ts
+forbidden_changes:
+  - scripts/inject-alpine-cloud.sh
+  - packages/control-plane/src/launch.ts
+  - packages/control-plane/src/cell-network.ts
+  - packages/provider-aliyun/**
+  - packages/contracts/**
+  - packages/admin/**
+  - unrelated package/source/test paths
+  - main
+  - release
+  - deployment
+  - live cloud/provider/SSH/Host effects
+scope_provenance:
+  - "Original five C03 paths are frozen in Issue #655."
+  - "Four node-agent config/main/test paths are explicitly approved by Owner amendment #655@6613245912."
+  - "Current source/image inventory #655@6660582570 proves the generic node-agent is the worker-side consumer boundary."
+  - "Current base inspection found LeaseManager.createWriteAhead deliberately discards WorkerLaunchPlan for purpose=woodpecker; the request schema carries no Cell identity and the elastic renderer overwrites the launch envelope. The three added paths are the minimum trusted-plan handoff and regression coverage."
+  - "The existing trusted workerLaunchPlanFactory is already injected into LeaseManager by server.ts; no composition/server path expansion is needed."
+  - "Fixed-pool leases may carry the immutable plan for bootstrap env only; they must not trigger provider SG reconciliation. Elastic leases retain exact provider/region/zone binding and C02 SG reconciliation before provider acquire."
+  - "scripts/inject-alpine-cloud.sh remains outside the C03 write set; do not create or modify it."
+  - "packages/node-agent/test/helpers.ts is added as a test-only compatibility path because makeConfig constructs the AgentConfig type and must supply the new defaulted readiness fields; no production scope is expanded."
+  - "Owner review-repair scope amendment #655@6677121645 authorizes exactly packages/control-plane/src/store/row-codecs.ts to preserve fixed_pool lease decoding while retaining all other WorkerLaunchPlan identity and digest checks."
+implementation_contract:
+  trusted_inputs:
+    - "Consume the persisted, server-owned Cell proxy plan produced by C02."
+    - "Caller/bootstrap request env cannot select or override Cell identity or trusted proxy endpoints."
+    - "Preserve per-lease Woodpecker token, reserved env, digest pin and one-workflow invariants."
+    - "LeaseManager persists the trusted WorkerLaunchPlan snapshot for Woodpecker leases; fixed-pool reads it without provider SG side effects, while elastic leases reconcile through the existing C02 provider boundary."
+  bootstrap:
+    - "Apply trusted proxy environment/process configuration before the first apt/curl/package/image download."
+    - "Unify elastic and fixed-pool bootstrap semantics through one canonical effective input while preserving SSH port and host-service/container backend distinctions."
+    - "Keep the declared user_data wire format consistent between control-plane launch and selected image consumer."
+  readiness:
+    - "Gate actual worker admission/claim on separate bounded proxy HTTPS CONNECT, controller TCP and runtime capability probes."
+    - "Heartbeat alone is not readiness."
+    - "Proxy/controller/runtime failure blocks admission with typed stage and bounded circuit backoff."
+  security:
+    - "No bootstrap token, proxy credential or other secret appears in logs, errors, tests or user_data diagnostics."
+    - "Unknown/missing/mismatched trusted plan and malformed probe configuration fail closed."
+acceptance:
+  - "No agent claim/admission before all required worker-side probes pass."
+  - "Proxy is applied before the first network download in both elastic and pool paths."
+  - "Proxy failure yields a typed readiness stage and bounded circuit backoff; no unbounded VM acquisition loop."
+  - "Controller TCP probe uses the configured controller endpoint/port; unrelated control ports do not count as proxy readiness."
+  - "Runtime capability is verified separately from heartbeat."
+  - "Caller-supplied bootstrap env cannot override trusted Cell identity or proxy settings."
+  - "No secret leakage in rendered user_data, errors, readiness results or logs."
+  - "Renderer convergence preserves digest pin, per-lease token, reserved env, one-workflow, SSH port and backend-specific behavior."
+  - "Node-agent consumes the exact declared bootstrap wire format."
+  - "Deterministic fake tests cover proxy unreachable, wrong controller port, missing runtime, false-positive heartbeat, proxy-before-download ordering, fail-closed identity mismatch and secret redaction."
+required_gates:
+  pre_ci:
+    - "Node v24.21.0 and pnpm 10.15.1"
+    - "TypeScript AST/syntax preflight on every changed TypeScript file"
+    - "Frozen install and relevant recursive typechecks"
+  focused:
+    - "packages/control-plane/test/worker-readiness.test.ts"
+    - "packages/control-plane/test/leases.test.ts"
+    - "packages/control-plane/test/woodpecker.test.ts"
+    - "packages/woodpecker/test/bootstrap.test.ts"
+    - "packages/node-agent/test/config.test.ts"
+    - "packages/node-agent/test/main-wiring.test.ts"
+  full:
+    - "pnpm --filter @ecf/control-plane test"
+    - "pnpm --filter @ecf/woodpecker test"
+    - "pnpm --filter @ecf/node-agent test"
+  integration:
+    - "Exact-SHA Woodpecker v06-release-regression after local gates and independent source review"
+    - "Real clone E3 is a separate environment gate; no unexecuted E3 counts as PASS"
+effects:
+  - "source changes and deterministic fake tests only"
+  - "no live cloud/provider/SSH/Host/production effects"
+ci: "do not trigger before syntax, typecheck, focused tests and independent exact-SHA review"
+merge: "version/v0.6.3 only after exact-SHA review and required CI; never main"
+release: "not authorized"
+deployment: "not authorized"
