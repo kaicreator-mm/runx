@@ -248,9 +248,16 @@ export class LeaseManager {
     }
     const plan = lease.worker_launch_plan;
     const offer = input.offer;
+    const billingAllowed = lease.interruptible
+      ? offer.billing === "spot" || offer.billing === "on_demand"
+      : offer.billing === "on_demand";
     if (plan == null ||
         offer.resource_class !== "elastic" ||
-        offer.billing === "fixed" ||
+        !billingAllowed ||
+        offer.vcpu < plan.resources.cpuCount ||
+        offer.memory_gib < plan.resources.memoryGib ||
+        offer.arch !== "x86_64" ||
+        offer.isolation !== "vm" ||
         offer.provider !== plan.backend ||
         offer.provider !== lease.provider ||
         offer.region !== plan.topology.region ||
