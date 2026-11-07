@@ -15,9 +15,53 @@ const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
 type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys" | "/pool" | "/search" | "/account";
+type NavItem = { href:string; label:string; icon:string; route:Route };
+type NavSection = { title:string; items:readonly NavItem[] };
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/": "总览", "/jobs": "任务", "/capabilities": "Cell / MCP / Agent 能力", "/settings": "系统设置", "/audit": "审计日志", "/resources": "资源与 Lease", "/users": "用户管理", "/environments": "环境", "/executions": "执行历史", "/tokens": "API Tokens", "/integrations": "Woodpecker", "/images": "镜像管理", "/ssh-keys": "SSH 公钥", "/pool": "固定资源池", "/search": "搜索", "/account": "我的账号",
+  "/":"运行概览","/jobs":"任务列表","/capabilities":"能力状态",
+  "/settings":"默认配置","/audit":"审计日志","/resources":"资源租约",
+  "/users": "用户管理","/environments":"环境实例","/executions":"执行历史",
+  "/tokens":"API 令牌","/integrations":"Woodpecker","/images":"基础镜像",
+  "/ssh-keys":"SSH 公钥","/pool":"固定资源池","/search":"搜索","/account": "我的账号",
 };
+const NAV_SECTIONS: readonly NavSection[] = [
+  {title:"工作台",items:[{href:"/",label:"运行概览",icon:"▦",route:"/"}]},
+  {title:"负载",items:[
+    {href:"/jobs",label:"任务列表",icon:"☷",route:"/jobs"},
+    {href:"/search",label:"搜索",icon:"⌕",route:"/search"}]},
+  {title:"资源",items:[
+    {href:"/resources",label:"资源租约",icon:"▤",route:"/resources"},
+    {href:"/pool",label:"固定资源池",icon:"▥",route:"/pool"},
+    {href:"/images",label:"基础镜像",icon:"◫",route:"/images"},
+    {href:"/ssh-keys",label:"SSH 公钥",icon:"⚿",route:"/ssh-keys"},
+    {href:"/resources?view=topology",label:"拓扑摘要",icon:"◇",route:"/resources"}]},
+  {title:"环境",items:[
+    {href:"/environments",label:"环境实例",icon:"▣",route:"/environments"},
+    {href:"/environments?view=build",label:"构建运行时",icon:"⬡",route:"/environments"},
+    {href:"/executions",label:"执行历史",icon:"◷",route:"/executions"}]},
+  {title:"集成",items:[
+    {href:"/integrations",label:"Woodpecker",icon:"⇄",route:"/integrations"},
+    {href:"/integrations?view=mcp",label:"MCP 状态",icon:"◈",route:"/integrations"},
+    {href:"/capabilities",label:"能力状态",icon:"◉",route:"/capabilities"},
+    {href:"/integrations?view=reports",label:"诊断报告",icon:"▤",route:"/integrations"},
+    {href:"/integrations?view=verification",label:"验证报告",icon:"✓",route:"/integrations"}]},
+  {title:"设置",items:[
+    {href:"/settings",label:"默认配置",icon:"⚙",route:"/settings"},
+    {href:"/users",label:"用户与权限",icon:"♙",route:"/users"},
+    {href:"/tokens",label:"API 令牌",icon:"⚿",route:"/tokens"},
+    {href:"/audit",label:"审计日志",icon:"▤",route:"/audit"},
+    {href:"/account",label:"我的账号",icon:"◉",route:"/account"}]},
+];
+function navVisible(item:NavItem,context:Bootstrap):boolean {
+  return !((item.route==="/capabilities"&&!context.capabilities.v06Projection)||
+    (item.route==="/audit"&&context.principal.role!=="admin")||
+    (item.route==="/users"&&context.principal.role!=="admin")||
+    (item.route==="/tokens"&&context.principal.role==="viewer"));
+}
+function activeNavHref():string {
+  const view=new URLSearchParams(window.location.search).get("view");
+  return window.location.pathname+(view?"?view="+encodeURIComponent(view):"");
+}
 function node<K extends keyof HTMLElementTagNameMap>(tag: K,text?:string,className?:string): HTMLElementTagNameMap[K] {
   const el=document.createElement(tag);
   if (text!==undefined) el.textContent=text; // never interpolate server data into HTML
@@ -39,11 +83,23 @@ function metric(label:string,value:string):HTMLElement {
   c.append(node("span",label,"muted"),node("p",value,"metric"));
   return c;
 }
+const JOB_STATE_LABELS:Readonly<Record<string,string>>={
+  Queued:"排队中",Placing:"正在放置",Acquiring:"正在申请资源",
+  Preparing:"准备中",Running:"运行中",Collecting:"收集中",
+  Completed:"已完成",Failed:"失败",Interrupted:"已中断",Cancelled:"已取消",
+};
+function jobStateLabel(state:string):string {
+  return JOB_STATE_LABELS[state]??("未知状态（"+state+"）");
+}
+const ROLE_LABELS:Readonly<Record<string,string>>={
+  admin:"管理员",operator:"操作员",viewer:"只读用户",
+};
+function roleLabel(role:string):string { return ROLE_LABELS[role]??role; }
 function loginView(message=""):void {
   session=null;
   const box=node("section",undefined,"panel login");
-  box.append(node("h1","登录 runx 管理控制台"));
-  box.append(node("p","使用已有 Admin 账户登录；凭据只发送到同源 JSON API。","muted"));
+  box.append(node("h1","登录 Runx 管理控制台"));
+  box.append(node("p","使用现有管理员账户登录，凭据只提交至同源管理接口。","muted"));
   const feedback=node("p",message,message?"error":"muted");
   box.append(feedback);
   box.append(renderUiForm({id:"admin_login",title:"登录",fields:[
@@ -57,46 +113,98 @@ function loginView(message=""):void {
 }
 function shell(context:Bootstrap):HTMLElement {
   const layout=node("div",undefined,"shell");
+  const side=node("aside",undefined,"side");
+  side.id="admin-sidebar";
+  const brand=node("div",undefined,"brand");
+  brand.append(node("span","⬡","brand-symbol"));
+  const brandCopy=node("div",undefined,"brand-copy");
+  brandCopy.append(node("strong","runx"),node("small","资源与执行平台"));
+  brand.append(brandCopy);
+  side.append(brand);
+  const workspace=node("div",undefined,"workspace");
+  workspace.append(node("small","当前工作空间"),
+    node("strong",context.principal.tenant),
+    node("span","登录角色："+roleLabel(context.principal.role),"workspace-role"));
+  side.append(workspace);
+  const nav=node("nav");
+  nav.id="admin-nav";
+  nav.setAttribute("aria-label","管理导航");
+  const active=activeNavHref();
+  for(const section of NAV_SECTIONS){
+    const visible=section.items.filter(item=>navVisible(item,context));
+    if(!visible.length)continue;
+    const group=node("div",undefined,"nav-group");
+    group.append(node("div",section.title,"nav-group-label"));
+    for(const item of visible){
+      const b=node("button",undefined,"nav-item");
+      b.type="button";
+      b.setAttribute("data-route",item.href);
+      b.append(node("span",item.icon,"nav-icon"),node("span",item.label,"nav-text"));
+      if(item.href===active||
+        (item.href===window.location.pathname&&!new URLSearchParams(window.location.search).has("view")))
+        b.setAttribute("aria-current","page");
+      b.addEventListener("click",()=>{
+        window.history.pushState(null,"",item.href);
+        side.classList.remove("is-open");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      group.append(b);
+    }
+    nav.append(group);
+  }
+  side.append(nav,node("p","v0.6.3 · 所有状态以服务端为准","side-footnote"));
   const top=node("header",undefined,"top");
-  const brand=node("div",undefined,"brand");brand.append(node("span","runx"),node("span"," 管理控制台"));
-  const identity=node("div",`${context.principal.username} · ${context.principal.role}`,"muted");
-  const logout=node("button","退出");logout.className="secondary";
-  logout.addEventListener("click",()=>{
-    if(!session?.csrfToken)return;
-    void api.logout(session.csrfToken).then(()=>loginView()).catch(()=>loginView("注销请求失败，请检查网络和会话状态。"));
+  const topLeft=node("div",undefined,"top-left");
+  const menuToggle=node("button","☰","mobile-nav-toggle secondary");
+  menuToggle.type="button";
+  menuToggle.setAttribute("aria-label","展开或收起导航");
+  menuToggle.setAttribute("aria-controls","admin-sidebar");
+  menuToggle.setAttribute("aria-expanded","false");
+  menuToggle.addEventListener("click",()=>{
+    const expanded=side.classList.toggle("is-open");
+    menuToggle.setAttribute("aria-expanded",String(expanded));
   });
+  const trail=node("div",undefined,"breadcrumb");
+  trail.append(node("span","Runx 管理控制台"),node("span","›","breadcrumb-separator"));
+  const current=NAV_SECTIONS.flatMap(group=>group.items).find(item=>item.href===active);
+  trail.append(node("strong",current?.label??ROUTES[window.location.pathname as Route]??"运行概览"));
+  topLeft.append(menuToggle,trail);
+  const topRight=node("div",undefined,"top-right");
   const searchForm=node("form",undefined,"global-search");
   searchForm.setAttribute("role","search");
   const searchLabel=node("label","搜索任务与租约");
   searchLabel.htmlFor="global-search-input";
-  const searchInput=node("input");searchInput.id=searchLabel.htmlFor;
+  const searchInput=node("input");
+  searchInput.id=searchLabel.htmlFor;
   searchInput.type="search";searchInput.name="q";searchInput.maxLength=64;
-  searchInput.placeholder="任务 ID、状态或租约";searchInput.autocomplete="off";
+  searchInput.placeholder="搜索任务 ID / 租约 ID";
+  searchInput.autocomplete="off";
   searchInput.value=window.location.pathname==="/search"?
     (new URLSearchParams(window.location.search).get("q")??""):"";
-  const searchButton=node("button","搜索");searchButton.type="submit";
+  const searchButton=node("button","搜索","search-submit");
+  searchButton.type="submit";
   searchForm.append(searchLabel,searchInput,searchButton);
   searchForm.addEventListener("submit",event=>{
     event.preventDefault();
     window.history.pushState(null,"","/search?q="+encodeURIComponent(searchInput.value.trim()));
-    void renderRoute();
+    window.dispatchEvent(new PopStateEvent("popstate"));
   });
-  top.append(brand,searchForm,identity,logout);
-  const side=node("aside",undefined,"side");
-  const nav=node("nav");nav.setAttribute("aria-label","管理导航");
-  for(const [route,label] of Object.entries(ROUTES)) {
-    if(route==="/capabilities"&&!context.capabilities.v06Projection)continue;
-    if(route==="/audit"&&context.principal.role!=="admin")continue;
-    if(route==="/users"&&context.principal.role!=="admin")continue;
-    if(route==="/tokens"&&context.principal.role==="viewer")continue;
-    const b=node("button",label);b.type="button";
-    b.setAttribute("data-route",route);
-    b.addEventListener("click",()=>{ window.history.pushState(null,"",route);void renderRoute(); });
-    nav.append(b);
-  }
-  side.append(nav);
-  const main=node("main");main.id="main";main.tabIndex=-1;
-  layout.append(top,side,main);
+  const identity=node("div",undefined,"identity");
+  identity.append(node("span",context.principal.username.slice(0,2).toUpperCase(),"avatar"));
+  const identityText=node("div",undefined,"identity-copy");
+  identityText.append(node("strong",context.principal.username),node("small",roleLabel(context.principal.role)));
+  identity.append(identityText);
+  const logout=node("button","退出","secondary logout-button");
+  logout.addEventListener("click",()=>{
+    if(!session?.csrfToken)return;
+    void api.logout(session.csrfToken).then(()=>loginView()).catch(()=>
+      loginView("注销请求失败，请检查网络和会话状态。"));
+  });
+  topRight.append(searchForm,identity,logout);
+  top.append(topLeft,topRight);
+  const main=node("main");
+  main.id="main";main.tabIndex=-1;
+  layout.append(side,top,main);
   return layout;
 }
 function renderTable(columns:readonly string[],rows:readonly (readonly string[])[]):HTMLElement {
@@ -107,7 +215,18 @@ function renderTable(columns:readonly string[],rows:readonly (readonly string[])
   const tbody=node("tbody");
   for(const values of rows) {
     const row=node("tr");
-    for(const value of values)row.append(node("td",value));
+    for(const [index,value] of values.entries()){
+      const cell=node("td");
+      if(columns[index]==="状态"){
+        const chip=node("span",value,"status-pill");
+        const tone=/已完成|有效|已启用|健康|成功/.test(value)?"success":
+          /失败|错误|已禁用|已吊销/.test(value)?"failure":
+          /运行中|准备中|正在|排队中/.test(value)?"running":"unknown";
+        chip.classList.add("status-pill-"+tone);
+        cell.append(chip);
+      }else cell.textContent=value;
+      row.append(cell);
+    }
     tbody.append(row);
   }
   if(!rows.length) {
@@ -135,7 +254,7 @@ async function searchPage(main:HTMLElement):Promise<void> {
     panel.replaceChildren(node("p",`搜索词：${term}`,"muted"),
       node("p",`任务观测于 ${results.jobsObservedAt}；租约观测于 ${results.leasesObservedAt}`,"muted"),
       node("h2",`任务（${results.jobs.length}）`),
-      renderTable(["任务 ID","状态","创建时间"],results.jobs.map(j=>[j.id,j.state,j.createdAt??"未知"])),
+      renderTable(["任务 ID","状态","创建时间"],results.jobs.map(j=>[j.id,jobStateLabel(j.state),j.createdAt??"未知"])),
       node("h2",`租约（${results.leases.length}）`),
       renderTable(["租约 ID","状态","云厂商","资源类型","区域"],results.leases.map(l=>[
         l.id,l.state,l.provider,l.resourceClass,l.region??"未知",
@@ -143,29 +262,120 @@ async function searchPage(main:HTMLElement):Promise<void> {
   });
 }
 async function overview(main:HTMLElement):Promise<void> {
-  main.append(node("h1","运行概览"));
-  const panel=node("section");main.append(panel);
+  const heading=node("div",undefined,"page-heading");
+  const title=node("div");
+  title.append(node("div","运行状态 / 总览","eyebrow"),
+    node("h1","运行概览"),
+    node("p","当前租户的权威任务摘要、状态分布与常用入口。","muted"));
+  heading.append(title);
+  const viewJobs=node("button","查看任务列表","secondary");
+  viewJobs.addEventListener("click",()=>{
+    window.history.pushState(null,"","/jobs");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  heading.append(viewJobs);
+  main.append(heading);
+  const panel=node("section",undefined,"dashboard");
+  main.append(panel);
   await requireData<Summary>(panel,api.summary,result=>{
-    if(!Number.isSafeInteger(result.jobs_total)||result.jobs_total<0||!result.by_state||!result.at)throw Error("invalid_summary");
-    const cards=node("div",undefined,"cards");
-    cards.append(metric("任务总数",String(result.jobs_total)));
-    for(const [state,count] of Object.entries(result.by_state))cards.append(metric(state,String(count)));
-    cards.append(metric("数据时间",result.at));
-    panel.replaceChildren(cards);
+    if(!Number.isSafeInteger(result.jobs_total)||result.jobs_total<0||
+      !result.by_state||!result.at||
+      Object.values(result.by_state).some(n=>!Number.isSafeInteger(n)||n<0))
+      throw Error("invalid_summary");
+    const summaryCards=node("div",undefined,"dashboard-cards");
+    const summaries:readonly (readonly [string,string,string,string])[]=[
+      ["任务总数",String(result.jobs_total),"all","☷"],
+      ["已完成",result.by_state.Completed===undefined?"未知":String(result.by_state.Completed),"success","✓"],
+      ["运行中",result.by_state.Running===undefined?"未知":String(result.by_state.Running),"running","◷"],
+      ["失败",result.by_state.Failed===undefined?"未知":String(result.by_state.Failed),"failure","!"],
+    ];
+    for(const [label,value,tone,icon] of summaries){
+      const card=metric(label,value);
+      card.classList.add("dashboard-card","dashboard-"+tone);
+      const symbol=node("span",icon,"metric-icon");
+      symbol.setAttribute("aria-hidden","true");
+      card.append(symbol);
+      summaryCards.append(card);
+    }
+    const grids=node("div",undefined,"dashboard-grid");
+    const distribution=node("section",undefined,"panel distribution-panel");
+    distribution.append(node("h2","任务状态分布"),
+      node("p","仅根据服务端状态计数展示，不估算趋势。","muted"));
+    const bar=node("div",undefined,"state-distribution");
+    bar.setAttribute("aria-label","任务状态占比分布");
+    const parts=Object.entries(result.by_state);
+    const total=parts.reduce((sum,[,count])=>sum+count,0);
+    const legend=node("div",undefined,"state-legend");
+    for(const [state,count] of parts){
+      const kind=state==="Completed"?"success":state==="Failed"?"failure":
+        state==="Running"?"running":"other";
+      if(total>0&&count>0){
+        const segment=node("span",undefined,"state-segment state-"+kind);
+        segment.style.width=String(100*count/total)+"%";
+        segment.title=state+"："+count;
+        bar.append(segment);
+      }
+      const entry=node("span",undefined,"legend-entry");
+      entry.append(node("i",undefined,"legend-dot state-"+kind),node("span",jobStateLabel(state)+"："+count));
+      legend.append(entry);
+    }
+    if(!parts.length)legend.append(node("span","服务端未返回状态条目","muted"));
+    distribution.append(bar,legend,node("p","观测时间："+result.at,"observed-at"));
+    const shortcuts=node("section",undefined,"panel shortcuts");
+    shortcuts.append(node("h2","常用入口"),
+      node("p","前往已实现的业务页面。","muted"));
+    const entries:readonly (readonly [string,string,string])[]=[
+      ["/jobs","任务与日志","查看状态、结果及取消资格"],
+      ["/environments","环境实例","创建、执行、保存、释放和恢复"],
+      ["/resources","资源租约","租约及有权限的安全操作"],
+      ["/integrations","Woodpecker","连接状态与扩缩容控制"],
+    ];
+    for(const [href,label,description] of entries){
+      const button=node("button",undefined,"shortcut");
+      button.type="button";
+      button.append(node("strong",label),node("small",description),node("span","›","shortcut-arrow"));
+      button.addEventListener("click",()=>{
+        window.history.pushState(null,"",href);
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      shortcuts.append(button);
+    }
+    grids.append(distribution,shortcuts);
+    panel.replaceChildren(summaryCards,grids);
+  });
+  const recent=node("section",undefined,"panel dashboard-recent");
+  recent.append(node("h2","任务记录"));main.append(recent);
+  await requireData<JobFeed>(recent,()=>api.jobs(),feed=>{
+    if(!Array.isArray(feed.jobs)||!feed.observedAt)throw Error("invalid_jobs");
+    const display=feed.jobs.slice(0,6);
+    const table=renderTable(["任务 ID","状态","创建时间","操作"],
+      display.map(job=>[job.id,jobStateLabel(job.state),job.createdAt??"未知",""]));
+    const rows=table.querySelectorAll<HTMLTableRowElement>("tbody tr");
+    for(const [i,job] of display.entries()){
+      const cell=rows[i]?.lastElementChild;
+      if(!cell)continue;
+      const button=node("button","查看详情","secondary");
+      button.addEventListener("click",()=>{
+        window.history.pushState(null,"","/jobs?id="+encodeURIComponent(job.id));
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      cell.append(button);
+    }
+    recent.replaceChildren(node("h2","任务记录"),node("p","按服务端返回顺序显示 · 观测于 "+feed.observedAt,"muted"),table);
   });
 }
 async function jobs(main:HTMLElement):Promise<void> {
   main.append(node("h1","任务列表"));
   const select=node("select");select.setAttribute("aria-label","按任务状态筛选");
   select.append(new Option("全部状态",""));
-  for(const s of ["Queued","Placing","Acquiring","Preparing","Running","Collecting","Completed","Failed","Interrupted","Cancelled"])select.add(new Option(s,s));
+  for(const s of ["Queued","Placing","Acquiring","Preparing","Running","Collecting","Completed","Failed","Interrupted","Cancelled"])select.add(new Option(jobStateLabel(s),s));
   const content=node("section");
   const controls=node("div",undefined,"panel");controls.append(node("label","状态筛选 "),select);
   main.append(controls,content);
   const draw=async()=>requireData<JobFeed>(content,()=>api.jobs(select.value),data=>{
     if(!Array.isArray(data.jobs))throw Error("invalid_jobs");
     const table=renderTable(["任务 ID","状态","创建时间","操作"],
-      data.jobs.map(j=>[j.id,j.state,j.createdAt??"未知",""]));
+      data.jobs.map(j=>[j.id,jobStateLabel(j.state),j.createdAt??"未知",""]));
     const rows=table.querySelectorAll<HTMLTableRowElement>("tbody tr");
     for(const [i,job] of data.jobs.entries()){
       const cell=rows[i]?.lastElementChild;
@@ -196,7 +406,7 @@ async function jobDetail(main:HTMLElement,id:string):Promise<void> {
     current=feed;
     const j=feed.job;
     detail.replaceChildren(node("h2",j.id),
-      metric("状态",j.state),
+      metric("状态",jobStateLabel(j.state)),
       metric("尝试次数",j.attempt===null?"未知":String(j.attempt)),
       metric("创建时间",j.createdAt??"未知"),
       metric("最近更新",j.updatedAt??"未知"),
@@ -256,7 +466,7 @@ async function jobDetail(main:HTMLElement,id:string):Promise<void> {
   await load();
 }
 async function capabilities(main:HTMLElement):Promise<void> {
-  main.append(node("h1","Cell / MCP / Agent 能力"));
+  main.append(node("h1","能力状态"));
   const panel=node("section");main.append(panel);
   await requireData<CapabilityFeed>(panel,api.capabilities,data=>{
     if(!Array.isArray(data.capabilities)||!data.effective_tenant)throw Error("invalid_projection");
@@ -272,7 +482,7 @@ async function capabilities(main:HTMLElement):Promise<void> {
   });
 }
 async function images(main:HTMLElement):Promise<void> {
-  main.append(node("h1","镜像管理"));
+  main.append(node("h1","基础镜像"));
   const panel=node("section");main.append(panel);
   await requireData<ImagesFeed>(panel,api.images,feed=>{
     if (!Array.isArray(feed.revisions)||!Array.isArray(feed.builds)||
@@ -357,23 +567,20 @@ async function pool(main:HTMLElement):Promise<void> {
     section.append(editor);
   });
 }
-async function resources(main:HTMLElement):Promise<void> {
-  main.append(node("h1","资源、Lease 与拓扑"));
-  main.append(node("p","租约、固定池节点与拓扑均来自服务端权威 JSON 投影；未知数据不会被显示为零或健康。","muted"));
+async function resources(main:HTMLElement,view:"leases"|"topology"="leases"):Promise<void> {
+  main.append(node("h1",view==="topology"?"拓扑摘要":"资源租约"));
+  main.append(node("p","租约、固定池节点及拓扑来自服务端权威 JSON 投影；未知不能视为零或健康。","muted"));
   const principal={role:session!.principal.role,csrfToken:session!.csrfToken!};
-  const leases=node("section",undefined,"panel");
-  leases.append(node("h2","租约与安全操作"));
-  const nodes=node("section",undefined,"panel");
-  nodes.append(node("h2","固定资源池节点"));
-  const topology=node("section",undefined,"panel");
-  topology.append(node("h2","资源拓扑与网络/存储证据"));
-  main.append(leases,nodes,topology);
-  await new ResourceLeasesScreen({principal}).render(leases);
-  await new ResourceNodesScreen({principal}).render(nodes);
-  await new ResourceTopologyScreen({principal}).render(topology);
+  const target=node("section",undefined,"panel");
+  main.append(target);
+  if(view==="topology"){
+    await new ResourceTopologyScreen({principal}).render(target);
+  }else{
+    await new ResourceLeasesScreen({principal}).render(target);
+  }
 }
 async function settings(main:HTMLElement):Promise<void> {
-  main.append(node("h1","系统设置"));
+  main.append(node("h1","默认配置"));
   const panel=node("section",undefined,"panel");main.append(panel);
   await requireData<SettingsFeed>(panel,api.settings,result=>{
     const notice=node("p","只能选择服务器实际配置的云厂商。修改由后端验证权限、CSRF 和数据边界。","muted");
@@ -392,8 +599,9 @@ async function settings(main:HTMLElement):Promise<void> {
           provider:values.provider??"",regions:values.regions??"",
           confirmReplaceStale:values.confirmReplaceStale==="true",
         });
-        feedback.textContent="配置已保存并通过服务端验证。";
-        feedback.className="status-healthy";
+        main.replaceChildren();
+        await settings(main);
+        main.prepend(node("p","配置已保存并通过服务端验证。","status-healthy"));
       }catch(error){
         feedback.textContent=error instanceof ApiFailure
           ? `保存失败（${error.code}），原有配置没有改变。`
@@ -426,12 +634,13 @@ async function environments(main:HTMLElement,executionView:boolean):Promise<void
     await renderEnvironmentDetail(main,screenSession,envId);
     return;
   }
-  if(query.size!==0){
+  const view=query.get("view");
+  if(query.size!==0 && !(query.size===1 && !executionView && view==="build")){
     main.append(node("h1",executionView?"执行历史":"环境管理"));
     displayError(main,"查询参数无效；请从环境列表进入。");
     return;
   }
-  await renderEnvironmentsScreen(main,screenSession);
+  await renderEnvironmentsScreen(main,screenSession,executionView?"executions":view==="build"?"build":"instances");
   if(executionView){
     const heading=main.querySelector("h1");
     if(heading)heading.textContent="执行历史 · 选择环境";
@@ -509,8 +718,17 @@ async function sshKeys(main:HTMLElement):Promise<void> {
     add.append(node("h2","添加公钥"),form,feedback);panel.append(add);
   });
 }
-async function integrations(main:HTMLElement):Promise<void> {
-  main.append(node("h1","集成与诊断"));
+async function integrations(main:HTMLElement,view:"woodpecker"|"mcp"|"reports"|"verification"="woodpecker"):Promise<void> {
+  if(view!=="woodpecker"){
+    main.append(node("p","只读展示服务端权威状态和证据；UNKNOWN 不等于健康。","muted"));
+    const target=node("section",undefined,"panel");
+    main.append(target);
+    if(view==="mcp")await renderMcpScreen(target);
+    if(view==="reports")await renderReportsScreen(target);
+    if(view==="verification")await renderVerificationScreen(target);
+    return;
+  }
+  main.append(node("h1","Woodpecker"));
   const status=node("section"),settingsPanel=node("section",undefined,"panel");
   main.append(status,settingsPanel);
   await requireData<WoodpeckerStatus>(status,api.woodpeckerStatus,result=>{
@@ -576,18 +794,9 @@ async function integrations(main:HTMLElement):Promise<void> {
     },initial);
     settingsPanel.append(form,feedback);
   });
-  const mcpPanel=node("section",undefined,"panel");
-  main.append(mcpPanel);
-  await renderMcpScreen(mcpPanel);
-  const reportsPanel=node("section",undefined,"panel");
-  main.append(reportsPanel);
-  await renderReportsScreen(reportsPanel);
-  const verificationPanel=node("section",undefined,"panel");
-  main.append(verificationPanel);
-  await renderVerificationScreen(verificationPanel);
 }
 async function tokens(main:HTMLElement):Promise<void> {
-  main.append(node("h1","API Tokens"));
+  main.append(node("h1","API 令牌"));
   main.append(node("p","令牌仅在签发的本次响应中显示；后续列表不会再次展示明文。","muted"));
   const panel=node("section");main.append(panel);
   await requireData<TokenFeed>(panel,api.tokens,feed=>{
@@ -598,7 +807,7 @@ async function tokens(main:HTMLElement):Promise<void> {
     thead.append(tr);const tbody=node("tbody");
     for(const token of feed.tokens) {
       const row=node("tr");
-      for(const value of [String(token.id),token.name,token.role,token.revoked?"已吊销":"有效",token.createdAt])
+      for(const value of [String(token.id),token.name,roleLabel(token.role),token.revoked?"已吊销":"有效",token.createdAt])
         row.append(node("td",value));
       const action=node("td");
       if(!token.revoked){
@@ -657,7 +866,7 @@ const identityHost: IdentityScreenHost = {
 };
 async function identityUsers(main:HTMLElement,host:IdentityScreenHost):Promise<void> {
   const { node, requireData, renderTable } = host;
-  main.append(node("h1","用户管理"));
+  main.append(node("h1","用户与权限"));
   main.append(node("p","状态变更需确认；密码重置将撤销目标用户的已有会话。新用户自动归属当前管理员租户。","muted"));
   const panel=node("section");main.append(panel);
   await requireData(panel,async():Promise<{feed:UsersFeed;forms:IdentityForms}>=>({
@@ -668,7 +877,7 @@ async function identityUsers(main:HTMLElement,host:IdentityScreenHost):Promise<v
       throw Error("invalid_identity_forms");
     panel.replaceChildren(node("p",`当前租户：${feed.tenant}；只显示本租户成员。`,"muted"),
       renderTable(["用户名","角色","状态","创建时间"],
-        feed.users.map(u=>[u.username,u.role,u.disabled?"已禁用":"已启用",u.createdAt.slice(0,10)])));
+        feed.users.map(u=>[u.username,roleLabel(u.role),u.disabled?"已禁用":"已启用",u.createdAt.slice(0,10)])));
     if(host.session()?.principal.role!=="admin"){
       panel.append(node("p","当前账号无用户管理权限。","muted"));return;
     }
@@ -772,8 +981,7 @@ async function renderRoute():Promise<void> {
     ? route:"/";
   const layout=shell(context);
   root!.replaceChildren(layout);
-  for(const btn of layout.querySelectorAll<HTMLButtonElement>("[data-route]"))
-    if(btn.dataset.route===safeRoute)btn.setAttribute("aria-current","page");
+  // R2 shell computes the active nav item, including ?view= subpages.
   const main=layout.querySelector<HTMLElement>("#main")!;
   if(safeRoute==="/search")await searchPage(main);
   else if(safeRoute==="/jobs"){
@@ -787,7 +995,13 @@ async function renderRoute():Promise<void> {
   }
   else if(safeRoute==="/environments")await environments(main,false);
   else if(safeRoute==="/executions")await environments(main,true);
-  else if(safeRoute==="/resources")await resources(main);
+  else if(safeRoute==="/resources"){
+    const query=new URLSearchParams(window.location.search);
+    const view=query.get("view");
+    if(view!==null&&(query.size!==1||view!=="topology"))
+      displayError(main,"资源页面参数无效；请从左侧导航进入。");
+    else await resources(main,view==="topology"?"topology":"leases");
+  }
   else if(safeRoute==="/pool")await pool(main);
   else if(safeRoute==="/images")await images(main);
   else if(safeRoute==="/settings")await settings(main);
@@ -796,7 +1010,13 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/users")await identityUsers(main,identityHost);
   else if(safeRoute==="/account")await identityAccount(main,identityHost);
   else if(safeRoute==="/tokens")await tokens(main);
-  else if(safeRoute==="/integrations")await integrations(main);
+  else if(safeRoute==="/integrations"){
+    const query=new URLSearchParams(window.location.search);
+    const view=query.get("view");
+    if(view!==null&&(query.size!==1||!["mcp","reports","verification"].includes(view)))
+      displayError(main,"集成页面参数无效；请从左侧导航进入。");
+    else await integrations(main,view==="mcp"||view==="reports"||view==="verification"?view:"woodpecker");
+  }
   else if(safeRoute==="/capabilities")await capabilities(main);
   else await overview(main);
 }
