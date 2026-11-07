@@ -19,6 +19,10 @@ export const registerDiagnosticsRoutes: AdminRouteRegistrar = (app, ctx) => {
   app.get("/selftest", async (req, reply) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
+    if (req.headers.accept?.toLowerCase().includes("application/json") || ctx.config.enableAdminWebShell) {
+      reply.header("cache-control", "no-store");
+      return reply.send({ ok: true, available: Boolean(runtime.selfTest) });
+    }
     const q = req.query as Record<string, string>;
     if (!runtime.selfTest) {
       return reply.type("text/html").send(
@@ -46,13 +50,24 @@ export const registerDiagnosticsRoutes: AdminRouteRegistrar = (app, ctx) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
     if (!runtime.selfTest) return reply.status(404).send({ error: { code: "not_found", message: "dev runtime not injected" } });
+    const accept = typeof req.headers.accept === "string" ? req.headers.accept.toLowerCase() : "";
+    const jsonMode = ctx.config.enableAdminWebJsonRoutes || ctx.config.enableAdminWebShell ||
+      accept.includes("application/json");
     let result: { pass: boolean; checks: SelfTestCheck[] };
     try {
       result = await runtime.selfTest();
     } catch (err) {
+      if (jsonMode) {
+        reply.header("cache-control", "no-store");
+        return reply.status(500).send({ ok: false, error: { code: "selftest_failed" } });
+      }
       return reply.type("text/html").send(
         page(auth, "Selftest", "selftest", `<h1>自检失败</h1><div class="flash err">${esc(err instanceof Error ? err.message : String(err))}</div><a href="/selftest">返回</a>`),
       );
+    }
+    if (jsonMode) {
+      reply.header("cache-control", "no-store");
+      return reply.send({ ok: true, pass: result.pass, checks: result.checks });
     }
     const rows = result.checks.map((c) => [
       pill(c.pass ? "Completed" : "Failed"),

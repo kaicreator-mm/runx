@@ -14,7 +14,11 @@ describe("Admin-Web image JSON: real configured provider and no cloud side-effec
     const nodeImages={
       revisions:()=>[{revision_id:"rev-old",created_at:"2026-11-01",build_source:"register",
         notes:"",images:[{provider:"aliyun",region:"cn-hongkong",image_id:"img-old"}]}],
-      activeRevisionId:()=>"rev-old",builds:()=>[],
+      activeRevisionId:()=>"rev-old",builds:()=>[{
+        id:"build-1",provider:"aliyun",region:"cn-hongkong",instance_id:"secret-instance-id",
+        name:"ni-test",image_id:null,state:"failed" as const,error:"provider token sk_test_image_secret",
+        started_at:"2026-11-02T00:00:00.000Z",revision_id:null,
+      }],
       register,buildFromInstance:vi.fn(),bakeFull:vi.fn(),
     };
     const {app,store}=createAdminServer({
@@ -35,6 +39,12 @@ describe("Admin-Web image JSON: real configured provider and no cloud side-effec
       expect(list.json()).toMatchObject({ok:true,activeRevisionId:"rev-old",
         providers:[{name:"aliyun",real:true}],revisions:[{revision_id:"rev-old"}]});
       expect(list.headers["cache-control"]).toBe("no-store");
+      expect(list.json().builds[0]).toEqual({
+        id:"build-1",provider:"aliyun",region:"cn-hongkong",name:"ni-test",
+        state:"failed",image_id:null,error:"详细错误已隐藏；请通过受控运维流程排查。",
+      });
+      expect(JSON.stringify(list.json())).not.toContain("secret-instance-id");
+      expect(JSON.stringify(list.json())).not.toContain("sk_test_image_secret");
       const bearer=store.createApiToken("image-bearer","admin","default").token;
       const bearerWrite=await app.inject({method:"POST",url:"/api/v2/admin/images/register",
         headers:{authorization:"Bearer "+bearer},

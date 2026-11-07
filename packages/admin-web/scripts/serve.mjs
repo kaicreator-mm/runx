@@ -1,7 +1,7 @@
 /**
  * Development/validation server for the NEW Admin-Web only.
- * One same-origin entry: static frontend + /api/** reverse proxy.
- * Never forwards to legacy SSR routes or CP directly.
+ * One same-origin entry: static frontend + /api/** plus a narrow compatibility
+ * action proxy. Never forwards to legacy SSR presentation routes or CP directly.
  * Production must use a separate trusted TLS-terminated reverse proxy; this
  * local HTTP validation server is not a production TLS edge.
  */
@@ -24,6 +24,8 @@ const staticTypes = {
   "/form.js": "text/javascript; charset=utf-8",
   "/environment-projection.js": "text/javascript; charset=utf-8",
   "/search.js": "text/javascript; charset=utf-8",
+  "/legacy-route-map.js": "text/javascript; charset=utf-8",
+  "/screens/jobs/create.js": "text/javascript; charset=utf-8",
   "/app.css": "text/css; charset=utf-8",
   "/index.html": "text/html; charset=utf-8",
   "/screens/resources/screens.js": "text/javascript; charset=utf-8",
@@ -68,17 +70,38 @@ function proxyApi(req,res) {
   proxy.on("timeout",()=>proxy.destroy(Error("backend_timeout")));
   req.pipe(proxy);
 }
+// These are the only legacy same-origin endpoints the new UI still consumes.
+// Browser navigation keeps receiving the SPA; JSON fetches and explicit form
+// submissions are proxied to the authenticated Fastify compatibility handlers.
+const compatibilityJsonGets = new Set(["/market", "/nodes", "/selftest"]);
+const compatibilityPostPaths = new Set([
+  "/market/poller/preview", "/market/poller/start", "/market/poller/stop", "/market/poller/now",
+  "/nodes/start", "/selftest", "/images/build", "/images/bake-full",
+]);
+const compatibilityNodeStop = /^\/nodes\/(?!\.{1,2}\/)[A-Za-z0-9_.:-]{1,128}\/stop$/;
+
 createServer(async (req,res)=>{
   let url;
   try { url = new URL(req.url ?? "/", "http://localhost"); }
   catch { jsonError(res,400,"invalid_url");return; }
-  if (url.pathname.startsWith("/api/")) {
+  if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
     if(!["GET","POST","HEAD"].includes(req.method??"")){jsonError(res,405,"method_not_allowed");return;}
+    proxyApi(req,res);return;
+  }
+  const acceptsJson = typeof req.headers.accept === "string" &&
+    req.headers.accept.toLowerCase().includes("application/json");
+  if ((req.method === "GET" && acceptsJson && compatibilityJsonGets.has(url.pathname)) ||
+      (req.method === "POST" &&
+        (compatibilityPostPaths.has(url.pathname) || compatibilityNodeStop.test(url.pathname)))) {
     proxyApi(req,res);return;
   }
   if (req.method !== "GET" && req.method !== "HEAD"){jsonError(res,405,"method_not_allowed");return;}
   const path=Object.hasOwn(staticTypes,url.pathname) ? url.pathname :
-    ["/","/jobs","/capabilities","/settings","/audit","/resources","/environments","/executions","/tokens","/integrations","/images","/ssh-keys","/pool","/search","/account","/users"].includes(url.pathname) ? "/index.html" : null;
+    (["/","/login","/jobs","/jobs/new","/capabilities","/settings","/audit","/resources","/environments","/executions","/tokens","/integrations","/images","/ssh-keys","/pool","/search","/account","/users"].includes(url.pathname) ||
+      /^\/jobs\/[^/]+$/.test(url.pathname) || /^\/environments\/[^/]+(?:\/executions(?:\/[^/]+)?|\/operations\/[^/]+)?$/.test(url.pathname) ||
+      /^\/environments\/builds\/[^/]+$/.test(url.pathname) || /^\/images\/[^/]+$/.test(url.pathname) ||
+      /^\/instances\/[^/]+$/.test(url.pathname) || /^\/reports\/[^/]+$/.test(url.pathname) ||
+      ["/leases","/nodes","/network","/storage","/topo","/woodpecker","/market","/selftest","/reports","/v06","/workloads/new","/environments/new"].includes(url.pathname)) ? "/index.html" : null;
   if (!path){jsonError(res,404,"not_found");return;}
   try {
     const data=await readFile(join(dist,path.slice(1)));

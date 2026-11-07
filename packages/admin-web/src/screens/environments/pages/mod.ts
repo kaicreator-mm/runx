@@ -194,7 +194,8 @@ async function pollBuild(
 }
 
 function envIdOf(value: unknown): string | null {
-  return typeof value === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : null;
+  return typeof value === "string" && value !== "." && value !== ".." &&
+    /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : null;
 }
 
 /** Extract the nested environment record from a detail view, fail closed. */
@@ -428,11 +429,18 @@ export function safeArtifactUrl(raw: string): string | null {
   }
 }
 
+/** Optional exact deep-link target inside an environment detail screen. */
+export interface EnvironmentDetailSelection {
+  executionId?: string;
+  operationId?: string;
+}
+
 /** Environment detail screen: state, lifecycle forms, execute form, executions. */
 export async function renderEnvironmentDetail(
   root: HTMLElement,
   session: ScreenSession,
   envId: string,
+  selection: EnvironmentDetailSelection = {},
 ): Promise<void> {
   const id = envIdOf(envId);
   root.replaceChildren();
@@ -472,6 +480,22 @@ export async function renderEnvironmentDetail(
     cardsRow.append(card, card2);
     panel.replaceChildren(el("p", `观测于 ${feed.observedAt}`, "muted"), cardsRow);
     panel.append(el("p", `状态读取时间 ${feed.observedAt}；忙碌状态下不应发起新的执行。`, "muted"));
+
+    if (selection.operationId) {
+      const operationPanel = el("section", undefined, "panel");
+      operationPanel.append(el("h2", `操作 ${selection.operationId}`));
+      try {
+        const operation = await environmentsApi.poll(id, selection.operationId);
+        if (operation.operation.op_id !== selection.operationId) {
+          throw new ApiFailure(503, "object_mismatch");
+        }
+        renderOperationState(operationPanel, classifyOutcome(operation.outcome), selection.operationId);
+        operationPanel.append(el("p", `环境状态：${operation.environment_state}；观测于 ${operation.observedAt}`, "muted"));
+      } catch (error) {
+        showError(operationPanel, failureText("操作详情读取", error));
+      }
+      panel.append(operationPanel);
+    }
 
     const checkpoint = (feed.environment as {
       checkpoint?: {
@@ -611,6 +635,11 @@ export async function renderEnvironmentDetail(
       const historyTableWrap = el("div", undefined, "table-wrap");
       historyTableWrap.append(table);
       historyPanel.append(historyTableWrap, executionDetail);
+      if (selection.executionId) {
+        // Resolve the exact deep-linked execution through the tenant-bound
+        // detail API; it may be older than the currently projected list page.
+        await renderExecutionEvidence(executionDetail, id, selection.executionId);
+      }
     } catch (error) {
       historyPanel.append(el("p", failureText("执行历史读取", error), "error"));
     }
@@ -619,5 +648,55 @@ export async function renderEnvironmentDetail(
     showError(panel, error instanceof ApiFailure
       ? `无法读取环境详情（${error.code}）。`
       : "环境详情读取失败。");
+  }
+}
+
+/** Read-only build detail target used by legacy deep-link aliases. */
+export async function renderBuildDetail(root: HTMLElement, buildId: string): Promise<void> {
+  const id = envIdOf(buildId);
+  root.replaceChildren();
+  if (id === null) {
+    showError(root, "构建 ID 无效；请从构建历史进入。");
+    return;
+  }
+  root.append(el("h1", `构建详情 ${id}`));
+  const back = el("button", "返回环境列表");
+  back.className = "secondary";
+  back.addEventListener("click", () => {
+    window.history.pushState(null, "", "/environments");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  root.append(back);
+  const panel = el("section", undefined, "panel");
+  root.append(panel);
+  try {
+    const status = await environmentsApi.buildStatus(id);
+    if (!status || !status.operation || status.operation.build_id !== id ||
+        typeof status.operation.phase !== "string") {
+      throw new ApiFailure(503, "object_mismatch");
+    }
+    const view = classifyBuildPhase(status.operation.phase);
+    panel.append(
+      el("h2", `构建 ${id}`),
+      el("p", view.label, `status-${view.tone}`),
+      el("p", `请求 ${status.operation.request_id}；源 ${status.operation.source_id}；平台 ${status.operation.platform}`, "muted"),
+      el("p", `观测于 ${status.observedAt}`, "muted"),
+    );
+    if (status.operation.error) panel.append(el("p", status.operation.error, "error"));
+    const evidenceRefs = status.private_evidence == null
+      ? []
+      : [...status.private_evidence.log_refs,
+        ...(status.private_evidence.evidence_ref == null ? [] : [status.private_evidence.evidence_ref])];
+    if (evidenceRefs.length > 0) {
+      panel.append(el("p", `持久证据引用（不可 URL 化）：${evidenceRefs.join("；")}`, "muted"));
+    }
+    const readyRevision = readyRevisionForBuild(status);
+    if (readyRevision !== null) {
+      panel.append(el("p", `运行时修订 ${readyRevision} 已明确 READY；创建环境仍需再次预览并由服务端检查。`, "status-good"));
+    } else if (status.operation.phase === "PUBLISHED") {
+      panel.append(el("p", "构建已发布，但 READY 修订详情不可用；不能据此创建环境。", "warn"));
+    }
+  } catch (error) {
+    showError(panel, failureText("构建详情读取", error));
   }
 }

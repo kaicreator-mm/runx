@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { environmentsApi } from "../src/screens/environments/client/mod.js";
 import { safeArtifactUrl } from "../src/screens/environments/pages/mod.js";
@@ -19,6 +20,13 @@ describe("SEP04-B execution/artifact evidence frontend", () => {
     expect(safeArtifactUrl("data:text/html,secret")).toBeNull();
     expect(safeArtifactUrl("https://user:password@storage.invalid/archive")).toBeNull();
     expect(safeArtifactUrl("not a url")).toBeNull();
+  });
+
+  it("loads a deep-linked execution by exact ID even when it is outside the current history page", () => {
+    const pages = readFileSync(new URL("../src/screens/environments/pages/mod.ts", import.meta.url), "utf8");
+    expect(pages).toContain("await renderExecutionEvidence(executionDetail, id, selection.executionId);");
+    expect(pages).not.toContain("projected.rows.find((row) => row.id === selection.executionId)");
+    expect(pages).toContain("result.execution.execution_id !== executionId || result.execution.env_id !== envId");
   });
 
   it("reads result/log/artifact evidence only through same-origin environment wrappers", async () => {

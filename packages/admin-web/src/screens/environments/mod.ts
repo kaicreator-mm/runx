@@ -14,5 +14,5 @@ export {
 export type { EnvironmentRow, EnvironmentRowsResult, ExecutionRow, OperationView } from "./projection/mod.js";
 export { planCreateSubmission, planExecuteSubmission, planLifecycleSubmission } from "./plans/mod.js";
 export type { LifecycleFormDescriptor, PlanResult } from "./plans/mod.js";
-export { renderEnvironmentsScreen, renderEnvironmentDetail } from "./pages/mod.js";
-export type { ScreenSession } from "./pages/mod.js";
+export { renderEnvironmentsScreen, renderEnvironmentDetail, renderBuildDetail } from "./pages/mod.js";
+export type { ScreenSession, EnvironmentDetailSelection } from "./pages/mod.js";
