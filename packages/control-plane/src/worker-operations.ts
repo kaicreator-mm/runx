@@ -8,10 +8,12 @@ import {
   ComputeRequirementSchema,
   EcfError,
   WorkerLaunchPlanSchema,
+  bindWorkerSshToLaunchPlan,
   offerSatisfies,
   rankOffers,
   signAgentToken,
   stableStringify,
+  validateWorkerSshPublicKey,
 } from "@ecf/contracts";
 import type {
   ComputeOffer,
@@ -19,6 +21,7 @@ import type {
   LeaseState,
   OfferEngine,
   WorkerLaunchPlan,
+  WorkerSshAuthorizedKey,
 } from "@ecf/contracts";
 import { defaultClock, NodeImageRegistry } from "./config.ts";
 import type { Clock, ControlPlaneConfig } from "./config.ts";
@@ -45,6 +48,14 @@ export interface CreateWorkerInput {
   requestKey: string;
   maxSeconds: number;
   interruptible?: boolean;
+  /**
+   * M05: optional per-worker OpenSSH ssh-ed25519 PUBLIC key for the worker
+   * management account. Structurally validated; private-key material and
+   * every other malformed form fail closed. The validated key is bound into
+   * the immutable persisted WorkerLaunchPlan before provider acquire: the
+   * same request key + same key replays, a changed key conflicts.
+   */
+  sshPublicKey?: string;
 }
 
 export interface WorkerSnapshot {
@@ -127,6 +138,9 @@ function planContent(plan: WorkerLaunchPlan): Record<string, unknown> {
     sgPlan: plan.sgPlan,
     requiredCapabilities: plan.requiredCapabilities,
     leaseTtlSeconds: plan.leaseTtlSeconds,
+    // M05: the per-worker SSH admission key is part of the immutable content
+    // identity — same key replays, changed key conflicts.
+    ssh: plan.ssh ?? null,
   };
 }
 
@@ -212,10 +226,25 @@ export class WorkerOperations {
       if (existing.ttl_seconds !== input.maxSeconds || existing.interruptible !== interruptible) {
         throw new EcfError("conflict", "worker request key was already used with different immutable inputs");
       }
+      // M05: the persisted SSH admission key is an immutable input of the
+      // idempotent request. Replay requires the EXACT same key — an omitted
+      // key against a keyed lease, a keyed call against an unkeyed lease and
+      // any different key all conflict (never silently rebind admission).
+      const existingPlan = existing.worker_launch_plan == null
+        ? null
+        : WorkerLaunchPlanSchema.parse(existing.worker_launch_plan);
+      const existingKey = existingPlan?.ssh?.authorized_key ?? null;
+      const requestedKey = input.sshPublicKey == null ? null : this.validatedSshKey(input.sshPublicKey).authorized_key;
+      if (existingKey !== requestedKey) {
+        throw new EcfError("conflict", "worker request key was already used with a different SSH public key");
+      }
       const resumed = await this.resumeExisting(existing);
       return { kind: "replay", worker: snapshot(resumed) };
     }
 
+    // M05: validate the key BEFORE any durable write so a malformed input
+    // never mints a write-ahead lease.
+    const sshAdmission = input.sshPublicKey == null ? null : this.validatedSshKey(input.sshPublicKey);
     const preview = this.leases.previewWorkerLaunchPlan();
     if (preview == null) {
       throw new EcfError("validation", "worker create requires a trusted effective Cell WorkerLaunchPlan");
@@ -249,12 +278,22 @@ export class WorkerOperations {
       region: trustedPlan.topology.region,
       zone: trustedPlan.topology.zone ?? null,
       purpose: WORKER_PURPOSE,
+      // M05: bind the validated key into the immutable lease snapshot. The
+      // LeaseManager recomputes the plan revision over the bound content so
+      // the persisted digest always covers the admission key.
+      ...(sshAdmission == null ? {} : { ssh: { authorized_key: sshAdmission.authorized_key } }),
     });
 
     const leasePlan = lease.worker_launch_plan == null
       ? null
       : WorkerLaunchPlanSchema.parse(lease.worker_launch_plan);
-    if (leasePlan == null || !samePlanContent(trustedPlan, leasePlan)) {
+    // The persisted snapshot must equal the trusted preview EXACTLY, with the
+    // validated admission key bound (same bind operation LeaseManager runs at
+    // persist time). Any drift between preview and write-ahead is a conflict.
+    const expectedPlan = sshAdmission == null
+      ? trustedPlan
+      : bindWorkerSshToLaunchPlan(trustedPlan, sshAdmission);
+    if (leasePlan == null || !samePlanContent(expectedPlan, leasePlan)) {
       this.leases.recordLaunchMaterialError(lease.lease_id, "effective Cell plan changed between preview and write-ahead");
       throw new EcfError("conflict", "trusted Cell configuration changed during worker admission; retry with a new request key");
     }
@@ -541,5 +580,24 @@ export class WorkerOperations {
         workerLaunchPlan: plan,
       },
     );
+  }
+
+  /**
+   * M05 admission boundary for the caller-supplied worker SSH public key.
+   * Whitespace is tolerated at the edges; everything else must be exactly
+   * one structural OpenSSH ssh-ed25519 PUBLIC key. Private-key material,
+   * options, comments-bearing multi-line blobs and other key types fail
+   * closed with a typed validation error — never stripped, never coerced.
+   */
+  private validatedSshKey(raw: string): WorkerSshAuthorizedKey {
+    const parsed = validateWorkerSshPublicKey(raw.trim());
+    if (parsed == null) {
+      throw new EcfError(
+        "validation",
+        "worker ssh_public_key must be a single-line OpenSSH ssh-ed25519 public key; " +
+          "malformed keys and private-key material fail closed",
+      );
+    }
+    return parsed;
   }
 }

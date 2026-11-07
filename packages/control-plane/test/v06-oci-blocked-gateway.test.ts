@@ -64,7 +64,8 @@ describe("v0.6 blocked OCI assignment fails the job instead of churning workers"
     expect(leaseId).toBeTruthy();
 
     const res = await h.gateway.heartbeat(
-      hb({ role: "elastic", lease_id: leaseId, observed_at: h.clock.now }),
+      // R6 P1: the body agent_id must carry the authenticated token identity.
+      hb({ agent_id: "agent-e", role: "elastic", lease_id: leaseId, observed_at: h.clock.now }),
       token("agent-e", leaseId, 1),
     );
     expect(res.assignment).toBeNull();

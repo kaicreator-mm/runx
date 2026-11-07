@@ -6,7 +6,7 @@
  * epoch; both sides reject stale epochs.
  */
 import { z } from "zod";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { TimestampSchema } from "./common.ts";
 import { JobSpecSchema, JobStateSchema } from "./job.ts";
 import { NetworkSpecSchema } from "./network.ts";
@@ -19,6 +19,16 @@ export type AgentRole = z.infer<typeof AgentRoleSchema>;
 
 export const AgentStateSchema = z.enum(["booting", "idle", "busy", "draining", "stopping", "lost"]);
 export type AgentState = z.infer<typeof AgentStateSchema>;
+
+/** Single-line OpenSSH ssh-ed25519 PUBLIC key ("ssh-ed25519 <blob>" plus an
+ *  optional trailing comment). Anything else — options, multi-line, PEM or
+ *  private-key material — is malformed and rejected, never coerced. */
+export const WorkerSshHostKeySchema = z
+  .string()
+  .max(512)
+  .refine((value) => parseSshEd25519PublicKey(value) !== null, {
+    message: "worker SSH host key must be a single-line OpenSSH ssh-ed25519 public key",
+  });
 
 export const HeartbeatRequestSchema = z.object({
   agent_id: z.string(),
@@ -42,8 +52,60 @@ export const HeartbeatRequestSchema = z.object({
    *  qualified RT003 OCI ticket to a worker that would drop the new field
    *  and execute via the legacy host-process lane. */
   oci_runtime_protocol: z.literal("rt003_dockerfile_oci_v1").optional(),
+  /** M05 Worker SSH trust path: the runtime OpenSSH Ed25519 PUBLIC host key
+   *  ("ssh-ed25519 <base64 blob>"), read only from the host key's .pub file.
+   *  Private host key bytes are never read, stored or transported. Absent on
+   *  agents that cannot prove a runtime host key — Worker SSH info then fails
+   *  closed. The control plane binds the key to the authenticated
+   *  agent_id + lease_id + epoch AFTER the existing token/epoch fencing. */
+  worker_ssh_host_key: WorkerSshHostKeySchema.optional(),
 });
 export type HeartbeatRequest = z.infer<typeof HeartbeatRequestSchema>;
+
+/**
+ * Strictly parse one OpenSSH ssh-ed25519 public key line and derive its
+ * SHA256 fingerprint ("SHA256:<unpadded base64>"). The 51-byte wire blob is
+ * verified field-by-field (key type + 32-byte Ed25519 point) so a malformed,
+ * truncated or re-encoded key never yields a trusted fingerprint. Private key
+ * material (PEM headers, openssh-key-v1 bodies, options prefixes) fails the
+ * structural checks and returns null.
+ */
+export function parseSshEd25519PublicKey(
+  raw: string,
+): { type: "ssh-ed25519"; base64: string; fingerprint: string } | null {
+  if (!raw.includes("\n") && !raw.includes("\r")) {
+    const match = /^ssh-ed25519 ([A-Za-z0-9+/]{68})(?: ([!-~]{1,128}))?$/.exec(raw.trim());
+    if (match) {
+      const encoded = match[1]!;
+      let blob: Buffer;
+      try {
+        blob = Buffer.from(encoded, "base64");
+      } catch {
+        return null;
+      }
+      // 4-byte length + "ssh-ed25519" + 4-byte length + 32-byte point = 51.
+      if (blob.length !== 51 || blob.readUInt32BE(0) !== 11 ||
+          blob.toString("utf8", 4, 15) !== "ssh-ed25519" ||
+          blob.readUInt32BE(15) !== 32) {
+        return null;
+      }
+      // Round-trip guard: reject non-canonical base64 (trailing bits set).
+      if (blob.toString("base64") !== encoded) return null;
+      const fingerprint = "SHA256:" +
+        createHash("sha256").update(blob).digest("base64").replace(/=+$/, "");
+      return { type: "ssh-ed25519", base64: encoded, fingerprint };
+    }
+  }
+  return null;
+}
+
+/** The exact authorized_keys payload installed on a worker: the parsed
+ *  ssh-ed25519 public key without any caller comment (comments are caller
+ *  controlled text and never reach the management account). */
+export function workerSshAuthorizedKeyLine(raw: string): string | null {
+  const parsed = parseSshEd25519PublicKey(raw);
+  return parsed === null ? null : `${parsed.type} ${parsed.base64}`;
+}
 
 export const AgentDirectiveSchema = z.enum(["continue", "drain", "release", "shutdown"]);
 export type AgentDirective = z.infer<typeof AgentDirectiveSchema>;

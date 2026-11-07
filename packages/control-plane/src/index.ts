@@ -96,7 +96,19 @@ export type {
   NetworkReportResponse,
   StatusAck,
   StorageCredentialsFactory,
+  WorkerHostKeyRecord,
 } from "./agent-gateway.ts";
+
+// M05 SUPPORT-M05-SSH: Worker SSH currentness + grant authority (worker lane).
+export { createWorkerSshCurrentnessReader, createWorkerSshService } from "./worker-ssh.ts";
+export type {
+  WorkerSshCurrentnessReader,
+  WorkerSshCurrentnessReaderInput,
+  WorkerSshGrantService,
+  WorkerSshGrantStore,
+  WorkerSshServicePorts,
+  WorkerSshStore,
+} from "./worker-ssh.ts";
 
 export { createApi, registerV06CommandRoutes, V06_ROUTE_PATHS } from "./api.ts";
 export type { ApiDeps, V06BoundAssertionVerifier, V06RouteCommandService } from "./api.ts";

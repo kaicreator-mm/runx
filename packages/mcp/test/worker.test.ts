@@ -136,6 +136,41 @@ describe("M04 worker MCP tools", () => {
     }
   });
 
+  it("M05: forwards an optional public ssh key but rejects private-key-shaped arguments", async () => {
+    const operations: WorkerOperationsPort = {
+      createWorker: vi.fn(async () => ({ kind: "created" as const, worker })),
+      statusWorker: vi.fn(() => worker),
+      listWorkers: vi.fn(() => ({ items: [], next_cursor: null, has_more: false })),
+      releaseWorker: vi.fn(async () => ({
+        found: false, released: false, already_released: false, certainty: "KNOWN" as const, state: null,
+      })),
+    };
+    const tools = createWorkerOperationTools(operations, TENANT);
+    const createTool = toolByName(tools, "worker_create");
+    await createTool.run({
+      request_key: "r-m05",
+      max_seconds: 600,
+      ssh_public_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI",
+    });
+    expect(operations.createWorker).toHaveBeenCalledWith({
+      tenant: TENANT,
+      requestKey: "r-m05",
+      maxSeconds: 600,
+      sshPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI",
+    });
+    const createSchema = z.object(createTool.inputSchema);
+    // Private-key material and any other SSH secret shape are rejected at the
+    // protocol gate — never stripped, never forwarded.
+    for (const bad of [
+      { ssh_private_key: "-----BEGIN OPENSSH PRIVATE KEY-----" },
+      { sshPrivateKey: "-----BEGIN OPENSSH PRIVATE KEY-----" },
+      { private_key: "-----BEGIN OPENSSH PRIVATE KEY-----" },
+      { privateKey: "-----BEGIN OPENSSH PRIVATE KEY-----" },
+    ]) {
+      expect(createSchema.safeParse({ request_key: "r", max_seconds: 600, ...bad }).success).toBe(false);
+    }
+  });
+
   it("fails closed when no trusted tenant is composed", () => {
     const operations: WorkerOperationsPort = {
       createWorker: vi.fn(async () => ({ kind: "created" as const, worker })),

@@ -8,13 +8,24 @@
 import { parseArgs } from "node:util";
 import { EcfError } from "@ecf/contracts";
 import { WorkerOperations } from "@ecf/control-plane";
-import { createImageOperationTools, createWorkerOperationTools, startMcpHttpServer } from "@ecf/mcp";
+import {
+  createImageOperationTools,
+  createWorkerOperationTools,
+  createWorkerSshTools,
+  startMcpHttpServer,
+} from "@ecf/mcp";
 import type { ImageOperationsPort, McpHttpServerHandle, WorkerOperationsPort } from "@ecf/mcp";
+import type { WorkerSshStore } from "@ecf/control-plane";
 import { loadConfig } from "../config.ts";
 import { buildSystem } from "../compose.ts";
 import { composeM02McpTools } from "../mcp-composition.ts";
 import type { M02OperationPorts } from "../mcp-composition.ts";
 import type { CommandContext } from "../context.ts";
+import {
+  composeWorkerSshGateway,
+  parseWorkerSshGatewayEnv,
+  unavailableWorkerSshGateway,
+} from "../worker-ssh-gateway.ts";
 
 export interface McpSignalSource {
   once(signal: "SIGINT" | "SIGTERM", listener: () => void): void;
@@ -74,11 +85,35 @@ export async function run(
       nodeImages: system.cp.nodeImages,
     });
     const workerTools = createWorkerOperationTools(workerOperations, tenant);
+    // M05 Worker SSH: the worker_ssh_info tool is registered by the REAL
+    // production ecf mcp composition. Trusted operator Gateway configuration
+    // comes only from the CLI environment; absent/invalid config keeps the
+    // tool registered but typed-UNAVAILABLE (never a silent partial grant).
+    const sshGatewayEnv = parseWorkerSshGatewayEnv(ctx.env);
+    const workerSshGateway = sshGatewayEnv.state === "configured"
+      ? composeWorkerSshGateway({
+          config: sshGatewayEnv.config,
+          // The composed ControlPlane owns exactly one SqliteStore — the
+          // durable V06 grant authority. The ControlPlane interface exposes
+          // only the narrow Store projection, so the Worker SSH composition
+          // binds the same instance by its grant-store surface.
+          store: system.cp.store as unknown as WorkerSshStore,
+          leases: system.cp.leases,
+          gateway: system.cp.gateway,
+          domain: { effective_tenant: tenant, deployment_id: system.cp.config.deployment },
+          now: () => new Date().toISOString(),
+        })
+      : unavailableWorkerSshGateway(
+          sshGatewayEnv.state === "absent"
+            ? "operator Worker SSH Gateway configuration is absent (ECF_SSH_GATEWAY_* environment not set)"
+            : `operator Worker SSH Gateway configuration is invalid: ${sshGatewayEnv.reason}`,
+        );
+    const sshTools = createWorkerSshTools(workerSshGateway, tenant);
     const trustedPorts = options.trustedOperationPorts;
     const tools = composeM02McpTools(system.cp, {
       ...(trustedPorts ?? {}),
       imageTools: [...imageTools, ...(trustedPorts?.imageTools ?? [])],
-      workerTools: [...workerTools, ...(trustedPorts?.workerTools ?? [])],
+      workerTools: [...workerTools, ...sshTools, ...(trustedPorts?.workerTools ?? [])],
     });
     handle = await startMcpHttpServer({
       host: "127.0.0.1",
@@ -89,6 +124,11 @@ export async function run(
     ctx.stdout(`MCP local operator endpoint: ${handle.url}/mcp`);
     ctx.stdout("  Authentication: ECF_MCP_TOKEN from environment (never printed)");
     ctx.stdout(`  deployment: ${tools.deployment}`);
+    ctx.stdout(
+      sshGatewayEnv.state === "configured"
+        ? `  worker_ssh_info: enabled (operator Gateway ${sshGatewayEnv.config.id})`
+        : "  worker_ssh_info: registered, typed-unavailable (operator Gateway configuration absent/invalid)",
+    );
     // The CP's owner-verified tenant is fixed at composition. The MCP caller
     // cannot choose or override it in any tool argument.
     options.onReady?.(handle);
