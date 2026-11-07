@@ -541,20 +541,17 @@ async function pool(main:HTMLElement):Promise<void> {
     section.append(editor);
   });
 }
-async function resources(main:HTMLElement):Promise<void> {
-  main.append(node("h1","资源、Lease 与拓扑"));
-  main.append(node("p","租约、固定池节点与拓扑均来自服务端权威 JSON 投影；未知数据不会被显示为零或健康。","muted"));
+async function resources(main:HTMLElement,view:"leases"|"topology"="leases"):Promise<void> {
+  main.append(node("h1",view==="topology"?"拓扑摘要":"资源租约"));
+  main.append(node("p","租约、固定池节点及拓扑来自服务端权威 JSON 投影；未知不能视为零或健康。","muted"));
   const principal={role:session!.principal.role,csrfToken:session!.csrfToken!};
-  const leases=node("section",undefined,"panel");
-  leases.append(node("h2","租约与安全操作"));
-  const nodes=node("section",undefined,"panel");
-  nodes.append(node("h2","固定资源池节点"));
-  const topology=node("section",undefined,"panel");
-  topology.append(node("h2","资源拓扑与网络/存储证据"));
-  main.append(leases,nodes,topology);
-  await new ResourceLeasesScreen({principal}).render(leases);
-  await new ResourceNodesScreen({principal}).render(nodes);
-  await new ResourceTopologyScreen({principal}).render(topology);
+  const target=node("section",undefined,"panel");
+  main.append(target);
+  if(view==="topology"){
+    await new ResourceTopologyScreen({principal}).render(target);
+  }else{
+    await new ResourceLeasesScreen({principal}).render(target);
+  }
 }
 async function settings(main:HTMLElement):Promise<void> {
   main.append(node("h1","系统设置"));
@@ -610,12 +607,13 @@ async function environments(main:HTMLElement,executionView:boolean):Promise<void
     await renderEnvironmentDetail(main,screenSession,envId);
     return;
   }
-  if(query.size!==0){
+  const view=query.get("view");
+  if(query.size!==0 && !(query.size===1 && !executionView && view==="build")){
     main.append(node("h1",executionView?"执行历史":"环境管理"));
     displayError(main,"查询参数无效；请从环境列表进入。");
     return;
   }
-  await renderEnvironmentsScreen(main,screenSession);
+  await renderEnvironmentsScreen(main,screenSession,view==="build"?"build":"instances");
   if(executionView){
     const heading=main.querySelector("h1");
     if(heading)heading.textContent="执行历史 · 选择环境";
@@ -693,8 +691,18 @@ async function sshKeys(main:HTMLElement):Promise<void> {
     add.append(node("h2","添加公钥"),form,feedback);panel.append(add);
   });
 }
-async function integrations(main:HTMLElement):Promise<void> {
-  main.append(node("h1","集成与诊断"));
+async function integrations(main:HTMLElement,view:"woodpecker"|"mcp"|"reports"|"verification"="woodpecker"):Promise<void> {
+  if(view!=="woodpecker"){
+    const titles={mcp:"MCP 状态",reports:"诊断报告",verification:"验证报告"};
+    main.append(node("h1",titles[view]),node("p","只读展示服务端权威状态和证据；UNKNOWN 不等于健康。","muted"));
+    const target=node("section",undefined,"panel");
+    main.append(target);
+    if(view==="mcp")await renderMcpScreen(target);
+    if(view==="reports")await renderReportsScreen(target);
+    if(view==="verification")await renderVerificationScreen(target);
+    return;
+  }
+  main.append(node("h1","Woodpecker"));
   const status=node("section"),settingsPanel=node("section",undefined,"panel");
   main.append(status,settingsPanel);
   await requireData<WoodpeckerStatus>(status,api.woodpeckerStatus,result=>{
@@ -760,15 +768,6 @@ async function integrations(main:HTMLElement):Promise<void> {
     },initial);
     settingsPanel.append(form,feedback);
   });
-  const mcpPanel=node("section",undefined,"panel");
-  main.append(mcpPanel);
-  await renderMcpScreen(mcpPanel);
-  const reportsPanel=node("section",undefined,"panel");
-  main.append(reportsPanel);
-  await renderReportsScreen(reportsPanel);
-  const verificationPanel=node("section",undefined,"panel");
-  main.append(verificationPanel);
-  await renderVerificationScreen(verificationPanel);
 }
 async function tokens(main:HTMLElement):Promise<void> {
   main.append(node("h1","API Tokens"));
@@ -970,7 +969,13 @@ async function renderRoute():Promise<void> {
   }
   else if(safeRoute==="/environments")await environments(main,false);
   else if(safeRoute==="/executions")await environments(main,true);
-  else if(safeRoute==="/resources")await resources(main);
+  else if(safeRoute==="/resources"){
+    const query=new URLSearchParams(window.location.search);
+    const view=query.get("view");
+    if(view!==null&&(query.size!==1||view!=="topology"))
+      displayError(main,"资源页面参数无效；请从左侧导航进入。");
+    else await resources(main,view==="topology"?"topology":"leases");
+  }
   else if(safeRoute==="/pool")await pool(main);
   else if(safeRoute==="/images")await images(main);
   else if(safeRoute==="/settings")await settings(main);
@@ -979,7 +984,13 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/users")await identityUsers(main,identityHost);
   else if(safeRoute==="/account")await identityAccount(main,identityHost);
   else if(safeRoute==="/tokens")await tokens(main);
-  else if(safeRoute==="/integrations")await integrations(main);
+  else if(safeRoute==="/integrations"){
+    const query=new URLSearchParams(window.location.search);
+    const view=query.get("view");
+    if(view!==null&&(query.size!==1||!["mcp","reports","verification"].includes(view)))
+      displayError(main,"集成页面参数无效；请从左侧导航进入。");
+    else await integrations(main,view==="mcp"||view==="reports"||view==="verification"?view:"woodpecker");
+  }
   else if(safeRoute==="/capabilities")await capabilities(main);
   else await overview(main);
 }

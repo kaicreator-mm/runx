@@ -209,18 +209,23 @@ const LIFECYCLE_LABELS: Record<string, string> = {
 };
 
 /** Environment list screen: truthful rows + schema-driven create form. */
-export async function renderEnvironmentsScreen(root: HTMLElement, session: ScreenSession): Promise<void> {
-  root.replaceChildren(el("h1", "环境管理"));
+export async function renderEnvironmentsScreen(
+  root: HTMLElement,
+  session: ScreenSession,
+  view: "instances" | "build" | "executions" = "instances",
+): Promise<void> {
+  root.replaceChildren(el("h1", view === "build" ? "构建运行时" : view === "executions" ? "执行历史 · 选择环境" : "环境实例"));
   root.append(el("p", "状态来自 API002 权威投影；创建与生命周期操作均为异步受理，受理不等于完成。", "muted"));
   const panel = el("section");
-  root.append(panel);
+  if(view!=="build")root.append(panel);
   let forms: { build: FormDescriptor; create: FormDescriptor; lifecycle: Record<string, FormDescriptor> } | null = null;
-  try {
+  if(view!=="executions")try {
     const schemaFeed = await environmentsApi.schema();
     forms = schemaFeed.forms as { build: FormDescriptor; create: FormDescriptor; lifecycle: Record<string, FormDescriptor> };
   } catch {
     forms = null;
   }
+  if(view!=="build"){
   try {
     const feed = await environmentsApi.list();
     const projected = projectEnvironmentRows({ environments: feed.environments }, session.principal.tenant);
@@ -261,6 +266,8 @@ export async function renderEnvironmentsScreen(root: HTMLElement, session: Scree
       ? `无法读取环境列表（${error.code}）；未知绝不显示为空或成功。`
       : "环境列表读取失败；未知绝不显示为空或成功。");
   }
+  }
+  if(view==="executions")return;
   if (session.principal.role === "viewer") {
     root.append(el("p", "当前角色为只读，不能创建或变更环境。", "muted"));
     return;
@@ -276,6 +283,18 @@ export async function renderEnvironmentsScreen(root: HTMLElement, session: Scree
     if (input) {
       input.value = revisionId;
       input.focus();
+    }
+    if(view==="build"){
+      const ready=el("div",undefined,"panel");
+      ready.append(el("p","运行时修订 "+revisionId+" 已就绪；可进入环境实例创建页面。","status-healthy"));
+      const next=el("button","前往创建环境");
+      next.type="button";
+      next.addEventListener("click",()=>{
+        window.history.pushState(null,"","/environments");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+      });
+      ready.append(next);
+      buildPanel.append(ready);
     }
   };
   const buildPanel = el("section", undefined, "panel");
@@ -327,7 +346,7 @@ export async function renderEnvironmentsScreen(root: HTMLElement, session: Scree
       });
     },
   );
-  root.append(buildPanel, createPanel);
+  root.append(view==="build"?buildPanel:createPanel);
 }
 
 async function renderExecutionEvidence(host: HTMLElement, envId: string, executionId: string): Promise<void> {
