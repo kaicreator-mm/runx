@@ -313,6 +313,46 @@ describe("M05 Worker SSH currentness + grant authority", () => {
     expect(faulted).toMatchObject({ available: false, reason: "CP_UNAVAILABLE" });
   });
 
+  it("denies a worker whose persisted launch plan carries no ssh.authorized_key (R6 P1)", async () => {
+    harness.engine.observe = async (lease) => ({
+      status: "running", observed_at: harness.clock.fn(), private_ip: PRIVATE_IP,
+    });
+    // A worker admitted WITHOUT a per-worker SSH key: the bootstrap installs
+    // no management admission, so Worker SSH currentness must fail closed
+    // even with a live lease, a fresh agent identity and a trusted host key.
+    const created = await operations.createWorker({
+      tenant: TENANT, requestKey: "ssh-7", maxSeconds: 600,
+    });
+    const leaseId = created.worker.lease_id;
+    expect(harness.leases.get(leaseId).worker_launch_plan?.ssh?.authorized_key ?? null).toBeNull();
+    const epoch = harness.leases.get(leaseId).epoch;
+    const token = signAgentToken(
+      { agent_id: `agent-${leaseId}`, lease_id: leaseId, epoch }, SECRET,
+    );
+    await harness.gateway.heartbeat({
+      agent_id: `agent-${leaseId}`,
+      lease_id: leaseId,
+      epoch,
+      role: "elastic",
+      state: "idle",
+      running_job_id: null,
+      idle_since: null,
+      node_image_revision: null,
+      resources: null,
+      observed_at: harness.clock.fn(),
+      agent_version: "0.1.0",
+      worker_ssh_host_key: HOST_KEY,
+    }, verifyAgentToken(token, SECRET)!);
+    const denied = await reader().readTarget(leaseId, {
+      effective_tenant: TENANT, deployment_id: DEPLOYMENT,
+    });
+    expect(denied).toMatchObject({ available: false, reason: "TARGET_STALE" });
+    const deniedIssue = await grants().issue(principal(), {
+      instance_id: leaseId, client_gateway_key_fingerprint: CLIENT_FP,
+    });
+    expect(deniedIssue.state).toBe("DENIED");
+  });
+
   it("rejects non-worker leases, foreign domains, and unapproved client keys", async () => {
     harness.engine.observe = async (lease) => ({
       status: "running", observed_at: harness.clock.fn(), private_ip: PRIVATE_IP,

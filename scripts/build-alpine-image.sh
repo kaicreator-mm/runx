@@ -76,9 +76,22 @@ first=$(tr -d '[:space:]' < "$RAW" | head -c1 || true)
 if [ "$first" = "{" ]; then
   jq -ce 'select(.ecf == "bootstrap-v1")' "$RAW" >/dev/null || {
     echo "ecf-bootstrap: refusing JSON user-data that is not a bootstrap-v1 envelope" >&2; exit 1; }
-  lease=$(jq -er '.lease_id | select(type == "string" and length > 0)' "$RAW" 2>/dev/null || echo "unknown")
-  key=$(jq -er '.ssh.authorized_key | select(type == "string" and length > 0)' "$RAW" 2>/dev/null || echo "")
-  port=$(jq -er '.ssh.port | select(type == "number")' "$RAW" 2>/dev/null || echo "")
+  # Strict bootstrap-v1 envelope contract (R6 P2): every REQUIRED field must
+  # be present with its exact type — lease_id non-empty string, epoch number,
+  # agent_token string-or-null, ssh object with a numeric port; an
+  # authorized_key, when present, must be a string. A missing or wrong-typed
+  # required field refuses the WHOLE envelope (fail closed) — never a partial
+  # bootstrap built from silent fallbacks.
+  jq -ce 'select(.lease_id | type == "string" and length > 0)
+          | select(.epoch | type == "number")
+          | select(.agent_token | type == "string" or type == "null")
+          | select(.ssh | type == "object")
+          | select(.ssh.port | type == "number")
+          | select((.ssh.authorized_key == null) or (.ssh.authorized_key | type == "string"))' "$RAW" >/dev/null || {
+    echo "ecf-bootstrap: refusing bootstrap-v1 envelope with missing or wrong-typed required fields" >&2; exit 1; }
+  lease=$(jq -er '.lease_id' "$RAW")
+  key=$(jq -er '.ssh.authorized_key // ""' "$RAW")
+  port=$(jq -er '.ssh.port' "$RAW")
   echo "ecf-bootstrap: bootstrap-v1 envelope lease=$lease"
   if [ "$(printf '%s' "$key" | wc -l)" -gt 0 ]; then
     echo "ecf-bootstrap: refusing multi-line authorized key" >&2; exit 1
@@ -130,9 +143,15 @@ start() {
   ud=$(curl -fsS -m 30 http://100.100.100.200/latest/user-data) || { eend 1 "no user-data"; return 0; }
   printf '%s' "$ud" > /var/run/ecf-userdata.raw
   eend 0 && ebegin "Dispatching user-data"
-  /usr/local/sbin/ecf-bootstrap-userdata /var/run/ecf-userdata.raw >/var/log/ecf-userdata.log 2>&1
-  eend $? || true
-  touch "$mark"
+  if /usr/local/sbin/ecf-bootstrap-userdata /var/run/ecf-userdata.raw >/var/log/ecf-userdata.log 2>&1; then
+    # R6 P2: the completion marker is written ONLY after the dispatcher
+    # succeeded — a failed dispatch leaves no marker and stays retryable on
+    # the next service start (never remembered as done on failure).
+    touch "$mark"
+    eend 0
+  else
+    eend 1 "user-data dispatch failed (no completion marker; retried on next start)"
+  fi
 }
 RC
 RUN chmod +x /etc/init.d/ecf-userdata && rc-update add ecf-userdata default

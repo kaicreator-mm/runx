@@ -91,6 +91,15 @@ export function createWorkerSshCurrentnessReader(
             Date.parse(input.now()) >= Date.parse(lease.expires_at)) {
           return { available: false, reason: "TARGET_STALE" };
         }
+        // R6 P1: Worker SSH currentness exists only for a worker whose
+        // immutable persisted launch plan carries the validated per-worker
+        // authorized_key — that key is what the bootstrap installs into the
+        // (root) management account. A no-key worker has no SSH admission to
+        // grant into and must never resolve to a target.
+        const planAuthorizedKey = lease.worker_launch_plan?.ssh?.authorized_key ?? null;
+        if (planAuthorizedKey == null || planAuthorizedKey.trim() === "") {
+          return { available: false, reason: "TARGET_STALE" };
+        }
         // Current Agent identity: the agent row bound to this lease at the
         // lease's current epoch, fresh within the heartbeat staleness bound.
         const agent = input.store.findAgentByLease(ref);

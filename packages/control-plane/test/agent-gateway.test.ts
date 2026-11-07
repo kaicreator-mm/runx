@@ -9,8 +9,7 @@
  */
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CellProfileSchema, buildWorkerLaunchPlan, signAgentToken, verifyAgentToken } from "@ecf/contracts";
-import { makeHarness } from "./fakes.ts";
+import { CellProfileSchema, EcfError, buildWorkerLaunchPlan, signAgentToken, verifyAgentToken } from "@ecf/contracts";import { makeHarness } from "./fakes.ts";
 import type { Harness } from "./fakes.ts";
 
 const TENANT = "tenant-m05-gw";
@@ -103,6 +102,8 @@ describe("M05 AgentGateway worker host-key trust", () => {
   async function heartbeat(input: {
     leaseId: string;
     agentId?: string;
+    /** R6 P1 negative path: an untrusted body identity decoupled from the token. */
+    bodyAgentId?: string;
     epoch?: number;
     hostKey?: string;
   }) {
@@ -111,7 +112,7 @@ describe("M05 AgentGateway worker host-key trust", () => {
     const token = signAgentToken({ agent_id: agentId, lease_id: input.leaseId, epoch }, SECRET);
     const payload = verifyAgentToken(token, SECRET)!;
     return harness.gateway.heartbeat({
-      agent_id: agentId,
+      agent_id: input.bodyAgentId ?? agentId,
       lease_id: input.leaseId,
       epoch,
       role: "elastic",
@@ -189,13 +190,53 @@ describe("M05 AgentGateway worker host-key trust", () => {
     expect(harness.gateway.currentWorkerHostKey(leaseB)).toBeNull();
   });
 
-  it("a key that changes under the same lease/epoch drops the binding entirely", async () => {
+  it("a key that changes under the same lease/epoch quarantines the lease until epoch rollover (R6 P1)", async () => {
     const leaseId = await createWorkerLease("m05-gw-6");
     const first = makeEd25519PublicKeyLine(0x46);
     const second = makeEd25519PublicKeyLine(0x47);
     await heartbeat({ leaseId, hostKey: first });
     expect(harness.gateway.currentWorkerHostKey(leaseId)).not.toBeNull();
     await heartbeat({ leaseId, hostKey: second });
+    expect(harness.gateway.currentWorkerHostKey(leaseId)).toBeNull();
+    // R6 P1: repeated reports cannot rebind the quarantined lease/epoch —
+    // not with the replacement key and not by reverting to the original key.
+    await heartbeat({ leaseId, hostKey: second });
+    expect(harness.gateway.currentWorkerHostKey(leaseId)).toBeNull();
+    await heartbeat({ leaseId, hostKey: first });
+    expect(harness.gateway.currentWorkerHostKey(leaseId)).toBeNull();
+    // A fresh epoch lifts the quarantine; one consistent report rebinds.
+    const oldEpoch = harness.leases.get(leaseId).epoch;
+    harness.leases.bumpEpoch(leaseId);
+    await heartbeat({ leaseId, epoch: oldEpoch + 1, hostKey: first });
+    expect(harness.gateway.currentWorkerHostKey(leaseId)?.epoch).toBe(oldEpoch + 1);
+    expect(harness.gateway.currentWorkerHostKey(leaseId)?.fingerprint).toBe(fingerprint(first));
+  });
+
+  it("an accepted heartbeat without a reported host key immediately drops the previous binding (R6 P1)", async () => {
+    const leaseId = await createWorkerLease("m05-gw-8");
+    const key = makeEd25519PublicKeyLine(0x4a);
+    await heartbeat({ leaseId, hostKey: key });
+    expect(harness.gateway.currentWorkerHostKey(leaseId)).not.toBeNull();
+    // Fresh within the staleness window, but the worker can no longer prove
+    // its runtime host key: the binding must go NOW, not on staleness.
+    await heartbeat({ leaseId });
+    expect(harness.gateway.currentWorkerHostKey(leaseId)).toBeNull();
+    // A subsequent report re-establishes exactly one binding.
+    await heartbeat({ leaseId, hostKey: key });
+    expect(harness.gateway.currentWorkerHostKey(leaseId)?.fingerprint).toBe(fingerprint(key));
+  });
+
+  it("rejects a heartbeat whose body agent_id differs from the authenticated token identity (R6 P1)", async () => {
+    const leaseId = await createWorkerLease("m05-gw-9");
+    const key = makeEd25519PublicKeyLine(0x4b);
+    await expect(heartbeat({ leaseId, bodyAgentId: "agent-evil", hostKey: key }))
+      .rejects.toBeInstanceOf(EcfError);
+    await expect(heartbeat({ leaseId, bodyAgentId: "agent-evil", hostKey: key }))
+      .rejects.toMatchObject({ code: "unauthorized" });
+    // Nothing was mutated under the spoofed identity: no agent row, no lease
+    // activation, no host-key binding.
+    expect(harness.store.getAgent("agent-evil")).toBeUndefined();
+    expect(harness.leases.get(leaseId).state).toBe("Bound");
     expect(harness.gateway.currentWorkerHostKey(leaseId)).toBeNull();
   });
 

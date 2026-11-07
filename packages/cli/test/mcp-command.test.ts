@@ -186,7 +186,7 @@ describe("M04 production ecf mcp command wiring", () => {
         ECF_MCP_TOKEN: "t".repeat(48),
         ECF_SSH_GATEWAY_ID: "gw-prod-1",
         ECF_SSH_GATEWAY_HOSTNAME: "gw.example.internal",
-        ECF_SSH_GATEWAY_PORT: "2022",
+        ECF_SSH_GATEWAY_PORT: "22",
         ECF_SSH_GATEWAY_USERNAME: "ecf-gateway",
         ECF_SSH_GATEWAY_HOST_PUBLIC_KEY: hostKey,
         ECF_SSH_CLIENT_GATEWAY_PUBLIC_KEY: clientKey,
@@ -201,5 +201,64 @@ describe("M04 production ecf mcp command wiring", () => {
     expect(stdout).toHaveBeenCalledWith(
       expect.stringContaining("worker_ssh_info: enabled (operator Gateway gw-prod-1)"),
     );
+  });
+
+  it("M05 R6: rejects a non-22 gateway port and a non-root worker username as invalid operator configuration", async () => {
+    const handle = {
+      url: "http://127.0.0.1:43126", host: "127.0.0.1", port: 43126, mcpPath: "/mcp",
+      close: vi.fn(async () => undefined),
+    };
+    mocks.buildSystem.mockReturnValue({
+      cp: {
+        config: { effectiveTenant: TENANT, deployment: "deployment-m05" },
+        store: {}, leases: {}, gateway: {}, nodeImages: {}, nodeImageOperations: {},
+        v06CommandService: { command: vi.fn(async () => ({})), query: vi.fn(async () => ({})) },
+      },
+      offerEngine: {},
+      dispose: vi.fn(async () => undefined),
+    });
+    mocks.createImageOperationTools.mockReturnValue([]);
+    mocks.createWorkerOperationTools.mockReturnValue([]);
+    mocks.createWorkerSshTools.mockReturnValue([tool("worker_ssh_info")]);
+    mocks.startMcpHttpServer.mockResolvedValue(handle);
+    const baseEnv: Record<string, string> = {
+      ECF_MCP_TOKEN: "t".repeat(48),
+      ECF_SSH_GATEWAY_ID: "gw-prod-1",
+      ECF_SSH_GATEWAY_HOSTNAME: "gw.example.internal",
+      ECF_SSH_GATEWAY_USERNAME: "ecf-gateway",
+      ECF_SSH_GATEWAY_HOST_PUBLIC_KEY: makeEd25519PublicKeyLine(0x81),
+      ECF_SSH_CLIENT_GATEWAY_PUBLIC_KEY: makeEd25519PublicKeyLine(0x82),
+      ECF_SSH_GATEWAY_IDENTITY_FILE: "~/.ssh/gw_ed25519",
+      ECF_SSH_WORKER_IDENTITY_FILE: "~/.ssh/worker_ed25519",
+      ECF_SSH_KNOWN_HOSTS_FILE: "~/.ssh/runx_known_hosts",
+    };
+    // Non-22 gateway port: the strict client profile renders the Gateway
+    // dial port as 22 only — the configuration is invalid, never composed.
+    await run([], {
+      env: { ...baseEnv, ECF_SSH_GATEWAY_PORT: "2022" },
+      stdout: vi.fn(),
+      stderr: vi.fn(),
+    }, { signalSource: { once: (_s, listener) => listener() } });
+    // Non-root worker username: the bootstrap-v1 contract admits only the
+    // root management account — the configuration is invalid, never composed.
+    await run([], {
+      env: { ...baseEnv, ECF_WORKER_SSH_USERNAME: "ecf-worker" },
+      stdout: vi.fn(),
+      stderr: vi.fn(),
+    }, { signalSource: { once: (_s, listener) => listener() } });
+
+    expect(mocks.createWorkerSshTools).toHaveBeenCalledTimes(2);
+    const [portPort] = mocks.createWorkerSshTools.mock.calls[0] as [unknown, string];
+    await expect((portPort as { workerSshInfo(): Promise<unknown> }).workerSshInfo())
+      .resolves.toMatchObject({
+        status: "UNAVAILABLE",
+        reason: expect.stringMatching(/invalid: ECF_SSH_GATEWAY_PORT/),
+      });
+    const [userPort] = mocks.createWorkerSshTools.mock.calls[1] as [unknown, string];
+    await expect((userPort as { workerSshInfo(): Promise<unknown> }).workerSshInfo())
+      .resolves.toMatchObject({
+        status: "UNAVAILABLE",
+        reason: expect.stringMatching(/invalid: ECF_WORKER_SSH_USERNAME must be 'root'/),
+      });
   });
 });

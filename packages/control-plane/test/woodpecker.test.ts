@@ -261,7 +261,11 @@ describe("Woodpecker endpoints", () => {
     const hb = await h.api.inject({
       method: "POST", url: "/v1/agent/heartbeat", headers: agentHeaders,
       payload: {
-        agent_id: "agent-vm-1", lease_id: leaseId, epoch: 1, role: "elastic", state: "idle",
+        // R6 P1: the body agent_id must equal the authenticated token identity
+        // (§16: agent_id = lease_id for elastic workers) — the previous
+        // "agent-vm-1" body value was an unauthenticated spoof that the old
+        // gateway silently absorbed.
+        agent_id: leaseId, lease_id: leaseId, epoch: 1, role: "elastic", state: "idle",
         idle_since: "2026-09-20T00:05:00Z", observed_at: h.clock.now,
       },
     });

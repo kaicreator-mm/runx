@@ -137,11 +137,32 @@ export function parseWorkerSshGatewayEnv(
   if (!ACCOUNT_PATTERN.test(workerUsername)) {
     return { state: "invalid", reason: "ECF_WORKER_SSH_USERNAME must be a lowercase account name" };
   }
+  // R6 P2: the bootstrap-v1 contract installs the per-worker admission key
+  // ONLY into /root/.ssh/authorized_keys — the worker management account is
+  // root. A non-root username would render a client profile targeting an
+  // account the worker does not have; rejected fail-closed until a bootstrap
+  // contract explicitly installs that account.
+  if (workerUsername !== "root") {
+    return {
+      state: "invalid",
+      reason: "ECF_WORKER_SSH_USERNAME must be 'root': the bootstrap-v1 contract admits only the root worker management account",
+    };
+  }
   let port = 22;
   if (present(env.ECF_SSH_GATEWAY_PORT)) {
     const parsed = Number(env.ECF_SSH_GATEWAY_PORT);
     if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
       return { state: "invalid", reason: "ECF_SSH_GATEWAY_PORT must be an integer in 1..65535" };
+    }
+    // R6 P2: the strict V06 client renderer emits the Gateway Host block
+    // without a Port line (OpenSSH then dials 22). A configured non-22 port
+    // would never appear in the generated OpenSSH config — rejected instead
+    // of reporting one port while the artifact silently dials another.
+    if (parsed !== 22) {
+      return {
+        state: "invalid",
+        reason: "ECF_SSH_GATEWAY_PORT must be 22: the strict Worker SSH client profile renders the Gateway dial port as 22 only",
+      };
     }
     port = parsed;
   }
