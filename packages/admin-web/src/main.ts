@@ -211,7 +211,18 @@ function renderTable(columns:readonly string[],rows:readonly (readonly string[])
   const tbody=node("tbody");
   for(const values of rows) {
     const row=node("tr");
-    for(const value of values)row.append(node("td",value));
+    for(const [index,value] of values.entries()){
+      const cell=node("td");
+      if(columns[index]==="状态"){
+        const chip=node("span",value,"status-pill");
+        const tone=/已完成|有效|已启用|健康|成功/.test(value)?"success":
+          /失败|错误|已禁用|已吊销/.test(value)?"failure":
+          /运行中|准备中|正在|排队中/.test(value)?"running":"unknown";
+        chip.classList.add("status-pill-"+tone);
+        cell.append(chip);
+      }else cell.textContent=value;
+      row.append(cell);
+    }
     tbody.append(row);
   }
   if(!rows.length) {
