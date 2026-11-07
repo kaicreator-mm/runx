@@ -159,8 +159,9 @@ export class AgentGateway {
    * fingerprint index detects one key claimed by two agents/leases. */
   private readonly workerHostKeys = new Map<string, WorkerHostKeyRecord>();
   private readonly workerHostKeyFingerprints = new Map<string, string>();
-  /** M05 R6 P1: lease/epoch pairs quarantined by a same-epoch host-key
-   * change; no report may rebind them until the lease's epoch rolls over. */
+  /** M05 R6/R7 P1: lease/epoch pairs quarantined by a same-epoch host-key
+   * change or by a duplicate-key collision across two live leases; no report
+   * may rebind them until the lease's epoch rolls over. */
   private readonly workerHostKeyQuarantine = new Map<string, number>();
   private readonly workerHostKeyStalenessMs: number;
 
@@ -535,7 +536,10 @@ export class AgentGateway {
    *   lease/epoch (R6 P1) — the binding is dropped and no repeated report,
    *   not even a consistent one, can rebind until the epoch rolls over;
    * - the same fingerprint claimed by a second agent/lease is a duplicate —
-   *   both bindings are dropped, so neither can back Worker SSH info;
+   *   both bindings are dropped and BOTH implicated lease/epochs are
+   *   quarantined (R7 P1): one more report cannot resolve the collision, so
+   *   no report from either lease rebinds anything until its epoch rolls
+   *   over;
    * - an epoch rollover on the same lease legitimately rebinds (the old epoch
    *   could never answer the reader anyway) and lifts the quarantine.
    */
@@ -574,10 +578,17 @@ export class AgentGateway {
     const holder = this.workerHostKeyFingerprints.get(parsed.fingerprint);
     if (holder != null && holder !== leaseId) {
       // One runtime host key reported by two different agents/leases: the
-      // fact is untrustworthy for both. Drop both; only a later fresh
-      // heartbeat can re-establish a single binding.
+      // fact is untrustworthy for both, and one more report cannot resolve
+      // the collision (R7 P1). Quarantine BOTH implicated lease/epochs and
+      // drop both bindings — no report from either lease rebinds anything
+      // while its collision epoch lives; only an epoch rollover re-opens
+      // rebinding (fresh fencing generation under a verified identity).
+      this.workerHostKeyQuarantine.set(leaseId, lease.epoch);
       const other = this.workerHostKeys.get(holder);
-      if (other != null) this.dropWorkerHostKey(other);
+      if (other != null) {
+        this.workerHostKeyQuarantine.set(other.lease_id, other.epoch);
+        this.dropWorkerHostKey(other);
+      }
       if (existing != null && existing !== other) this.dropWorkerHostKey(existing);
       return;
     }

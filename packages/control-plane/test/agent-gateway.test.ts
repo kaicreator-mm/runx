@@ -4,8 +4,9 @@
  * Positive: a Bearer/epoch-fenced elastic heartbeat binds the reported host
  * PUBLIC key to the exact agent/lease/epoch. Negative (all fail closed):
  * missing report, stale report, epoch rollover without rehydration, released
- * lease, duplicate key claimed by two leases, key mismatch under one epoch,
- * and non-worker purposes. No private key material appears anywhere.
+ * lease, duplicate key claimed by two live leases (both lease/epochs
+ * quarantined until rollover), key mismatch under one epoch, and non-worker
+ * purposes. No private key material appears anywhere.
  */
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -175,19 +176,90 @@ describe("M05 AgentGateway worker host-key trust", () => {
     expect(harness.gateway.currentWorkerHostKey(leaseId)).toBeNull();
   });
 
-  it("one host key claimed by two different leases fails closed for BOTH", async () => {
+  it("a host key claimed by two live leases quarantines BOTH lease/epochs (R7 P1)", async () => {
     const leaseA = await createWorkerLease("m05-gw-5a");
     const leaseB = await createWorkerLease("m05-gw-5b");
     const key = makeEd25519PublicKeyLine(0x45);
     await heartbeat({ leaseId: leaseA, hostKey: key });
     expect(harness.gateway.currentWorkerHostKey(leaseA)).not.toBeNull();
     await heartbeat({ leaseId: leaseB, hostKey: key });
+    // The collision drops both bindings immediately.
     expect(harness.gateway.currentWorkerHostKey(leaseB)).toBeNull();
     expect(harness.gateway.currentWorkerHostKey(leaseA)).toBeNull();
-    // A fresh single report can re-establish exactly one binding.
+    // R7 P1: one more report cannot resolve a collision — NEITHER lease may
+    // rebind while its collision epoch lives, in any report order and with
+    // any key (the same key, a replacement key, or a revert).
     await heartbeat({ leaseId: leaseA, hostKey: key });
-    expect(harness.gateway.currentWorkerHostKey(leaseA)).not.toBeNull();
+    expect(harness.gateway.currentWorkerHostKey(leaseA)).toBeNull();
+    await heartbeat({ leaseId: leaseB, hostKey: key });
     expect(harness.gateway.currentWorkerHostKey(leaseB)).toBeNull();
+    const replacement = makeEd25519PublicKeyLine(0x4c);
+    await heartbeat({ leaseId: leaseB, hostKey: replacement });
+    expect(harness.gateway.currentWorkerHostKey(leaseB)).toBeNull();
+    await heartbeat({ leaseId: leaseA, hostKey: replacement });
+    expect(harness.gateway.currentWorkerHostKey(leaseA)).toBeNull();
+    // Epoch rollover is a fresh fencing generation: the rolled lease rebinds
+    // once; the other lease stays quarantined at its collision epoch and its
+    // reports can neither rebind nor disturb the fresh binding.
+    const oldEpochA = harness.leases.get(leaseA).epoch;
+    harness.leases.bumpEpoch(leaseA);
+    await heartbeat({ leaseId: leaseA, epoch: oldEpochA + 1, hostKey: key });
+    expect(harness.gateway.currentWorkerHostKey(leaseA)?.epoch).toBe(oldEpochA + 1);
+    expect(harness.gateway.currentWorkerHostKey(leaseA)?.fingerprint).toBe(fingerprint(key));
+    await heartbeat({ leaseId: leaseB, hostKey: key });
+    expect(harness.gateway.currentWorkerHostKey(leaseB)).toBeNull();
+    expect(harness.gateway.currentWorkerHostKey(leaseA)?.fingerprint).toBe(fingerprint(key));
+  });
+
+  it("a duplicate-key collision leaves an unrelated worker's SSH trust untouched (R7 P1)", async () => {
+    const leaseC = await createWorkerLease("m05-gw-10a");
+    const keyC = makeEd25519PublicKeyLine(0x4d);
+    await heartbeat({ leaseId: leaseC, hostKey: keyC });
+    expect(harness.gateway.currentWorkerHostKey(leaseC)).not.toBeNull();
+
+    const leaseA = await createWorkerLease("m05-gw-10b");
+    const leaseB = await createWorkerLease("m05-gw-10c");
+    const key = makeEd25519PublicKeyLine(0x4e);
+    await heartbeat({ leaseId: leaseA, hostKey: key });
+    await heartbeat({ leaseId: leaseB, hostKey: key });
+    expect(harness.gateway.currentWorkerHostKey(leaseA)).toBeNull();
+    expect(harness.gateway.currentWorkerHostKey(leaseB)).toBeNull();
+    // Repeated colliding reports from both quarantined leases never touch C.
+    await heartbeat({ leaseId: leaseB, hostKey: key });
+    await heartbeat({ leaseId: leaseA, hostKey: key });
+    expect(harness.gateway.currentWorkerHostKey(leaseC)?.fingerprint).toBe(fingerprint(keyC));
+    // C's own idempotent refresh keeps working throughout.
+    await heartbeat({ leaseId: leaseC, hostKey: keyC });
+    expect(harness.gateway.currentWorkerHostKey(leaseC)?.fingerprint).toBe(fingerprint(keyC));
+    expect(harness.gateway.currentWorkerHostKey(leaseA)).toBeNull();
+    expect(harness.gateway.currentWorkerHostKey(leaseB)).toBeNull();
+  });
+
+  it("collision quarantine cleanup is bounded: entries are lifted and physically pruned (R7 P1)", async () => {
+    const quarantineOf = () =>
+      (harness.gateway as unknown as { workerHostKeyQuarantine: Map<string, number> })
+        .workerHostKeyQuarantine;
+    const leaseA = await createWorkerLease("m05-gw-11a");
+    const leaseB = await createWorkerLease("m05-gw-11b");
+    const key = makeEd25519PublicKeyLine(0x4f);
+    await heartbeat({ leaseId: leaseA, hostKey: key });
+    await heartbeat({ leaseId: leaseB, hostKey: key });
+    // Exactly the two implicated lease/epochs are quarantined — no more.
+    expect(quarantineOf().size).toBe(2);
+    expect(quarantineOf().get(leaseA)).toBe(harness.leases.get(leaseA).epoch);
+    expect(quarantineOf().get(leaseB)).toBe(harness.leases.get(leaseB).epoch);
+    // A's epoch rollover lifts (physically removes) A's entry; B's stays.
+    const oldEpochA = harness.leases.get(leaseA).epoch;
+    harness.leases.bumpEpoch(leaseA);
+    await heartbeat({ leaseId: leaseA, epoch: oldEpochA + 1, hostKey: key });
+    expect(harness.gateway.currentWorkerHostKey(leaseA)).not.toBeNull();
+    expect([...quarantineOf().keys()]).toEqual([leaseB]);
+    // Once B's lease moves past its quarantined epoch, the stale entry is
+    // pruned on the next successful bind: the map returns to empty.
+    harness.leases.bumpEpoch(leaseB);
+    await heartbeat({ leaseId: leaseA, hostKey: key });
+    expect(quarantineOf().size).toBe(0);
+    expect(harness.gateway.currentWorkerHostKey(leaseA)?.fingerprint).toBe(fingerprint(key));
   });
 
   it("a key that changes under the same lease/epoch quarantines the lease until epoch rollover (R6 P1)", async () => {
