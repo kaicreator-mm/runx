@@ -14,6 +14,8 @@ import {
   RuntimeConsumerReferenceSchema,
   RuntimeOwnerSchema,
   RuntimeRevisionRecordSchema,
+  signAgentToken,
+  validateWorkerSshPublicKey,
 } from "@ecf/contracts";
 import type { Environment, RuntimeOwner, Timestamp } from "@ecf/contracts";
 import { loadConfig } from "../src/config.ts";
@@ -21,6 +23,9 @@ import { buildSystem } from "../src/compose.ts";
 import type { System } from "../src/compose.ts";
 import { queryV06SshAuthorizedKeys } from "../src/v06-ssh-gateway-ipc.ts";
 import type { V06SshSystemdSession } from "../src/v06-ssh-session-fencing.ts";
+import { composeWorkerSshGateway } from "../src/worker-ssh-gateway.ts";
+import type { WorkerSshGatewayConfig } from "../src/worker-ssh-gateway.ts";
+import { createWorkerSshClient } from "../src/worker-ssh-client.ts";
 
 describe("SSH S1 trusted composition (no user-config fallback)", () => {
   it("keeps SSH admission completely disabled on ordinary legacy serve", async () => {
@@ -81,6 +86,29 @@ function ed25519Key(fill: number) {
 }
 const clientA = ed25519Key(7);
 const clientB = ed25519Key(9);
+const gatewayHost = ed25519Key(1);
+const workerHost = ed25519Key(11);
+const workerLogin = ed25519Key(13);
+const publicLine = (value: ReturnType<typeof ed25519Key>) => `ssh-ed25519 ${value.encoded}`;
+const workerCell = {
+  cellId: "cell-worker-composition",
+  provider: "fake",
+  topology: { region: "fake-east", publicIp: false },
+  workers: {
+    imageRef: `registry.internal/ecf/node-agent@sha256:${"a".repeat(64)}`,
+    resources: { cpuCount: 2, memoryGib: 4 },
+    labels: { backend: "local", cell: "cell-worker-composition", "managed-by": "runx" },
+  },
+  runtime: {
+    grpcEndpoint: "cp.cell.internal:8787",
+    agentImageRef: `registry.internal/ecf/node-agent@sha256:${"a".repeat(64)}`,
+    agentSecretRef: { kind: "env", ref: "ECF_AGENT_SECRET" },
+  },
+  scaling: {
+    minAgents: 0, maxAgents: 4, idleTimeoutSeconds: 300,
+    scaleIntervalMs: 15000, leaseTtlSeconds: 900,
+  },
+};
 
 const principal = {
   principal_id: "user-a", role: "operator" as const,
@@ -232,15 +260,24 @@ interface Composed {
   approvedKeys: Set<string>;
   pauseOk: { value: boolean };
   resolverDown: { value: boolean };
+  worker: null | {
+    leaseId: string;
+    controlPlane: { host: string; port: number; token: string };
+    gatewayConfig: WorkerSshGatewayConfig;
+    heartbeat(leaseId: string, hostKey?: string | null): Promise<void>;
+    addWorker(suffix: string, hostKey?: string): Promise<string>;
+  };
 }
 
-async function composedSystem(socketPath?: string): Promise<Composed> {
+async function composedSystem(socketPath?: string, includeWorker = false): Promise<Composed> {
   const dir = mkdtempSync(join(tmpdir(), "runx-ssh-comp-"));
   const socket = socketPath ?? join(dir, "gateway-auth.sock");
   const { config } = loadConfig("", { ECF_DB_PATH: join(dir, "ecf.sqlite") }, {
     deployment: DEPLOYMENT,
     tenant: TENANT,
     agentSecret: "agent-secret",
+    storage: { scheme: "mem" },
+    ...(includeWorker ? { providers: { fake: true }, cell: workerCell } : {}),
     v06: { workspace: { enabled: true, profileRef: "workspace-profile-01" } },
   });
 
@@ -297,10 +334,11 @@ async function composedSystem(socketPath?: string): Promise<Composed> {
   };
 
   let target: Record<string, unknown> | null = null;
+  const workerControlPlane = { host: "127.0.0.1", port: 0, token: "w".repeat(48) };
   const system = buildSystem(config, {
     dev: true, env: {},
     v06SshGateway: {
-      gateway: { id: "gateway-a", host_key_fingerprint: fp("a") },
+      gateway: { id: "gateway-a", host_key_fingerprint: gatewayHost.fingerprint },
       resolver: {
         resolveTarget: async (instanceId: string) => {
           if (resolverDown.value || instanceId !== "instance-ssh" || target == null) return null;
@@ -312,6 +350,17 @@ async function composedSystem(socketPath?: string): Promise<Composed> {
         approvedKeys.has(input.client_gateway_key_fingerprint),
       isPrincipalCurrent: async () => true,
     },
+    ...(includeWorker ? {
+      workerSshGateway: {
+        gateway: {
+          id: "gateway-a",
+          host_key_fingerprint: gatewayHost.fingerprint,
+          host_public_key: publicLine(gatewayHost),
+        },
+        clientGatewayPublicKey: publicLine(clientB),
+        listen: workerControlPlane,
+      },
+    } : {}),
     v06SshSessions: {
       gatewayAccount: "runx_access",
       socketPath: socket,
@@ -439,6 +488,58 @@ async function composedSystem(socketPath?: string): Promise<Composed> {
       target_ssh_port: 22 as const,
       target_host_key_fingerprint: fp("c"), public_ip: false as const,
     };
+    let worker: Composed["worker"] = null;
+    if (includeWorker) {
+      vi.spyOn(system.leaseEngine, "observe").mockImplementation(async () => ({
+        status: "running", observed_at: new Date().toISOString(), private_ip: "10.40.0.15",
+      }));
+      const heartbeat = async (leaseId: string, hostKey: string | null = publicLine(workerHost)) => {
+        const epoch = system.cp.leases.get(leaseId).epoch;
+        const agentId = `agent-worker-${leaseId}`;
+        const token = signAgentToken({ agent_id: agentId, lease_id: leaseId, epoch }, "agent-secret");
+        const response = await system.cp.api.inject({
+          method: "POST", url: "/v1/agent/heartbeat",
+          headers: { authorization: `Bearer ${token}` },
+          payload: {
+            agent_id: agentId, lease_id: leaseId, epoch, role: "elastic", state: "idle",
+            running_job_id: null, idle_since: null, node_image_revision: null, resources: null,
+            observed_at: new Date().toISOString(), agent_version: "0.1.0",
+            ...(hostKey == null ? {} : { worker_ssh_host_key: hostKey }),
+          },
+        });
+        expect(response.statusCode).toBe(200);
+        expect(response.json().epoch_ok).toBe(true);
+      };
+      const addWorker = async (suffix: string, hostKey = publicLine(workerHost)): Promise<string> => {
+        const ssh = validateWorkerSshPublicKey(publicLine(workerLogin));
+        if (ssh == null) throw new Error("invalid Worker login fixture");
+        const lease = system.cp.leases.createWriteAhead({
+          provider: "fake", resource_class: "elastic", ttl_seconds: 600,
+          tenant: TENANT, purpose: "worker", region: "fake-east",
+          idempotency_key: `worker-composition-${suffix}`,
+          ssh: { authorized_key: ssh.authorized_key },
+        });
+        system.cp.store.updateLease(lease.lease_id, {
+          state: "Bound", resource_id: `i-worker-${suffix}`,
+        }, new Date().toISOString());
+        await heartbeat(lease.lease_id, hostKey);
+        return lease.lease_id;
+      };
+      const leaseId = await addWorker("primary");
+      worker = {
+        leaseId,
+        controlPlane: workerControlPlane,
+        gatewayConfig: {
+          id: "gateway-a", hostname: "gw.example.internal", port: 22,
+          username: "runx_access", gatewayHostPublicKey: publicLine(gatewayHost),
+          clientGatewayPublicKey: publicLine(clientB), workerUsername: "root",
+          gatewayIdentityFile: "~/.ssh/gateway", workerIdentityFile: "~/.ssh/worker",
+          knownHostsFile: "~/.ssh/known_hosts",
+        },
+        heartbeat,
+        addWorker,
+      };
+    }
     const issued = await system.cp.v06SshGrantService!.issue(principal, {
       instance_id: "instance-ssh",
       client_gateway_key_fingerprint: clientA.fingerprint,
@@ -451,6 +552,7 @@ async function composedSystem(socketPath?: string): Promise<Composed> {
       events, activeUnits, foreignSet,
       flakeAttest: (count: number) => { attestFlakesRemaining = count; },
       verifiedPeer, approvedKeys, pauseOk, resolverDown,
+      worker,
     };
   } catch (err) {
     await system.dispose();
@@ -716,4 +818,117 @@ describe("SSH S3 trusted composition through the production wiring (T07)", () =>
       rmSync(first.dir, { recursive: true, force: true });
     }
   });
+
+  it.skipIf(process.platform !== "linux")("composes authenticated heartbeat -> CP bridge -> MCP grant -> peer-bound Worker UDS while preserving Environment admission", async () => {
+    const x = await composedSystem(undefined, true);
+    try {
+      expect((await x.system.v06SshSessions!.start()).state).toBe("READY");
+      await x.system.cp.workerSsh!.listen();
+      const address = x.system.cp.workerSsh!.address()!;
+      x.worker!.controlPlane.port = address.port;
+      const mcp = composeWorkerSshGateway({
+        config: x.worker!.gatewayConfig,
+        controlPlane: createWorkerSshClient(x.worker!.controlPlane),
+        domain: { effective_tenant: TENANT, deployment_id: DEPLOYMENT },
+        now: () => new Date().toISOString(),
+      });
+      await expect(mcp.workerSshInfo({ tenant: "tenant-other", leaseId: x.worker!.leaseId }))
+        .resolves.toMatchObject({ status: "DENIED" });
+      const mismatch = composeWorkerSshGateway({
+        config: { ...x.worker!.gatewayConfig, id: "gateway-other" },
+        controlPlane: createWorkerSshClient(x.worker!.controlPlane),
+        domain: { effective_tenant: TENANT, deployment_id: DEPLOYMENT },
+        now: () => new Date().toISOString(),
+      });
+      await expect(mismatch.workerSshInfo({ tenant: TENANT, leaseId: x.worker!.leaseId }))
+        .resolves.toMatchObject({ status: "UNAVAILABLE", reason: expect.stringMatching(/mismatch/) });
+
+      // The pre-existing Environment grant still admits through the same UDS.
+      const environmentSession = unitSession("environment-dual");
+      x.activeUnits.set(environmentSession.unit, environmentSession);
+      x.verifiedPeer.value = environmentSession;
+      expect(await queryV06SshAuthorizedKeys({
+        socketPath: x.socketPath, requestedAccount: "runx_access",
+        keyType: "ssh-ed25519", keyBlobBase64: clientA.encoded,
+      })).toContain('permitopen="10.20.0.15:22"');
+
+      const info = await mcp.workerSshInfo({ tenant: TENANT, leaseId: x.worker!.leaseId });
+      expect(info.status).toBe("AVAILABLE");
+      if (info.status !== "AVAILABLE") throw new Error("Worker SSH info was not available");
+      expect(info.target).toMatchObject({
+        lease_id: x.worker!.leaseId, private_ip: "10.40.0.15", ssh_port: 22,
+        host_key_fingerprint: workerHost.fingerprint, public_ip: false,
+      });
+      expect(info.client_config.config).toContain("StrictHostKeyChecking yes");
+      expect(info.client_config.known_hosts).toContain(publicLine(workerHost));
+
+      // A durable Worker grant alone is insufficient without an OS-verified peer.
+      x.verifiedPeer.value = null;
+      expect(await queryV06SshAuthorizedKeys({
+        socketPath: x.socketPath, requestedAccount: "runx_access",
+        keyType: "ssh-ed25519", keyBlobBase64: clientB.encoded,
+      })).toBe("");
+      const workerSession = unitSession("worker-dual");
+      x.activeUnits.set(workerSession.unit, workerSession);
+      x.verifiedPeer.value = workerSession;
+      expect(await queryV06SshAuthorizedKeys({
+        socketPath: x.socketPath, requestedAccount: "runx_access",
+        keyType: "ssh-ed25519", keyBlobBase64: clientB.encoded,
+      })).toContain('permitopen="10.40.0.15:22"');
+      expect(x.system.cp.workerSsh!.grants.readGrant(info.grant_id)).toMatchObject({
+        state: "ACTIVE", lease_id: x.worker!.leaseId,
+      });
+    } finally {
+      await x.system.dispose();
+      rmSync(x.dir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it.skipIf(process.platform !== "linux")("re-fences Worker UDS admission on missing, duplicate and changed Host Keys, stale epoch, expiry and release", async () => {
+    const x = await composedSystem(undefined, true);
+    try {
+      expect((await x.system.v06SshSessions!.start()).state).toBe("READY");
+      await x.system.cp.workerSsh!.listen();
+      const address = x.system.cp.workerSsh!.address()!;
+      x.worker!.controlPlane.port = address.port;
+      const mcp = composeWorkerSshGateway({
+        config: x.worker!.gatewayConfig,
+        controlPlane: createWorkerSshClient(x.worker!.controlPlane),
+        domain: { effective_tenant: TENANT, deployment_id: DEPLOYMENT },
+        now: () => new Date().toISOString(),
+      });
+      expect((await mcp.workerSshInfo({ tenant: TENANT, leaseId: x.worker!.leaseId })).status)
+        .toBe("AVAILABLE");
+      const session = unitSession("worker-negative");
+      x.activeUnits.set(session.unit, session);
+      x.verifiedPeer.value = session;
+      const query = () => queryV06SshAuthorizedKeys({
+        socketPath: x.socketPath, requestedAccount: "runx_access",
+        keyType: "ssh-ed25519", keyBlobBase64: clientB.encoded,
+      });
+      expect(await query()).toContain("permitopen");
+
+      await x.worker!.heartbeat(x.worker!.leaseId, null);
+      expect(await query()).toBe(""); // missing key revokes currentness immediately
+      await x.worker!.heartbeat(x.worker!.leaseId);
+      await x.worker!.addWorker("duplicate", publicLine(workerHost));
+      expect(await query()).toBe(""); // duplicate key quarantines both lease/epochs
+
+      x.system.cp.leases.bumpEpoch(x.worker!.leaseId);
+      await x.worker!.heartbeat(x.worker!.leaseId);
+      expect(await query()).toBe(""); // durable grant pins the old epoch
+      await x.worker!.heartbeat(x.worker!.leaseId, publicLine(ed25519Key(12)));
+      expect(await query()).toBe(""); // same-epoch changed key is quarantined
+
+      x.system.cp.store.updateLease(x.worker!.leaseId, {
+        expires_at: new Date(Date.now() - 1000).toISOString(),
+      }, new Date().toISOString());
+      expect(await query()).toBe(""); // expired lease
+      await x.system.cp.leases.release(x.worker!.leaseId);
+      expect(await query()).toBe(""); // released lease
+    } finally {
+      await x.system.dispose();
+      rmSync(x.dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

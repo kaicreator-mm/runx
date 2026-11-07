@@ -193,13 +193,16 @@ describe("M04 production ecf mcp command wiring", () => {
         ECF_SSH_GATEWAY_IDENTITY_FILE: "~/.ssh/gw_ed25519",
         ECF_SSH_WORKER_IDENTITY_FILE: "~/.ssh/worker_ed25519",
         ECF_SSH_KNOWN_HOSTS_FILE: "~/.ssh/runx_known_hosts",
+        ECF_WORKER_SSH_CP_HOST: "127.0.0.1",
+        ECF_WORKER_SSH_CP_PORT: "43125",
+        ECF_WORKER_SSH_CP_TOKEN: "c".repeat(48),
       },
       stdout,
       stderr: vi.fn(),
     }, { signalSource: { once: (_s, listener) => listener() } });
 
     expect(stdout).toHaveBeenCalledWith(
-      expect.stringContaining("worker_ssh_info: enabled (operator Gateway gw-prod-1)"),
+      expect.stringContaining("worker_ssh_info: enabled (heartbeat-serving CP; operator Gateway gw-prod-1)"),
     );
   });
 
@@ -231,6 +234,9 @@ describe("M04 production ecf mcp command wiring", () => {
       ECF_SSH_GATEWAY_IDENTITY_FILE: "~/.ssh/gw_ed25519",
       ECF_SSH_WORKER_IDENTITY_FILE: "~/.ssh/worker_ed25519",
       ECF_SSH_KNOWN_HOSTS_FILE: "~/.ssh/runx_known_hosts",
+      ECF_WORKER_SSH_CP_HOST: "127.0.0.1",
+      ECF_WORKER_SSH_CP_PORT: "43126",
+      ECF_WORKER_SSH_CP_TOKEN: "c".repeat(48),
     };
     // Non-22 gateway port: the strict client profile renders the Gateway
     // dial port as 22 only — the configuration is invalid, never composed.
