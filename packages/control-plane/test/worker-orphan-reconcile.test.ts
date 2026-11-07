@@ -140,6 +140,7 @@ describe("WorkerOrphanReconciler", () => {
     const lease = terminalWorkerLease(h, { resourceId: "i-wrong-tenant" });
     const stale = terminalWorkerLease(h, { id: "stale", resourceId: "i-stale-epoch" });
     const wrongPurpose = terminalWorkerLease(h, { id: "purpose", resourceId: "i-wrong-purpose", purpose: "job" });
+    const invalidEpoch = terminalWorkerLease(h, { id: "invalid-epoch", resourceId: "i-invalid-epoch" });
     const wrongTenant = workerResource("i-wrong-tenant", {
       labels: { ...workerResource("i-wrong-tenant").labels, [EcfLabel.lease]: lease.lease_id, [EcfLabel.tenant]: "tenant-b" },
     });
@@ -151,11 +152,17 @@ describe("WorkerOrphanReconciler", () => {
       workerResource("i-wrong-purpose", {
         labels: { ...workerResource("i-wrong-purpose").labels, [EcfLabel.lease]: wrongPurpose.lease_id },
       }),
+      workerResource("i-invalid-epoch", {
+        labels: { ...workerResource("i-invalid-epoch").labels, [EcfLabel.lease]: invalidEpoch.lease_id, "ecf:epoch": "not-a-number" },
+      }),
       workerResource("i-foreign", {
         labels: { ...workerResource("i-foreign").labels, [EcfLabel.deployment]: "other-deployment" },
       }),
       workerResource("i-unknown-purpose", {
         labels: { ...workerResource("i-unknown-purpose").labels, [EcfLabel.purpose]: "mystery" },
+      }),
+      workerResource("i-no-lease", {
+        labels: Object.fromEntries(Object.entries(workerResource("i-no-lease").labels).filter(([key]) => key !== EcfLabel.lease)),
       }),
     ];
 
@@ -163,7 +170,7 @@ describe("WorkerOrphanReconciler", () => {
     expect(report.deleted).toEqual([]);
     expect(h.provider.releasedResourceIds).toEqual([]);
     expect(report.reportedOnly.map((r) => r.resource_id)).toEqual(expect.arrayContaining([
-      "i-wrong-tenant", "i-stale-epoch", "i-wrong-purpose", "i-unknown-purpose",
+      "i-wrong-tenant", "i-stale-epoch", "i-wrong-purpose", "i-unknown-purpose", "i-invalid-epoch", "i-no-lease",
     ]));
   });
 

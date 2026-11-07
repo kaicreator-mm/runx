@@ -378,7 +378,9 @@ export class WorkerOrphanReconciler {
           (lease.region != null && lease.region !== resource.region)) {
         return "lease provenance mismatch";
       }
+      const rawEpoch = resource.labels["ecf:epoch"];
       const epoch = epochLabel(resource);
+      if (rawEpoch != null && epoch == null) return "invalid epoch";
       if (epoch != null && epoch !== lease.epoch) return "stale epoch";
       if (resourcePurpose != null && purposeFamily(resourcePurpose) !== purposeFamily(lease.purpose)) {
         return "purpose mismatch";

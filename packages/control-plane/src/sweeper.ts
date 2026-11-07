@@ -30,6 +30,7 @@ import type { LeaseManager } from "./leases.ts";
 import type { Store } from "./store/sqlite.ts";
 import {
   isLongLivedImageResource,
+  isWorkerOrphanPurpose,
   isWorkerOrphanResource,
   WorkerOrphanReconciler,
 } from "./worker-orphan-reconcile.ts";
@@ -178,7 +179,10 @@ export class Sweeper {
         if (!isManagedBy(resource.labels, this.config.deployment)) continue;
         if (protectedImages.has(resource.resource_id) || isLongLivedImageResource(resource)) continue;
         const leaseId = resource.labels[EcfLabel.lease];
-        if (!leaseId) continue; // not lease-bound: not an orphan by definition
+        if (!leaseId) {
+          if (isWorkerOrphanPurpose(resource.labels[EcfLabel.purpose])) report.reportedOnly.push(resource);
+          continue; // not lease-bound: not an orphan by definition
+        }
         let leaseRow: ReturnType<Store["getLease"]>;
         try {
           leaseRow = this.store.getLease(leaseId);
