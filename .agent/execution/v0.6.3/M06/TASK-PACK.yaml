@@ -1,0 +1,50 @@
+schema: ads/task-pack/v1
+task_id: M06
+repository: kaicreator-mm/runx
+version: v0.6.3
+issue: "#662"
+parent_issue: "#631"
+integration_target: version/v0.6.3
+exact_base_sha: ebc3b03ca58679cbd272ed4fbdec00ca846e5720
+exact_base_tree_sha: 017e54031f55ef03f769e434c6988dbfccff2145
+frozen_root_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_root_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+native_predecessors:
+  - { issue: "#657", task_id: M03, state: CLOSED }
+  - { issue: "#658", task_id: M04, state: CLOSED }
+  - { issue: "#660", task_id: M05, state: CLOSED }
+native_dependencies_readback: PASS
+preceding_ci:
+  commit: ebc3b03ca58679cbd272ed4fbdec00ca846e5720
+  woodpecker_pipeline: 358
+  context: ci/woodpecker/push/v06-release-regression
+  result: SUCCESS
+role: builder
+single_writer: true
+repairer: SAME_WRITER
+mode: DELIVERY_FIRST_ONE_CONTINUOUS_BUILDER_REPAIRER
+allowed_source_paths:
+  - packages/control-plane/src/sweeper.ts
+  - packages/control-plane/src/worker-orphan-reconcile.ts
+  - packages/control-plane/test/worker-orphan-reconcile.test.ts
+forbidden:
+  - "Any source path beyond the original frozen M06 3-path write set"
+  - "Edits to the original root TASK-PACKS.md or TASK-DAG.md; no root DAG node/edge changes"
+  - "Changing provider/CP/MCP/Cell/SSH authority or production defaults"
+  - "Deleting or mutating long-lived registered NodeImageRevision / archive images"
+  - "Inferring cleanup from missing provider or incomplete store/lease/cloud evidence"
+  - "Deleting unrelated tenant, deployment, account, resource or live/recoverable lease"
+  - "Unbounded retries/repeated destructive effects, false deleted/PASS on UNKNOWN outcomes"
+  - "Real cloud/provider/SSH/Gateway/Host effects, paid APIs, main merge, tag, release, production deploy"
+required:
+  - "Read exact Pack/Manifest, current branch HEAD/TREE, version baseline and accepted Claim before modifying any source."
+  - "Inspect existing Sweeper, provider GC-capable interfaces, lease states, labels, NodeImageRevision authority and temporary builder/SSH/EIP/SG lifecycle."
+  - "Extend existing Sweeper, do not add a second sweeping authority."
+  - "Prove only expired, same-deployment, correctly leased, truly orphaned temporary resources may be selected; live/recoverable workers and long-lived images are always preserved."
+  - "Use bounded sweep/retry/backoff with jitter; treat partial provider outage, store read fault, unknown label/expiry, unconfirmed deletion as report-only until trusted next-cycle confirmation."
+  - "Never claim deletion success from request acceptance; verify provider-confirmed absence on a later cycle; repeated release must be harmless."
+  - "Fake provider tests for worker TTL, temporary builder, SSH/EIP/SG cleanup and image retention, stale-epoch and unrelated labels, missing expiry, stuck release, transient failure, backoff/jitter, next-cycle delete confirmation."
+  - "Node>=24 TypeScript AST/syntax preflight BEFORE any CI; CP typecheck, focused/all relevant fake provider suites, pnpm -r typecheck, code tests and self-hosted Woodpecker exact-SHA on qualified version candidate."
+  - "Same Builder fixes all in-scope bugs and reruns tests; one PR, one BUILDER_RECEIPT and fresh exact-SHA source review."
+  - "Real cloud cleanup E3 separate; label NOT_RUN until authorized real resource/cost plan."
+execution_effects: SOURCE_AND_DETERMINISTIC_TESTS_ONLY
