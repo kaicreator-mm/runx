@@ -1,0 +1,526 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Runx Admin v0.6.3 — Feature-aligned UI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,400,0,0" rel="stylesheet">
+<style>
+:root{
+ --navy:#14243d;--navy2:#1c3150;--blue:#326cf4;--blue2:#eaf1ff;
+ --ink:#1d2939;--muted:#68778c;--muted2:#8c98a8;--line:#e6ebf1;
+ --canvas:#f5f7fa;--surface:#fff;--green:#15966a;--greenbg:#e9f7f1;
+ --amber:#b7791f;--amberbg:#fff5df;--red:#d34b55;--redbg:#fff0f0;
+ --purple:#7658d8;--purplebg:#f1edff;--shadow:0 8px 24px rgba(22,42,72,.055);
+ --radius:13px;--font:Inter,"DM Sans","Microsoft YaHei",sans-serif
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--canvas);color:var(--ink);font:13px var(--font)}
+button,input,select,textarea{font:inherit}button{cursor:pointer}
+.app{min-height:100vh;display:grid;grid-template-columns:250px minmax(0,1fr)}
+.sidebar{height:100vh;position:sticky;top:0;overflow:auto;background:var(--navy);color:#d6e0ed;padding:19px 13px 16px;display:flex;flex-direction:column;z-index:20}
+.brand{display:flex;align-items:center;gap:11px;padding:2px 10px 19px;border-bottom:1px solid #ffffff18}
+.brandmark{width:35px;height:35px;border-radius:10px;background:#326cf4;color:white;display:grid;place-items:center}
+.brandmark .material-symbols-rounded{font-size:23px}
+.brandname{font-size:18px;font-weight:700;color:white;letter-spacing:.2px}
+.brandsub{font-size:9px;color:#91a6c2;margin-top:3px;letter-spacing:.06em}
+.workspace{margin:15px 3px 16px;padding:10px 11px;border:1px solid #ffffff20;border-radius:9px;background:#ffffff09;display:flex;align-items:center;justify-content:space-between}
+.workspace small{display:block;color:#91a6c2;font-size:9px;margin-bottom:4px}
+.workspace strong{font-size:11px;color:#fff;font-weight:600}
+.navgroup{margin:7px 0 11px}
+.navlabel{padding:0 11px 6px;color:#8095b1;font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+.navitem{width:100%;display:flex;align-items:center;gap:10px;border:0;background:transparent;color:#bdcadb;text-align:left;padding:8px 11px;border-radius:8px;margin:2px 0;font-size:11px;transition:.15s}
+.navitem:hover{background:#ffffff12;color:white}
+.navitem.active{background:#326cf4;color:white;box-shadow:0 4px 14px #0c4acb40}
+.navitem .material-symbols-rounded{font-size:18px}
+.navitem .count{margin-left:auto;color:#afc0d5;font-size:9px}
+.navchild{display:block;width:calc(100% - 15px);margin:1px 0 2px 15px;padding:6px 10px;border:0;border-left:1px solid #ffffff22;background:transparent;color:#9eb0c7;text-align:left;font-size:10px;border-radius:0 6px 6px 0}
+.navchild:hover{color:white;background:#ffffff0c}
+.navchild.active{color:#fff;border-left:2px solid #75a1ff;background:#ffffff12}
+.sidebarbottom{margin-top:auto;padding:13px 9px 0;border-top:1px solid #ffffff18}
+.sidebar-note{display:flex;gap:8px;color:#9eb0c7;font-size:9px;line-height:1.5}
+.demo-dot{width:7px;height:7px;border-radius:50%;background:#e9b44e;flex:none;margin-top:4px}
+.mainarea{min-width:0}
+.topbar{height:64px;position:sticky;top:0;z-index:10;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 28px}
+.crumb{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px}
+.crumb strong{color:var(--ink);font-weight:650}
+.topright{display:flex;align-items:center;gap:10px}
+.searchbox{width:245px;position:relative}
+.searchbox input{width:100%;height:34px;padding:0 36px 0 34px;border:1px solid var(--line);border-radius:8px;background:#fafbfd;outline:none;font-size:10px}
+.searchbox input:focus{border-color:#9bb8ff;box-shadow:0 0 0 3px var(--blue2)}
+.searchbox .material-symbols-rounded{position:absolute;left:10px;top:8px;font-size:17px;color:#8491a3}
+.searchhint{position:absolute;right:9px;top:10px;color:#9aa6b5;font-size:9px}
+.iconbtn{width:33px;height:33px;border:1px solid var(--line);border-radius:8px;background:white;color:#63738a;display:grid;place-items:center;position:relative}
+.iconbtn:hover{background:#f7f9fc}
+.avatar{width:30px;height:30px;border-radius:50%;background:#e8efff;color:#315fc5;display:grid;place-items:center;font-size:10px;font-weight:700}
+.account{display:flex;align-items:center;gap:8px;padding-left:3px}
+.accountname{font-size:10px;font-weight:650}.accountmeta{font-size:9px;color:var(--muted);margin-top:2px}
+.content{max-width:1580px;margin:0 auto;padding:25px 28px 42px}
+.pagehead{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;margin-bottom:19px}
+.eyebrow{color:var(--blue);font-size:9px;font-weight:700;letter-spacing:.1em;margin-bottom:7px}
+h1{font-size:23px;letter-spacing:-.55px;line-height:1.2;margin:0 0 7px;color:#17263c}
+.subtitle{font-size:11px;color:var(--muted);line-height:1.55}
+.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.btn{height:34px;padding:0 12px;border:1px solid #dbe2eb;border-radius:8px;background:white;color:#35465d;font-size:10px;font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:.15s}
+.btn:hover{background:#f8faff;border-color:#b8c9e8}
+.btn.primary{background:var(--blue);border-color:var(--blue);color:white;box-shadow:0 4px 10px #326cf42b}
+.btn.primary:hover{background:#245bd7}
+.btn.ghost{border-color:transparent;background:transparent;color:#60718a}
+.btn.danger{color:var(--red);border-color:#efc8cb;background:white}
+.btn.small{height:27px;padding:0 9px;font-size:9px}
+.btn .material-symbols-rounded{font-size:16px}
+.demo-banner{display:flex;align-items:center;gap:9px;background:#fff9e9;border:1px solid #f1dfb2;color:#805d1e;padding:9px 12px;border-radius:9px;margin-bottom:16px;font-size:10px}
+.demo-banner .material-symbols-rounded{font-size:17px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);min-width:0}
+.cardhead{padding:15px 17px 11px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cardtitle{font-size:11px;font-weight:700;color:#26364c}
+.cardmeta{font-size:9px;color:var(--muted);margin-top:4px}
+.cardbody{padding:0 17px 16px}
+.grid{display:grid;gap:14px}
+.kpis{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:14px}
+.kpi{padding:15px 16px}
+.kpitop{display:flex;align-items:center;justify-content:space-between;color:var(--muted);font-size:10px}
+.kpiicon{width:29px;height:29px;border-radius:9px;background:#edf3ff;color:#3569dc;display:grid;place-items:center}
+.kpiicon.green{background:var(--greenbg);color:var(--green)}.kpiicon.red{background:var(--redbg);color:var(--red)}.kpiicon.purple{background:var(--purplebg);color:var(--purple)}
+.kpivalue{font-size:25px;font-weight:700;letter-spacing:-.7px;margin:12px 0 4px;color:#17263c}
+.kpifoot{font-size:9px;color:var(--muted)}
+.statebar{height:9px;background:#edf1f6;border-radius:20px;overflow:hidden;display:flex;margin:12px 0 9px}
+.statebar span{height:100%;display:block}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:9px;color:var(--muted)}
+.legend span{display:flex;align-items:center;gap:5px}.legend i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.pill{display:inline-flex;align-items:center;border-radius:20px;padding:4px 8px;font-size:9px;font-weight:700;white-space:nowrap}
+.pill.green{color:#13845f;background:var(--greenbg)}.pill.blue{color:#2e60c6;background:var(--blue2)}
+.pill.amber{color:#966619;background:var(--amberbg)}.pill.red{color:#bf414b;background:var(--redbg)}
+.pill.gray{color:#66758a;background:#eff2f6}.pill.purple{color:#694dc4;background:var(--purplebg)}
+.two{grid-template-columns:minmax(0,1.3fr) minmax(280px,.8fr)}
+.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tablewrap{overflow:auto}
+table{width:100%;border-collapse:collapse;white-space:nowrap}
+th{background:#f8fafc;color:#758399;font-size:9px;font-weight:700;text-align:left;letter-spacing:.035em;padding:10px 13px;border-top:1px solid #eff2f6;border-bottom:1px solid #eff2f6}
+td{padding:11px 13px;border-bottom:1px solid #eff2f6;font-size:10px;color:#405069}
+tbody tr:hover{background:#fbfcfe}tbody tr:last-child td{border-bottom:0}
+.link{color:#2f65dd;font-weight:650;text-decoration:none;cursor:pointer}
+.link:hover{text-decoration:underline}
+.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:9px}
+.muted{color:var(--muted)}
+.filterbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.filterleft,.filterright{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.select,.textinput{height:32px;border:1px solid var(--line);border-radius:7px;background:white;color:#405069;padding:0 9px;font-size:10px;outline:none}
+.textinput{min-width:190px}
+.select:focus,.textinput:focus,.field input:focus,.field select:focus,.field textarea:focus{border-color:#9bb8ff;box-shadow:0 0 0 3px var(--blue2)}
+.tabs{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--line);padding:0 16px;overflow:auto}
+.tab{border:0;background:transparent;color:#77859a;font-size:10px;font-weight:650;padding:12px 11px 10px;border-bottom:2px solid transparent;white-space:nowrap}
+.tab.active{color:#2e63d5;border-bottom-color:var(--blue)}
+.tabpanel{padding:15px 16px 17px}
+.subnav{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.subnav button{border:1px solid var(--line);border-radius:7px;background:white;color:#63738a;padding:7px 10px;font-size:9px}
+.subnav button.active{background:var(--blue2);border-color:#cbdcff;color:#2e60c6;font-weight:700}
+.rowlist{display:flex;flex-direction:column}
+.rowitem{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid #eff2f6}
+.rowitem:first-child{border-top:0}
+.dot{width:7px;height:7px;border-radius:50%;background:#19a875;flex:none}
+.dot.amber{background:#d99a35}.dot.red{background:#d95560}.dot.gray{background:#9aa6b6}
+.rowmain{flex:1;min-width:0}.rowtitle{font-size:10px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rowdesc{font-size:9px;color:var(--muted);margin-top:4px}
+.callout{padding:10px 12px;border-radius:8px;background:#f4f7fc;border:1px solid #e8edf4;font-size:9px;color:#617188;line-height:1.55}
+.callout.warning{background:#fff9e9;border-color:#f1dfb2;color:#805d1e}
+.callout.error{background:var(--redbg);border-color:#f1d0d3;color:#a93f49}
+.summary{display:flex;flex-direction:column;gap:10px}
+.summaryrow{display:flex;justify-content:space-between;gap:12px;font-size:10px}
+.summaryrow span:first-child{color:#8491a3}.summaryrow strong{text-align:right;color:#34445a;font-weight:650}
+.fieldgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field.full{grid-column:1/-1}
+.field label{font-size:9px;font-weight:700;color:#405069}
+.field label em{color:var(--red);font-style:normal}
+.field input,.field select,.field textarea{width:100%;height:34px;border:1px solid #dfe5ed;border-radius:7px;padding:0 9px;background:white;color:#29384d;outline:none;font-size:10px}
+.field textarea{height:72px;padding:9px;resize:vertical}
+.help{font-size:8px;color:#8a96a6;line-height:1.4}
+.stepper{display:flex;align-items:center;gap:0;padding:14px 18px;border-bottom:1px solid var(--line)}
+.step{display:flex;align-items:center;gap:7px;flex:1;color:#8996a8;font-size:9px;font-weight:650}
+.step:not(:last-child):after{content:"";height:1px;background:#e3e8ef;flex:1;margin:0 10px}
+.stepnum{width:23px;height:23px;border-radius:50%;display:grid;place-items:center;background:#eef1f5;color:#78869a;font-size:9px;flex:none}
+.step.active{color:#2f65dd}.step.active .stepnum{background:var(--blue);color:white}
+.step.done{color:var(--green)}.step.done .stepnum{background:var(--greenbg);color:var(--green)}
+.formbody{padding:18px}
+.formtitle{font-size:12px;font-weight:700;margin-bottom:5px}
+.formsub{font-size:9px;color:var(--muted);margin-bottom:15px}
+.formfooter{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;border-top:1px solid var(--line);background:#fbfcfe}
+.metricrow{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}
+.metricbox{padding:10px;border:1px solid var(--line);border-radius:8px}
+.metricbox small{display:block;color:#8491a3;font-size:8px}.metricbox strong{display:block;font-size:15px;margin-top:6px}
+.timeline{display:flex;flex-direction:column;gap:0}
+.logrow{display:grid;grid-template-columns:88px 60px minmax(0,1fr);gap:10px;padding:9px 10px;border-bottom:1px solid #eff2f6;font:9px ui-monospace,monospace}
+.logtime{color:#8a97a8}.loglevel{font-weight:700}.loglevel.info{color:#3971d9}.loglevel.warn{color:#b7791f}.loglevel.error{color:#d34b55}.logmsg{color:#43536a;white-space:normal;overflow-wrap:anywhere}
+.empty{padding:28px;text-align:center;color:#8a97a8;font-size:10px}
+.modalback{position:fixed;inset:0;background:#0d1b2f70;z-index:40;display:none;align-items:center;justify-content:center;padding:18px}
+.modalback.open{display:flex}
+.modal{width:min(760px,100%);max-height:90vh;overflow:auto;background:white;border-radius:14px;box-shadow:0 24px 70px #0a182c40}
+.modalhead{display:flex;justify-content:space-between;align-items:flex-start;padding:17px 20px;border-bottom:1px solid var(--line)}
+.modaltitle{font-size:14px;font-weight:700}.modalsub{font-size:9px;color:var(--muted);margin-top:4px}
+.modalbody{padding:18px 20px}
+.modalfoot{padding:13px 20px;border-top:1px solid var(--line);background:#fbfcfe;display:flex;justify-content:space-between;align-items:center}
+.closebtn{border:0;background:transparent;color:#8290a2}
+.toast{position:fixed;right:20px;bottom:20px;z-index:60;background:#172a46;color:white;padding:11px 14px;border-radius:9px;box-shadow:0 10px 30px #0f233c33;font-size:10px;display:none;max-width:380px}
+.toast.show{display:block;animation:fade .2s ease}
+@keyframes fade{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+.mobilemenu{display:none}
+@media(max-width:1120px){.app{grid-template-columns:220px minmax(0,1fr)}.content{padding:21px 19px}.topbar{padding:0 19px}.kpis{grid-template-columns:repeat(2,1fr)}.two{grid-template-columns:1fr}}
+@media(max-width:760px){.app{display:block}.sidebar{position:fixed;left:-260px;top:0;width:250px;transition:left .2s;box-shadow:10px 0 30px #0a192d33}.sidebar.open{left:0}.topbar{height:57px;padding:0 12px}.content{padding:17px 12px 28px}.topright .searchbox{display:none}.accountname,.accountmeta{display:none}.mobilemenu{display:grid}.pagehead{flex-direction:column}.kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.kpi{padding:12px}.kpivalue{font-size:21px}.fieldgrid{grid-template-columns:1fr}.field.full{grid-column:auto}.step{font-size:0;gap:4px}.step:not(:last-child):after{margin:0 5px}.stepnum{width:22px;height:22px}.filterbar{align-items:flex-start;flex-direction:column}.logrow{grid-template-columns:72px 48px minmax(0,1fr);gap:6px}}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="sidebar" id="sidebar">
+ <div class="brand"><div class="brandmark"><span class="material-symbols-rounded" data-icon="deployed_code">deployed_code</span></div><div><div class="brandname">runx</div><div class="brandsub">资源调度与执行平台</div></div></div>
+ <div class="workspace"><div><small>当前工作空间</small><strong>默认空间 · 演示租户</strong></div><span class="material-symbols-rounded" data-icon="expand_more">expand_more</span></div>
+ <div class="navgroup"><div class="navlabel">工作台</div>
+  <button class="navitem active" data-page="overview"><span class="material-symbols-rounded">space_dashboard</span>运行概览</button>
+ </div>
+ <div class="navgroup"><div class="navlabel">任务</div>
+  <button class="navitem" data-page="jobs"><span class="material-symbols-rounded">task_alt</span>任务列表 <span class="count">12</span></button>
+ </div>
+ <div class="navgroup"><div class="navlabel">资源</div>
+  <button class="navitem" data-page="resources"><span class="material-symbols-rounded">dns</span>租约管理</button>
+  <button class="navchild" data-page="pool">固定资源池</button>
+  <button class="navchild" data-page="images">基础镜像</button>
+  <button class="navchild" data-page="ssh-keys">SSH 公钥</button>
+  <button class="navchild" data-page="topology">拓扑摘要</button>
+ </div>
+ <div class="navgroup"><div class="navlabel">环境</div>
+  <button class="navitem" data-page="environments"><span class="material-symbols-rounded">deployed_code_update</span>环境实例</button>
+  <button class="navchild" data-page="runtime-build">构建运行时</button>
+  <button class="navchild" data-page="executions">执行历史</button>
+ </div>
+ <div class="navgroup"><div class="navlabel">集成</div>
+  <button class="navitem" data-page="integrations"><span class="material-symbols-rounded">integration_instructions</span>集成概览</button>
+  <button class="navchild" data-page="woodpecker">Woodpecker 配置</button>
+  <button class="navchild" data-page="mcp">MCP 状态</button>
+  <button class="navchild" data-page="capabilities">能力状态</button>
+  <button class="navchild" data-page="reports">诊断报告</button>
+  <button class="navchild" data-page="verification">验证报告</button>
+ </div>
+ <div class="navgroup"><div class="navlabel">设置</div>
+  <button class="navitem" data-page="settings"><span class="material-symbols-rounded">settings</span>默认设置</button>
+  <button class="navchild" data-page="users">用户与权限</button>
+  <button class="navchild" data-page="tokens">访问令牌</button>
+  <button class="navchild" data-page="audit">审计日志</button>
+  <button class="navchild" data-page="account">我的账号</button>
+ </div>
+ <div class="sidebarbottom"><div class="sidebar-note"><span class="demo-dot"></span><span>交互原型 · 示例数据<br>不连接真实控制面，不执行资源操作。</span></div></div>
+</aside>
+<main class="mainarea">
+ <header class="topbar">
+  <div class="crumb"><button class="iconbtn mobilemenu" id="mobileMenu"><span class="material-symbols-rounded">menu</span></button><span>Runx 管理台</span><span class="material-symbols-rounded" style="font-size:14px">chevron_right</span><strong id="breadcrumb">运行概览</strong></div>
+  <div class="topright">
+   <div class="searchbox"><span class="material-symbols-rounded">search</span><input id="globalSearch" placeholder="搜索任务 ID / 租约 ID / 状态"><span class="searchhint">回车</span></div>
+   <button class="iconbtn" id="helpBtn"><span class="material-symbols-rounded">help</span></button>
+   <button class="iconbtn" id="notifyBtn"><span class="material-symbols-rounded">notifications</span></button>
+   <div class="account"><div class="avatar">AD</div><div><div class="accountname">演示管理员</div><div class="accountmeta">管理员 · 演示租户</div></div></div>
+  </div>
+ </header>
+ <div class="content" id="content"></div>
+</main>
+</div>
+<div class="modalback" id="modalback" role="dialog" aria-modal="true"><div class="modal">
+ <div class="modalhead"><div><div class="modaltitle" id="modaltitle">确认操作</div><div class="modalsub" id="modalsub">操作说明</div></div><button class="closebtn" id="modalclose"><span class="material-symbols-rounded">close</span></button></div>
+ <div class="modalbody" id="modalbody"></div><div class="modalfoot" id="modalfoot"></div>
+</div></div>
+<div class="toast" id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s), content=$("#content");
+const names={overview:"运行概览",jobs:"任务列表",jobdetail:"任务详情",resources:"租约管理",pool:"固定资源池",images:"基础镜像","ssh-keys":"SSH 公钥",topology:"拓扑摘要",environments:"环境实例","runtime-build":"构建运行时",executions:"执行历史",envdetail:"环境详情",integrations:"集成概览",woodpecker:"Woodpecker 配置",mcp:"MCP 状态",capabilities:"能力状态",reports:"诊断报告",verification:"验证报告",settings:"默认设置",users:"用户与权限",tokens:"访问令牌",audit:"审计日志",account:"我的账号"};
+const jobStates=["Queued","Placing","Acquiring","Preparing","Running","Collecting","Completed","Failed","Interrupted","Cancelled"];
+const statusTranslations={Queued:"排队中",Placing:"调度中",Acquiring:"获取资源中",Preparing:"准备中",Running:"运行中",Collecting:"收集中",Completed:"已完成",Failed:"失败",Interrupted:"已中断",Cancelled:"已取消",READY:"就绪",CREATING:"创建中",SAVING:"保存中",RELEASING:"释放中",RESUMING:"恢复中",DELETING:"删除中",RELEASED:"已释放",DELETED:"已删除",Active:"活跃",Bound:"已绑定",Online:"在线",Unknown:"未知",UNKNOWN:"未知",healthy:"健康",Healthy:"健康",Unavailable:"不可用",available:"可用",ready:"就绪",current:"有效",none:"无",succeeded:"已成功",failed:"已失败",accepted:"已受理",queued:"排队中",running:"运行中",cancelled:"已取消",ambiguous:"结果不明",complete:"完整",truncated:"部分结果",unavailable:"不可用",QUALIFIED:"已资格化",PENDING:"待处理",RUNNING:"运行中",SUCCEEDED:"已成功",FAILED:"已失败",OUTCOME_UNKNOWN:"结果不明",Revoked:"已吊销",Disabled:"已禁用",Admin:"管理员",Operator:"操作员",Viewer:"只读用户",viewer:"只读用户",operator:"操作员",admin:"管理员",Pending:"待处理"};
+function statusLabel(value){return statusTranslations[value]||String(value??"未知")}
+
+let page="overview",subtab={},selectedJob=null,selectedEnv=null,envDetailTab="overview",jobTab="overview",envStep=1;
+let envForm={revision:"runtime-rev-017",cpu:"4",memory:"8",max:"3600",egress:"internal",provider:"",regions:""};
+let demo={
+ jobs:[
+  {id:"job-01HZX92K",state:"Running",createdAt:"2026-11-07 18:42:18",attempt:2,leaseId:"lease-01HZXA",updatedAt:"2026-11-07 18:49:02",result:null,canCancel:true},
+  {id:"job-01HZX61M",state:"Completed",createdAt:"2026-11-07 18:31:02",attempt:1,leaseId:"lease-01HZX8",updatedAt:"2026-11-07 18:37:14",result:{state:"succeeded",exitCode:0,message:"Execution completed"},canCancel:false},
+  {id:"job-01HZX30P",state:"Failed",createdAt:"2026-11-07 18:28:44",attempt:1,leaseId:"lease-01HZX2",updatedAt:"2026-11-07 18:30:52",result:{state:"failed",exitCode:137,message:"Process exited with code 137"},canCancel:false},
+  {id:"job-01HZWX18",state:"Queued",createdAt:"2026-11-07 18:12:06",attempt:0,leaseId:null,updatedAt:"2026-11-07 18:12:06",result:null,canCancel:true}
+ ],
+ leases:[
+  {id:"lease-01HZXA",state:"Bound",provider:"aliyun",resourceClass:"ecs.g8i.large",region:"ap-southeast-1",resourceId:"i-01hzxa",purpose:"woodpecker",expiresAt:"2026-11-07 23:42",price:"未知",terminal:false,sshOpen:false},
+  {id:"lease-01HZX8",state:"Active",provider:"aliyun",resourceClass:"ecs.c7.large",region:"ap-southeast-1",resourceId:"i-01hzx8",purpose:"worker",expiresAt:"2026-11-07 21:30",price:"未知",terminal:false,sshOpen:false},
+  {id:"lease-01HZX2",state:"Released",provider:"aliyun",resourceClass:"ecs.g7.large",region:"ap-southeast-1",resourceId:"i-01hzx2",purpose:"woodpecker",expiresAt:"2026-11-07 17:00",price:"未知",terminal:true,sshOpen:false}
+ ],
+ nodes:[
+  {id:"node-fixed-01",status:"Online",cpu:"8 / 16",memory:"16 / 32 GiB",arch:"x86_64",region:"ap-southeast-1",heartbeat:"18 秒前"},
+  {id:"node-fixed-02",status:"Unknown",cpu:"未知",memory:"未知",arch:"x86_64",region:"ap-southeast-1",heartbeat:"未取得新鲜心跳"}
+ ],
+ images:[
+  {revision:"node-image-r17",provider:"aliyun",region:"ap-southeast-1",imageId:"m-01abcxyz",createdAt:"2026-11-06 14:20"},
+  {revision:"node-image-r16",provider:"aliyun",region:"ap-east-1",imageId:"m-01defuvw",createdAt:"2026-11-04 09:12"}
+ ],
+ sshKeys:[
+  {name:"admin-workstation",source:"manual",isDefault:true,preview:"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5…"},
+  {name:"deploy-key",source:"manual",isDefault:false,preview:"ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB…"},
+  {name:"environment-key",source:"env",isDefault:false,preview:"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5…"}
+ ],
+ envs:[
+  {id:"env-01HZX92",state:"READY",allocated:true,checkpoint:"current",generation:4,version:12,purge:false,revision:"runtime-rev-017"},
+  {id:"env-01HZX61",state:"RELEASED",allocated:false,checkpoint:"current",generation:2,version:8,purge:false,revision:"runtime-rev-014"},
+  {id:"env-01HZX30",state:"CREATING",allocated:true,checkpoint:"none",generation:1,version:1,purge:false,revision:"runtime-rev-017"}
+ ],
+ executions:[
+  {id:"exec-01HZX92-A",op:"op-01HZX92-A",state:"succeeded",command:"pnpm test"},
+  {id:"exec-01HZX92-B",op:"op-01HZX92-B",state:"failed",command:"pnpm build"}
+ ],
+ tokens:[
+  {id:41,name:"agent-integration",role:"operator",status:"Active",created:"2026-10-28"},
+  {id:37,name:"read-only-audit",role:"viewer",status:"Revoked",created:"2026-10-14"}
+ ],
+ users:[
+  {username:"admin",role:"admin",status:"Active",created:"2026-08-12"},
+  {username:"operator-01",role:"operator",status:"Active",created:"2026-09-03"},
+  {username:"viewer-01",role:"viewer",status:"Disabled",created:"2026-09-18"}
+ ]
+};
+const logs={
+ "job-01HZX92K":[["18:42:18.102","INFO","job accepted · attempt 2"],["18:42:20.020","INFO","lease lease-01HZXA bound"],["18:44:02.334","WARN","worker readiness probe is still running"],["18:49:02.002","INFO","job execution active"]],
+ "job-01HZX61M":[["18:31:02.102","INFO","job accepted"],["18:31:05.010","INFO","execution started"],["18:37:14.000","INFO","execution completed · exit 0"]],
+ "job-01HZX30P":[["18:28:44.102","INFO","job accepted"],["18:29:02.110","WARN","memory pressure detected"],["18:30:52.000","ERROR","process exited with code 137"]]
+};
+function esc(v){return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function ico(n){return `<span class="material-symbols-rounded" data-icon="${n}">${n}</span>`}
+const iconFallback={deployed_code:"⬡",expand_more:"▾",chevron_right:"›",space_dashboard:"▦",task_alt:"✓",dns:"▤",deployed_code_update:"◧",integration_instructions:"⇄",settings:"⚙",search:"⌕",help:"?",notifications:"♢",info:"ⓘ",add:"+",arrow_forward:"→",refresh:"↻",check_circle:"✓",pending:"◷",error:"!",person_add:"+",key:"⚿",menu:"☰",close:"×",more_horiz:"···"};
+function applyIconFallback(){
+ const faces=Array.from(document.fonts||[]);
+ const loaded=faces.some(f=>f.family.replaceAll('"',"").includes("Material Symbols Rounded")&&f.status==="loaded");
+ if(!loaded){
+  document.querySelectorAll(".material-symbols-rounded").forEach(el=>{
+   const name=el.dataset.icon||el.textContent.trim();
+   el.dataset.icon=name;
+   el.textContent=iconFallback[name]||"•";
+   el.style.fontFamily='"Segoe UI Symbol","Apple Symbols",sans-serif';
+   el.style.fontSize="17px";
+   el.style.fontWeight="600";
+  });
+ }
+}
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(applyIconFallback);
+else applyIconFallback();
+
+function toast(msg){const el=$("#toast");el.textContent=msg;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2600)}
+function pill(text){
+ let k="gray";
+ if(["Completed","succeeded","READY","Active","Online","Healthy","已配置","ready","Qualified","QUALIFIED"].includes(text))k="green";
+ else if(["Running","Bound","Acquiring","Preparing","queued","running"].includes(text))k="blue";
+ else if(["Failed","failed","Unavailable","FAILED"].includes(text))k="red";
+ else if(["Queued","CREATING","SAVING","RELEASING","RESUMING","DELETING","Unknown","UNKNOWN","unknown","Interrupted","OUTCOME_UNKNOWN"].includes(text))k="amber";
+ return `<span class="pill ${k}" title="状态标识：${esc(text)}">${esc(statusLabel(text))}</span>`;
+}
+function header(kicker,title,sub,actions=""){return `<div class="pagehead"><div><div class="eyebrow">${kicker}</div><h1>${title}</h1><div class="subtitle">${sub}</div></div><div class="actions">${actions}</div></div>`}
+function button(label,fn,primary=false,icon=""){return `<button class="btn ${primary?"primary":""}" onclick="${fn}">${icon?ico(icon):""}${label}</button>`}
+function cardHead(title,sub="",right=""){return `<div class="cardhead"><div><div class="cardtitle">${title}</div>${sub?`<div class="cardmeta">${sub}</div>`:""}</div>${right}</div>`}
+function demoBanner(){return `<div class="demo-banner">${ico("info")}<span><strong>原型示例数据</strong> · 页面字段和操作依据当前 v0.6.3 源码；数据不来自真实控制面，所有提交只演示交互，不执行真实操作。</span></div>`}
+function summaryRow(k,v){return `<div class="summaryrow"><span>${k}</span><strong>${v}</strong></div>`}
+function metric(label,value,icon,kind=""){return `<div class="card kpi"><div class="kpitop"><span>${label}</span><span class="kpiicon ${kind}">${ico(icon)}</span></div><div class="kpivalue">${value}</div><div class="kpifoot">来自示例任务汇总</div></div>`}
+function go(p){page=p;selectedJob=null;selectedEnv=null;$("#sidebar").classList.remove("open");render()}
+function setActiveNav(){
+ const primary={jobdetail:"jobs",envdetail:"environments"};
+ document.querySelectorAll("[data-page]").forEach(b=>b.classList.toggle("active",b.dataset.page===(primary[page]||page)));
+}
+function render(){
+ setActiveNav();$("#breadcrumb").textContent=names[page]||"运行概览";
+ switch(page){
+ case "overview":renderOverview();break;case "jobs":renderJobs();break;case "jobdetail":renderJobDetail();break;
+ case "resources":renderResources();break;case "pool":renderPool();break;case "images":renderImages();break;case "ssh-keys":renderSshKeys();break;case "topology":renderTopology();break;
+ case "environments":renderEnvironments();break;case "runtime-build":renderRuntimeBuild();break;case "executions":renderExecutions();break;case "envdetail":renderEnvDetail();break;
+ case "integrations":case "woodpecker":case "mcp":case "capabilities":case "reports":case "verification":renderIntegrations();break;
+ case "settings":case "users":case "tokens":case "audit":case "account":renderSettings();break;
+ default:renderOverview();
+ }
+ applyIconFallback();
+}
+function goJob(id){selectedJob=id;jobTab="overview";page="jobdetail";render()}
+function goEnv(id){selectedEnv=id;envDetailTab="overview";page="envdetail";render()}
+function renderOverview(){
+ const counts={total:128,completed:104,running:12,failed:8,queued:4};
+ content.innerHTML=header("概览 / 工作台","运行概览","当前租户的任务状态摘要。资源容量、趋势和健康度仅在有权威数据接口时展示。",button("查看任务","go('jobs')",false,"task_alt")+button("创建环境","openEnvWizard()",true,"add"))+
+ demoBanner()+`<div class="grid kpis">
+ ${metric("任务总数",counts.total,"task_alt")}${metric("已完成",counts.completed,"check_circle","green")}${metric("运行中",counts.running,"pending","purple")}${metric("失败",counts.failed,"error","red")}
+ </div>
+ <div class="grid two">
+  <section class="card">${cardHead("任务状态分布","数据来源：任务状态汇总",pill("示例统计"))}<div class="cardbody">
+   <div class="statebar"><span style="width:81.25%;background:#20a77a"></span><span style="width:9.4%;background:#326cf4"></span><span style="width:6.25%;background:#d34b55"></span><span style="width:3.1%;background:#d7a34b"></span></div>
+   <div class="legend"><span><i style="background:#20a77a"></i>已完成 104</span><span><i style="background:#326cf4"></i>运行中 12</span><span><i style="background:#d34b55"></i>失败 8</span><span><i style="background:#d7a34b"></i>排队中 4</span></div>
+   <div style="margin-top:16px" class="summary">${summaryRow("数据更新时间","2026-11-07 18:50:00")}${summaryRow("统计范围","当前登录租户")}${summaryRow("数据来源","/api/v2/admin/summary")}</div>
+  </div></section>
+  <section class="card">${cardHead("常用入口","进入实际可用的业务页面")}<div class="cardbody rowlist">
+   <div class="rowitem"><span class="kpiicon">${ico("task_alt")}</span><div class="rowmain"><div class="rowtitle">任务与执行日志</div><div class="rowdesc">列表、状态过滤、详情、日志、取消</div></div><button class="btn small" onclick="go('jobs')">打开</button></div>
+   <div class="rowitem"><span class="kpiicon green">${ico("deployed_code_update")}</span><div class="rowmain"><div class="rowtitle">环境管理</div><div class="rowdesc">构建 运行时、创建与生命周期管理</div></div><button class="btn small" onclick="go('environments')">打开</button></div>
+   <div class="rowitem"><span class="kpiicon purple">${ico("dns")}</span><div class="rowmain"><div class="rowtitle">资源与租约</div><div class="rowdesc">租约、安全操作、固定资源池</div></div><button class="btn small" onclick="go('resources')">打开</button></div>
+   <div class="rowitem"><span class="kpiicon">${ico("integration_instructions")}</span><div class="rowmain"><div class="rowtitle">集成管理</div><div class="rowdesc">Woodpecker、MCP 状态与报告</div></div><button class="btn small" onclick="go('integrations')">打开</button></div>
+  </div></section>
+ </div>
+ <section class="card" style="margin-top:14px">${cardHead("最近任务","来自任务列表接口；只展示实际存在的字段",`<button class="btn small" onclick="go('jobs')">全部 任务 ${ico("arrow_forward")}</button>`)}
+  <div class="tablewrap"><table><thead><tr><th>任务 ID</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody>
+  ${demo.jobs.slice(0,3).map(j=>`<tr><td><a class="link mono" onclick="goJob('${j.id}')">${j.id}</a></td><td>${pill(j.state)}</td><td>${j.createdAt}</td><td><button class="btn small" onclick="goJob('${j.id}')">详情</button></td></tr>`).join("")}
+  </tbody></table></div>
+ </section>`;
+}
+function renderJobs(){
+ content.innerHTML=header("任务 / 列表","任务列表","查看当前租户任务状态。创建 Job 的完整新 UI 流程尚未提供，因此此处不显示创建任务入口。",button("刷新列表","toast('原型：重新读取 任务 feed')",false,"refresh"))+
+ demoBanner()+`<div class="filterbar"><div class="filterleft"><input id="jobSearch" class="textinput" placeholder="搜索 任务 ID"><select id="jobState" class="select"><option value="">全部状态</option>${jobStates.map(s=>`<option>${s}</option>`).join("")}</select></div><div class="filterright"><span class="cardmeta" id="jobCount"></span></div></div>
+ <section class="card">${cardHead("Jobs","点击 任务 ID 进入详情、结果和日志")}<div class="tablewrap"><table><thead><tr><th>任务 ID</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody id="jobRows"></tbody></table></div></section>`;
+ const draw=()=>{
+  const q=$("#jobSearch").value.toLowerCase(),state=$("#jobState").value;
+  const rows=demo.jobs.filter(j=>(!q||j.id.toLowerCase().includes(q))&&(!state||j.state===state));
+  $("#jobCount").textContent=rows.length+" 条示例记录";
+  $("#jobRows").innerHTML=rows.map(j=>`<tr><td><a class="link mono" onclick="goJob('${j.id}')">${j.id}</a></td><td>${pill(j.state)}</td><td>${j.createdAt}</td><td><button class="btn small" onclick="goJob('${j.id}')">查看详情</button></td></tr>`).join("")||`<tr><td colspan="4" class="empty">没有匹配的任务</td></tr>`;
+ };
+ $("#jobSearch").addEventListener("input",draw);$("#jobState").addEventListener("change",draw);draw();
+}
+function renderJobDetail(){
+ const j=demo.jobs.find(x=>x.id===selectedJob)||demo.jobs[0];
+ content.innerHTML=header("任务 / 详情",`任务 ${j.id}`,`任务状态、执行尝试和日志来自控制面投影。`,button("返回列表","go('jobs')")+button("重新读取","render()",false,"refresh"))+
+ demoBanner()+`<section class="card">${cardHead("任务详情",`任务 ID · ${j.id}`,pill(j.state))}<div class="cardbody"><div class="grid three">
+ <div class="metricbox"><small>状态</small><strong>${statusLabel(j.state)}</strong></div><div class="metricbox"><small>Attempt</small><strong>${j.attempt}</strong></div><div class="metricbox"><small>租约 ID</small><strong class="mono">${j.leaseId||"未知"}</strong></div>
+ </div><div class="summary" style="margin-top:15px">${summaryRow("创建时间",j.createdAt)}${summaryRow("最近更新",j.updatedAt)}${summaryRow("结果状态",j.result?.state||"尚无终态结果")}${summaryRow("退出码",j.result?.exitCode??"未知")}</div>
+ ${j.result?`<div class="callout" style="margin-top:13px">结果消息：${esc(j.result.message)}</div>`:""}
+ ${j.canCancel?`<div style="margin-top:15px"><button class="btn danger" onclick="cancelJob('${j.id}')">请求取消任务</button><div class="help" style="margin-top:6px">取消请求被受理不代表任务已经进入 Cancelled 终态。</div></div>`:""}
+ </div></section>
+ <section class="card" style="margin-top:14px">${cardHead("运行日志","按序号分页读取；日志文本安全展示",`<span class="pill blue">最多 100 条 / 页</span>`)}
+ <div class="cardbody"><div class="timeline">${(logs[j.id]||[]).map(l=>`<div class="logrow"><span class="logtime">${l[0]}</span><span class="loglevel ${l[1].toLowerCase()}">${l[1]}</span><span class="logmsg">${esc(l[2])}</span></div>`).join("")}</div><div class="help" style="margin-top:10px">示例日志 · 当前原型不连接真实日志服务。</div></div></section>`;
+}
+function cancelJob(id){confirmAction("请求取消任务",`确认向控制面发送 ${id} 的取消请求？最终状态以重新读取为准。`,()=>{const j=demo.jobs.find(x=>x.id===id);if(j)j.state="Interrupted";toast("示例：取消请求已演示；未调用后端");renderJobDetail()})}
+function renderResources(){
+ content.innerHTML=header("资源 / 租约","租约管理","查看当前租户资源租约，按对象状态与权限执行释放、网页终端和临时 SSH 授权。",button("固定资源池","go('pool')",false,"dns"))+
+ demoBanner()+`<section class="card"><div class="tabpanel" id="resourceContent">${renderLeaseTable()}</div></section>`;
+ $("#leaseSearch").addEventListener("input",()=>{
+   const q=$("#leaseSearch").value.toLowerCase();
+   $("#leaseRows").innerHTML=demo.leases.filter(l=>(l.id+l.provider+(l.resourceId||"")).toLowerCase().includes(q)).map(leaseRow).join("");
+ });
+}
+function renderLeaseTable(){
+ return `<div class="filterbar"><div class="filterleft"><input class="textinput" id="leaseSearch" placeholder="搜索 租约 ID / Provider"></div><div class="filterright"><span class="cardmeta">当前租户 · 示例数据</span></div></div><div class="tablewrap"><table><thead><tr><th>租约 ID</th><th>状态</th><th>云厂商</th><th>资源类型</th><th>区域</th><th>实例</th><th>用途</th><th>到期时间</th><th>操作</th></tr></thead><tbody id="leaseRows">${demo.leases.map(l=>leaseRow(l)).join("")}</tbody></table></div><div class="help" style="margin-top:10px">SSH 放行仅限管理员；网页终端地址 是短时凭证，不能分享。所有操作需要服务端重新鉴权并写审计。</div>`;
+}
+function leaseRow(l){let actions="";if(!l.terminal)actions+=`<button class="btn small" onclick="releaseLease('${l.id}')">释放</button> <button class="btn small" onclick="openWebSsh('${l.id}')">WebSSH</button> `;
+ if(!l.terminal)actions+=`<button class="btn small" onclick="openSsh('${l.id}')">SSH 放行</button> `;
+ if(l.sshOpen)actions+=`<button class="btn small" onclick="closeSsh('${l.id}')">关闭放行</button>`;
+ return `<tr><td class="mono">${l.id}</td><td>${pill(l.state)}</td><td>${l.provider}</td><td>${l.resourceClass}</td><td>${l.region}</td><td class="mono">${l.resourceId||"未知"}</td><td>${l.purpose}</td><td>${l.expiresAt}</td><td>${actions||"—"}</td></tr>`}
+function refreshLeaseRows(){const el=$("#leaseRows");if(el)el.innerHTML=demo.leases.map(leaseRow).join("")}
+function releaseLease(id){confirmAction("释放 Lease",`确认请求释放租约 ${id}？该操作不可撤销，最终状态以重新读取的控制面为准。`,()=>{const l=demo.leases.find(x=>x.id===id);if(l)l.state="Releasing";toast("示例：释放请求已受理，未调用后端");refreshLeaseRows()})}
+function openWebSsh(id){confirmAction("打开 WebSSH",`为 ${id} 打开 15 分钟空闲自动关闭的网页终端？终端地址本身就是凭证。`,()=>toast("原型不生成真实网页终端地址"))}
+function openSsh(id){const ip=prompt("填写出口 IPv4 地址（仅对该 IP 放行）");if(ip===null)return;if(!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)||ip.split(".").some(part=>Number(part)>255)){toast("IPv4 格式不正确");return}confirmAction("临时 SSH 放行",`确认对 ${id} 的 SSH 访问临时放行给 ${ip}？`,()=>{const l=demo.leases.find(x=>x.id===id);if(l)l.sshOpen=true;toast("示例：SSH 放行请求已演示");refreshLeaseRows()})}
+function closeSsh(id){confirmAction("关闭 SSH 放行",`确认撤销 ${id} 的临时 SSH 放行？`,()=>{const l=demo.leases.find(x=>x.id===id);if(l)l.sshOpen=false;toast("示例：SSH 放行已关闭");refreshLeaseRows()})}
+function renderNodeTable(register=false){
+ return `<div class="filterbar"><div><strong class="cardtitle">固定资源池节点</strong><div class="cardmeta">登记节点不代表 执行端已在线；心跳未知时保持 UNKNOWN。</div></div>${register?`<button class="btn primary small" onclick="openNodeRegister()">登记节点 ${ico("add")}</button>`:""}</div><div class="tablewrap"><table><thead><tr><th>Node ID</th><th>状态</th><th>CPU 已用 / 总</th><th>Memory</th><th>架构</th><th>区域</th><th>最近心跳</th></tr></thead><tbody>${demo.nodes.map(n=>`<tr><td class="mono">${n.id}</td><td>${pill(n.status)}</td><td>${n.cpu}</td><td>${n.memory}</td><td>${n.arch}</td><td>${n.region}</td><td>${n.heartbeat}</td></tr>`).join("")}</tbody></table></div>`;
+}
+function renderPool(){content.innerHTML=header("资源 / 固定资源池","固定资源池","节点登记与资源观测。固定池节点不等同于 Cell 弹性执行节点，也不在此提供启停操作。",button("返回资源","go('resources')"))+demoBanner()+`<section class="card"><div class="tabpanel">${renderNodeTable(true)}</div></section>`}
+function openNodeRegister(){openModal("登记固定池节点","只登记已有机器；登记不代表 执行端已在线。",`<div class="fieldgrid"><div class="field"><label>节点 ID *</label><input id="nodeId" placeholder="node-01"></div><div class="field"><label>处理器（vCPU）*</label><input id="nodeCpu" type="number" value="4"></div><div class="field"><label>内存（GiB）*</label><input id="nodeMem" type="number" value="8"></div><div class="field"><label>架构</label><select id="nodeArch"><option>x86_64</option><option>arm64</option></select></div><div class="field full"><label>区域</label><input id="nodeRegion" value="ap-southeast-1"></div></div>`,`取消`,`登记节点`,()=>{const id=$("#nodeId").value.trim();if(!id){toast("Node ID 必填");return}demo.nodes.push({id,status:"Unknown",cpu:"0 / "+$("#nodeCpu").value,memory:"0 / "+$("#nodeMem").value+" GiB",arch:$("#nodeArch").value,region:$("#nodeRegion").value,heartbeat:"等待 执行端心跳"});closeModal();toast("示例：节点登记已演示，状态仍为 UNKNOWN");renderPool()})}
+function renderTopologyMarkup(){
+ return `<div class="grid two"><section><div class="cardtitle">计算面拓扑摘要</div><div class="cardmeta">来自 租约与固定资源池 的服务端汇总，不绘制未经证据支持的网络连线。</div><div class="summary" style="margin-top:14px">${summaryRow("租约总数","3")}${summaryRow("活跃租约","2")}${summaryRow("终态租约","1")}${summaryRow("固定池节点","2")}${summaryRow("Woodpecker 执行端","未知")}</div></section><section><div class="cardtitle">网络与存储证据</div><div class="callout warning" style="margin-top:10px">当前 API 投影状态为 UNKNOWN，不能推断为健康、空资源或 0。</div><div class="summary" style="margin-top:14px">${summaryRow("网络",pill("UNKNOWN"))}${summaryRow("存储",pill("UNKNOWN"))}${summaryRow("证据来源","尚未提供")}</div></section></div><div class="help" style="margin-top:14px">生成时间：2026-11-07 18:50:00 · 数据仅用于交互示例。</div>`;
+}
+function renderImages(){content.innerHTML=header("资源 / 基础镜像","基础镜像","基础镜像版本用于执行节点启动的云基础镜像；此页只登记已有镜像。",button("返回资源","go('resources')"))+demoBanner()+`<section class="card"><div class="tabpanel">${renderImagesMarkup()}</div></section>`}
+function renderTopology(){content.innerHTML=header("资源 / 拓扑","拓扑摘要","展示来自权威投影的计算资源摘要；网络或存储状态未知时保持 UNKNOWN。",button("返回资源","go('resources')"))+demoBanner()+`<section class="card"><div class="tabpanel">${renderTopologyMarkup()}</div></section>`}
+function renderImagesMarkup(){return `<div class="filterbar"><div><strong class="cardtitle">基础镜像版本</strong><div class="cardmeta">执行节点启动用基础镜像；不是 Dockerfile 构建的 运行时版本。</div></div><button class="btn primary small" onclick="openImageRegister()">登记已有镜像 ${ico("add")}</button></div><div class="tablewrap"><table><thead><tr><th>版本</th><th>云厂商</th><th>区域</th><th>镜像 ID</th><th>创建时间</th></tr></thead><tbody>${demo.images.map(i=>`<tr><td class="mono">${i.revision}</td><td>${i.provider}</td><td>${i.region}</td><td class="mono">${i.imageId}</td><td>${i.createdAt}</td></tr>`).join("")}</tbody></table></div><div class="callout" style="margin-top:12px">当前页面只登记已有云镜像。镜像构建/捕获操作由 MCP 工具与控制面异步操作负责，不在这里伪造构建按钮。</div>`}
+function openImageRegister(){openModal("登记已有基础镜像","只登记已有云镜像，不在此创建云资源。",`<div class="fieldgrid"><div class="field"><label>Provider *</label><select id="imgProvider"><option>aliyun</option></select></div><div class="field"><label>Region *</label><select id="imgRegion"><option>ap-southeast-1</option><option>ap-east-1</option></select></div><div class="field full"><label>Image ID *</label><input id="imgId" placeholder="m-xxxxxxxx"></div></div>`,`取消`,`登记镜像`,()=>{const id=$("#imgId").value.trim();if(!id){toast("Image ID 必填");return}demo.images.unshift({revision:"node-image-new",provider:$("#imgProvider").value,region:$("#imgRegion").value,imageId:id,createdAt:"刚刚（示例）"});closeModal();toast("示例：已有镜像登记已演示");renderResources()})}
+function renderKeysMarkup(){return `<div class="filterbar"><div><strong class="cardtitle">SSH 公钥管理</strong><div class="cardmeta">仅管理公钥，不读取或展示私钥。</div></div><button class="btn primary small" onclick="openKeyAdd()">添加公钥 ${ico("add")}</button></div><div class="tablewrap"><table><thead><tr><th>名称</th><th>来源</th><th>默认</th><th>公钥预览</th><th>操作</th></tr></thead><tbody>${demo.sshKeys.map(k=>`<tr><td>${k.name}</td><td>${k.source==="env"?"环境变量（只读）":"手工添加"}</td><td>${k.isDefault?pill("默认"):"—"}</td><td class="mono">${k.preview}</td><td>${k.source==="manual"?`${k.isDefault?"":`<button class="btn small" onclick="setDefaultKey('${k.name}')">设为默认</button>`} <button class="btn small danger" onclick="deleteKey('${k.name}')">删除</button>`:"只读"}</td></tr>`).join("")}</tbody></table></div>`}
+function renderSshKeys(){content.innerHTML=header("资源 / SSH 公钥","SSH 公钥","公钥来源、默认选择与删除；环境变量注入的密钥为只读。",button("返回资源","go('resources')"))+demoBanner()+`<section class="card"><div class="tabpanel">${renderKeysMarkup()}</div></section>`}
+function openKeyAdd(){openModal("添加 SSH 公钥","只提交用户公钥；私钥永远不进入 Runx。",`<div class="fieldgrid"><div class="field"><label>名称 *</label><input id="keyName" placeholder="workstation"></div><div class="field full"><label>公钥内容 *</label><textarea id="keyValue" placeholder="ssh-ed25519 AAAA..."></textarea></div><div class="field full"><label><input id="keyDefault" type="checkbox"> 设为默认公钥</label></div></div>`,`取消`,`添加公钥`,()=>{const name=$("#keyName").value.trim(),value=$("#keyValue").value.trim();if(!name||!value.startsWith("ssh-")){toast("请填写名称和合法格式的 SSH 公钥");return}if($("#keyDefault").checked)demo.sshKeys.forEach(k=>k.isDefault=false);demo.sshKeys.push({name,source:"manual",isDefault:$("#keyDefault").checked,preview:value.slice(0,52)+"…"});closeModal();toast("示例：公钥添加已演示");renderSshKeys()})}
+function setDefaultKey(name){demo.sshKeys.forEach(k=>k.isDefault=k.name===name);toast("示例：默认公钥已切换");renderSshKeys()}
+function deleteKey(name){confirmAction("删除 SSH 公钥",`确认删除手工公钥 ${name}？`,()=>{demo.sshKeys=demo.sshKeys.filter(k=>k.name!==name);toast("示例：公钥删除已演示");renderSshKeys()})}
+function renderEnvironments(){
+ content.innerHTML=header("环境 / 实例","环境实例","查看运行时环境的状态、代数、检查点及执行历史；仅在允许的状态下开放生命周期操作。",button("构建运行时","go('runtime-build')",false,"build")+button("创建环境","openEnvWizard()",true,"add"))+
+ demoBanner()+`<section class="card"><div class="tabpanel">${renderEnvTable()}</div></section>`;
+}
+function renderRuntimeBuild(){
+ content.innerHTML=header("环境 / 构建","构建运行时","上传构建上下文、选择 Dockerfile 和构建平台；构建结果通过异步操作确认。",button("返回环境","go('environments')"))+
+ demoBanner()+`<section class="card"><div class="tabpanel">${renderBuildForm()}</div></section>`;
+}
+function renderEnvTable(){return `<div class="filterbar"><div><strong class="cardtitle">环境实例列表</strong><div class="cardmeta">列表状态来自 API002 权威投影。</div></div><span class="cardmeta">${demo.envs.length} 条示例记录</span></div><div class="tablewrap"><table><thead><tr><th>环境 ID</th><th>状态</th><th>资源分配</th><th>检查点</th><th>代数 / 状态版本</th><th>清理</th><th></th></tr></thead><tbody>${demo.envs.map(e=>`<tr><td><a class="link mono" onclick="goEnv('${e.id}')">${e.id}</a></td><td>${pill(e.state)}</td><td>${e.allocated?"已分配":"未分配"}</td><td>${statusLabel(e.checkpoint)}</td><td>${e.generation} / ${e.version}</td><td>${e.purge?"待清理":"—"}</td><td><button class="btn small" onclick="goEnv('${e.id}')">详情与操作</button></td></tr>`).join("")}</tbody></table></div>`}
+function renderBuildForm(){return `<div class="grid two"><section><div class="cardtitle">上传上下文并构建运行时版本</div><div class="cardmeta">通过 Dockerfile 与构建上下文创建 OCI 运行时版本，与基础云镜像分开管理。</div><div class="fieldgrid" style="margin-top:14px"><div class="field full"><label>构建上下文文件 *</label><input id="buildFile" type="file"><div class="help">原型仅展示上传入口；正式页面按后端上传契约提交上下文。</div></div><div class="field"><label>Dockerfile 路径 *</label><input id="dockerPath" value="Dockerfile"></div><div class="field"><label>构建平台 *</label><select id="buildPlatform"><option>linux/amd64</option><option>linux/arm64</option></select></div><div class="field"><label>源码版本</label><input id="sourceRevision" placeholder="Git commit / tag"></div><div class="field"><label>构建阶段</label><input id="buildTarget" placeholder="可选"></div><div class="field full"><label>构建参数</label><textarea id="buildArgs" placeholder="KEY=value"></textarea></div></div><div style="margin-top:14px"><button class="btn primary" onclick="submitBuild()">预览并提交构建</button></div></section>
+ <aside class="callout"><strong>构建状态</strong><br><br>构建是异步 异步操作。提交后展示 build_id、request_id、phase、错误和证据引用。只有明确 READY 的 运行时版本 才能用于创建 Environment。<div style="margin-top:12px">${pill("PENDING / RUNNING / SUCCEEDED / FAILED / OUTCOME_UNKNOWN")}</div></aside></div><div id="buildResult" style="margin-top:14px"></div>`}
+function submitBuild(){const file=$("#buildFile").files[0];if(!file){toast("请选择 构建上下文 文件");return}if(!$("#dockerPath").value.trim()){toast("Dockerfile Path 必填");return}$("#buildResult").innerHTML=`<section class="card"><div class="cardbody"><div class="cardtitle">构建请求预览</div><div class="summary" style="margin-top:10px">${summaryRow("Context",esc(file.name)+" · "+file.size+" bytes")}${summaryRow("Dockerfile",esc($("#dockerPath").value))}${summaryRow("目标平台",esc($("#buildPlatform").value))}${summaryRow("源码版本",esc($("#sourceRevision").value||"无"))}${summaryRow("构建阶段",esc($("#buildTarget").value||"无"))}</div><div class="callout warning" style="margin-top:12px">原型演示：没有上传文件或调用构建 API。正式操作会先上传上下文，再提交异步构建 异步操作。</div></div></section>`}
+function renderExecutionEnvPicker(){return `<div class="cardtitle">选择环境查看执行历史</div><div class="cardmeta">执行历史按环境归属，不存在独立的全局任务依赖图。</div><div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>Environment</th><th>状态</th><th>最近代数</th><th></th></tr></thead><tbody>${demo.envs.map(e=>`<tr><td class="mono">${e.id}</td><td>${pill(e.state)}</td><td>${e.generation}</td><td><button class="btn small" onclick="goEnv('${e.id}')">查看执行历史</button></td></tr>`).join("")}</tbody></table></div>`}
+function openEnvWizard(){envStep=1;envForm={revision:"runtime-rev-017",cpu:"4",memory:"8",max:"3600",egress:"internal",provider:"",regions:""};openModal("创建环境","需要使用已经就绪的运行时版本；所有字段由服务端表单描述 驱动。",envWizardBody(), "取消","下一步",envWizardNext)}
+function envWizardBody(){return `<div class="stepper">${["运行时版本","资源规格","网络与生命周期","影响预览"].map((s,i)=>`<div class="step ${envStep===i+1?"active":envStep>i+1?"done":""}"><span class="stepnum">${i+1}</span><span>${s}</span></div>`).join("")}</div><div class="formbody">${envStep===1?`<div class="formtitle">选择已就绪的运行时版本</div><div class="formsub">不能直接把任意外部 OCI digest 当作已登记 运行时版本。</div><div class="field"><label>运行时 Revision ID *</label><input id="envRevision" value="${esc(envForm.revision)}" placeholder="READY revision_id"></div>`:envStep===2?`<div class="formtitle">计算规格</div><div class="fieldgrid"><div class="field"><label>处理器（vCPU）*</label><input id="envCpu" type="number" value="${esc(envForm.cpu)}" min="1"></div><div class="field"><label>内存（GiB）*</label><input id="envMemory" type="number" value="${esc(envForm.memory)}" min="1"></div><div class="field full"><label>最长运行时间（秒） *</label><input id="envMax" type="number" value="${esc(envForm.max)}" min="1"></div></div>`:envStep===3?`<div class="formtitle">网络与放置范围</div><div class="fieldgrid"><div class="field"><label>Egress Class *</label><select id="envEgress"><option ${envForm.egress==="internal"?"selected":""}>internal</option><option ${envForm.egress==="none"?"selected":""}>none</option><option ${envForm.egress==="standard"?"selected":""}>standard</option></select></div><div class="field"><label>Provider</label><input id="envProvider" value="${esc(envForm.provider)}" placeholder="按默认值"></div><div class="field full"><label>Regions</label><input id="envRegions" value="${esc(envForm.regions)}" placeholder="按默认值"></div></div>`:`<div class="formtitle">提交前影响预览</div><div class="summary">${summaryRow("运行时版本",esc(envForm.revision))}${summaryRow("处理器 / 内存",esc(envForm.cpu)+" vCPU / "+esc(envForm.memory)+" GiB")}${summaryRow("最长运行时间（秒）",esc(envForm.max))}${summaryRow("出站网络类别",esc(envForm.egress))}${summaryRow("云厂商 / 区域",esc(envForm.provider||"默认")+" / "+esc(envForm.regions||"默认"))}</div><div class="callout warning" style="margin-top:12px">服务端会再次检查 就绪状态、租户归属、版本、代数、资源配额与幂等性。请求受理不代表创建完成。</div>`}</div>`}
+function captureEnvStep(){
+ if(envStep===1)envForm.revision=$("#envRevision")?.value||envForm.revision;
+ if(envStep===2){envForm.cpu=$("#envCpu")?.value||envForm.cpu;envForm.memory=$("#envMemory")?.value||envForm.memory;envForm.max=$("#envMax")?.value||envForm.max}
+ if(envStep===3){envForm.egress=$("#envEgress")?.value||envForm.egress;envForm.provider=$("#envProvider")?.value||envForm.provider;envForm.regions=$("#envRegions")?.value||envForm.regions}
+}
+function envWizardNext(){captureEnvStep();if(envStep<4){envStep++;$("#modalbody").innerHTML=envWizardBody();$("#modalfoot").innerHTML=`<button class="btn" onclick="envWizardBack()">${envStep===1?"取消":"上一步"}</button><button class="btn primary" onclick="envWizardNext()">${envStep===4?"提交示例请求":"下一步"}</button>`;return}
+ closeModal();toast("示例：环境创建请求已演示；没有调用后端")}
+function envWizardBack(){captureEnvStep();if(envStep===1){closeModal();return}envStep--;$("#modalbody").innerHTML=envWizardBody();$("#modalfoot").innerHTML=`<button class="btn" onclick="envWizardBack()">上一步</button><button class="btn primary" onclick="envWizardNext()">下一步</button>`}
+function goEnv(id){selectedEnv=id;envDetailTab="overview";page="envdetail";render()}
+function renderEnvDetail(){
+ const e=demo.envs.find(x=>x.id===selectedEnv)||demo.envs[0];
+ content.innerHTML=header("环境 / 详情",`环境 ${e.id}`,`运行时版本：${e.revision} · 代数：${e.generation} · 状态版本：${e.version}`,button("返回环境","go('environments')")+button("刷新","render()",false,"refresh"))+
+ demoBanner()+
+ `<section class="card">${cardHead("环境状态",`最近观测：2026-11-07 18:50:00（演示）`,pill(e.state))}<div class="cardbody"><div class="grid three"><div class="metricbox"><small>环境状态</small><strong>${statusLabel(e.state)}</strong></div><div class="metricbox"><small>资源分配</small><strong>${e.allocated?"已分配":"未分配"}</strong></div><div class="metricbox"><small>检查点</small><strong>${statusLabel(e.checkpoint)}</strong></div></div><div class="summary" style="margin-top:14px">${summaryRow("运行时版本",e.revision)}${summaryRow("环境代数",e.generation)}${summaryRow("状态版本",e.version)}${summaryRow("清理状态",e.purge?"待清理":"无")}</div></div></section>
+ <section class="card" style="margin-top:14px">${cardHead("生命周期操作","操作入口以环境状态与角色权限为准；提交前显示影响确认")}<div class="cardbody">${renderLifecycle(e)}</div></section>
+ <section class="card" style="margin-top:14px">${cardHead("执行历史","在当前环境内查看执行记录和结果日志")}<div class="cardbody"><div class="tablewrap"><table><thead><tr><th>执行 ID</th><th>操作 ID</th><th>状态</th><th>操作</th></tr></thead><tbody>${demo.executions.map(x=>`<tr><td class="mono">${x.id}</td><td class="mono">${x.op}</td><td>${pill(x.state)}</td><td><button class="btn small" onclick="showExecution('${x.id}')">结果与日志</button></td></tr>`).join("")}</tbody></table></div><div id="execDetail" style="margin-top:12px"></div></div></section>
+ <section class="card" style="margin-top:14px">${cardHead("检查点与制品","只使用服务端签发的短时有效访问地址")}<div class="cardbody"><div class="summary">${summaryRow("检查点状态",statusLabel(e.checkpoint))}${summaryRow("当前检查点 ID",e.checkpoint==="current"?"checkpoint-01HZX92":"未知")}${summaryRow("归档 SHA256","sha256: 4f91…e2a7")}${summaryRow("归档大小","未知")}</div><div style="margin-top:13px"><button class="btn" onclick="toast('原型不签发真实短时制品访问地址')">获取临时制品访问</button></div><div class="help" style="margin-top:7px">有效地址由服务端签发，前端不自行拼接或持久化。</div></div></section>`;
+}
+function renderLifecycle(e){let actions=[];if(e.state==="READY")actions=["execute","save","save_then_release","delete"];if(e.state==="RELEASED"&&e.checkpoint==="current")actions=["resume_current","delete"];
+ const labels={execute:"执行命令",save:"保存检查点",save_then_release:"保存并释放",resume_current:"从当前检查点恢复",delete:"删除环境"};
+ return `<div class="callout">当前状态：${e.state}。${actions.length?"以下操作仅作原型演示，正式页面仍须读取动态 schema 并由服务端复核。":"当前状态没有可用的生命周期操作。"}</div><div class="grid two" style="margin-top:12px">${actions.map(a=>`<section class="card"><div class="cardbody"><div class="cardtitle">${labels[a]}</div><div class="cardmeta">${a==="execute"?"提交 argv、timeout 与 side-effects 约束":a==="save_then_release"?"保存一致 检查点 后释放计算资源":a==="resume_current"?"从当前有效 检查点 恢复":"需要提交前影响确认"}</div><div style="margin-top:12px"><button class="btn ${a==="delete"?"danger":"primary"} small" onclick="lifecycleAction('${a}','${e.id}')">预览操作</button></div></div></section>`).join("")}</div>`}
+function lifecycleAction(action,id){const labels={execute:"执行命令",save:"保存 检查点",save_then_release:"保存并释放",resume_current:"从当前检查点恢复",delete:"删除环境"};if(action==="execute"){openModal("执行命令","按服务端表单描述 输入 argv、timeout、side-effects 与环境变量。",`<div class="fieldgrid"><div class="field full"><label>Command (argv) *</label><input id="execCmd" value="pnpm test"></div><div class="field"><label>Timeout (seconds)</label><input id="execTimeout" type="number" value="900"></div><div class="field"><label>Side Effects</label><select id="execEffects"><option>none</option><option>workspace</option><option>external</option></select></div></div>`,`取消`,`预览并提交`,()=>{confirmAction("执行影响确认",`环境 ${id} 将执行命令：${$("#execCmd").value}。`,()=>{closeModal();toast("示例：执行请求已受理；未运行真实命令")})});return}
+ confirmAction(labels[action],`确认对 ${id} 执行 ${labels[action]}？将使用当前 Generation / State Version 做并发校验。`,()=>{closeModal();const e=demo.envs.find(x=>x.id===id);if(e&&action==="save")e.state="SAVING";if(e&&action==="save_then_release")e.state="RELEASING";if(e&&action==="resume_current")e.state="RESUMING";if(e&&action==="delete")e.state="DELETING";toast("示例：异步操作请求已演示；未调用后端");renderEnvDetail()})}
+function showExecution(id){const e=$("#execDetail");const x=demo.executions.find(x=>x.id===id);e.innerHTML=`<section class="card"><div class="cardbody"><div class="cardtitle">执行 ${id} ${pill(x.state)}</div><div class="summary" style="margin-top:10px">${summaryRow("操作 ID",x.op)}${summaryRow("Command","pnpm test")}${summaryRow("退出码",x.state==="succeeded"?"0":"1")}${summaryRow("标准输出引用","artifact://stdout/…")}${summaryRow("标准错误引用","artifact://stderr/…")}</div><div class="timeline" style="margin-top:12px"><div class="logrow"><span class="logtime">18:40:01</span><span class="loglevel info">INFO</span><span class="logmsg">execution started</span></div><div class="logrow"><span class="logtime">18:41:12</span><span class="loglevel ${x.state==="succeeded"?"info":"error"}">${x.state==="succeeded"?"INFO":"ERROR"}</span><span class="logmsg">${x.state==="succeeded"?"execution completed":"command failed"}</span></div></div></div></section>`}
+function renderExecutions(){
+ content.innerHTML=header("环境 / 执行","执行历史","执行记录归属于具体环境。选择环境后可以查看执行结果、日志及检查点。",button("返回环境","go('environments')"))+
+ demoBanner()+`<section class="card"><div class="tabpanel">${renderExecutionEnvPicker()}</div></section>`;
+}
+function renderIntegrations(){
+ if(page==="integrations"){
+   content.innerHTML=header("集成 / 概览","集成概览","选择需要管理的集成或查看服务端报告。状态必须来自权威数据，未知不视为正常。")+
+   demoBanner()+`<div class="grid two">
+   ${[["Woodpecker 配置","连接参数、扩缩容运行状态和密钥设置","woodpecker"],["MCP 状态","只读查看标准 MCP 状态与工具来源","mcp"],["能力状态","已配置、资格、健康与证据引用","capabilities"],["诊断报告","查看只读诊断报告及其来源","reports"],["验证报告","查看验证结果及完整度","verification"]].map(v=>`<section class="card">${cardHead(v[0],v[1])}<div class="cardbody"><button class="btn small" onclick="go('${v[2]}')">进入页面 ${ico("arrow_forward")}</button></div></section>`).join("")}</div>`;
+   return;
+ }
+ const pages={woodpecker:["Woodpecker 配置","检查连接设置和扩缩容状态；机密字段只写入不回显。",renderWoodpecker],mcp:["MCP 状态","查看服务端权威 MCP 工具目录与健康信息，仅提供只读状态。",renderMcp],capabilities:["能力状态","查看配置、资格、健康和证据引用，未知状态不推断为正常。",renderCapabilities],reports:["诊断报告","检查报告列表是否完整，并安全查看单份报告。",renderReports],verification:["验证报告","查看只读验证结果，保留不完整或不可用的真实状态。",renderVerification]};
+ const [title,desc,renderPage]=pages[page]||pages.woodpecker;
+ content.innerHTML=header("集成 / "+title,title,desc,button("返回集成概览","go('integrations')")+button("刷新","render()",false,"refresh"))+
+ demoBanner()+`<section class="card"><div class="tabpanel">${renderPage()}</div></section>`;
+}
+function renderWoodpecker(){return `<div class="grid two"><section><div class="cardtitle">Woodpecker 连接与扩缩容</div><div class="grid three" style="margin-top:12px"><div class="metricbox"><small>连接配置</small><strong>${pill("已配置")}</strong></div><div class="metricbox"><small>扩缩容</small><strong>${pill("已停止")}</strong></div><div class="metricbox"><small>租约状态</small><strong>${pill("UNKNOWN")}</strong></div></div><div class="callout warning" style="margin-top:12px">租约状态当前没有可确认的实时来源，不能根据 扩缩容状态推断 执行节点已就绪。</div><div style="display:flex;gap:8px;margin-top:12px"><button class="btn primary" onclick="confirmAction('启动 Woodpecker Scaler','确认启动自动扩缩容？这会改变系统运行状态。',()=>toast('示例：Scaler 启动请求已演示'))">启动扩缩容</button><button class="btn danger" onclick="confirmAction('停止 Woodpecker Scaler','确认停止自动扩缩容？',()=>toast('示例：Scaler 停止请求已演示'))">停止扩缩容</button></div></section><section><div class="cardtitle">持续集成连接设置</div><div class="summary" style="margin-top:12px">${summaryRow("服务地址","https://ci.example.local")}${summaryRow("执行端服务地址","https://agent.example.local")}${summaryRow("执行端镜像","runx-agent:qualified")}${summaryRow("访问令牌","已配置 · 不回显")}${summaryRow("预置执行端令牌","已配置 · 不回显")}</div><div style="margin-top:12px"><button class="btn" onclick="openWoodpeckerSettings()">编辑连接设置</button></div></section></div>`}
+function openWoodpeckerSettings(){openModal("编辑 Woodpecker 设置","密码 / Token 字段只写入不回显；留空表示保留原值。",`<div class="fieldgrid"><div class="field full"><label>Server URL</label><input value="https://ci.example.local"></div><div class="field full"><label>Agent Server URL</label><input value="https://agent.example.local"></div><div class="field full"><label>Agent Image</label><input value="runx-agent:qualified"></div><div class="field full"><label>API Token（write-only）</label><input type="password" placeholder="留空保持原值"></div><div class="field full"><label>Pre-provisioned Agent Tokens（write-only）</label><textarea placeholder="留空保持原值"></textarea></div></div>`,`取消`,`预览并保存`,()=>confirmAction("确认修改 Woodpecker 设置","确认保存新的连接设置？",()=>{closeModal();toast("示例：配置保存已演示") })) }
+function renderMcp(){return `<div class="grid two"><section><div class="cardtitle">标准 MCP 能力状态</div><div class="metricrow" style="margin-top:12px"><div class="metricbox"><small>状态</small><strong>${pill("UNKNOWN")}</strong></div><div class="metricbox"><small>健康度</small><strong>${pill("未知")}</strong></div><div class="metricbox"><small>工具目录</small><strong>未知</strong></div></div><div class="callout warning" style="margin-top:12px">未取得权威注册来源或新鲜工具目录时，不显示为健康，也不将未知数量显示成零个工具。</div></section><section><div class="summary">${summaryRow("权威来源","未知")}${summaryRow("观测时间","无新鲜时间戳")}${summaryRow("协议入口","标准 MCP /mcp（服务端）")}${summaryRow("管理动作","当前管理台仅展示状态")}</div></section></div>`}
+function renderCapabilities(){return `<div class="cardtitle">能力资格投影</div><div class="cardmeta">configured、qualification、health 和 evidence_ref 来自服务端投影。</div><div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>能力</th><th>配置状态</th><th>资格状态</th><th>健康状态</th><th>证据</th></tr></thead><tbody><tr><td>Cell 弹性执行节点</td><td>${pill("已配置")}</td><td>${pill("QUALIFIED")}</td><td>${pill("UNKNOWN")}</td><td class="mono">profile-ref / evidence-ref</td></tr><tr><td>标准 MCP</td><td>${pill("未知")}</td><td>${pill("UNKNOWN")}</td><td>${pill("UNKNOWN")}</td><td>未取得权威证据</td></tr><tr><td>Agent 运行时</td><td>${pill("未知")}</td><td>${pill("UNKNOWN")}</td><td>${pill("UNKNOWN")}</td><td>未取得权威证据</td></tr></tbody></table></div><div class="help" style="margin-top:10px">表格内容为示例；不能把规划中的能力显示为已上线。</div>`}
+function renderReports(){return `<div class="grid two"><section><div class="cardtitle">诊断报告</div><div class="cardmeta">只读列表；内容安全渲染，不开放诊断执行。</div><div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>报告名称</th><th>摘要</th><th></th></tr></thead><tbody><tr><td class="mono">runtime-report.json</td><td>运行时检查摘要</td><td><button class="btn small" onclick="openReport('runtime-report.json')">查看</button></td></tr><tr><td class="mono">network-report.json</td><td>网络检查摘要</td><td><button class="btn small" onclick="openReport('network-report.json')">查看</button></td></tr></tbody></table></div></section><section><div class="cardtitle">报告扫描状态</div><div class="summary" style="margin-top:12px">${summaryRow("状态",pill("complete"))}${summaryRow("已检查目录项","2")}${summaryRow("观测时间","2026-11-07 18:50:00")}</div><div class="callout" style="margin-top:12px">如果扫描被截断或不可用，报告总数应显示 UNKNOWN，不得展示为完整空目录。</div></section></div>`}
+function renderVerification(){return `<div class="cardtitle">验证报告</div><div class="summary" style="margin-top:12px">${summaryRow("扫描状态",pill("complete"))}${summaryRow("已检查","2 个目录项")}${summaryRow("报告数量","2")}</div><div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>文件</th><th>验证结果</th></tr></thead><tbody><tr><td class="mono">runtime-qualification.json</td><td>未知 · 示例证据未加载</td></tr><tr><td class="mono">worker-readiness.json</td><td>未知 · 示例证据未加载</td></tr></tbody></table></div>`}
+function openReport(name){openModal("报告详情",name,`<pre style="white-space:pre-wrap;background:#f7f9fc;border:1px solid var(--line);padding:12px;border-radius:8px;font-size:9px">{
+  "name": "${name}",
+  "status": "UNKNOWN",
+  "observedAt": "示例数据",
+  "note": "原型不加载真实本地报告内容"
+}</pre>`,`关闭`,`关闭`,closeModal)}
+function renderSettings(){
+ const pages={settings:["默认设置","管理提交时使用的默认云厂商和区域。",renderDefaults],users:["用户与权限","查看当前租户用户并执行管理员授权操作。",renderUsers],tokens:["访问令牌","签发和吊销访问令牌；令牌明文只显示一次。",renderTokens],audit:["审计日志","查看操作者、动作、对象和结果说明。",renderAudit],account:["我的账号","查看当前账号信息并修改登录密码。",renderAccount]};
+ const [title,desc,renderPage]=pages[page]||pages.settings;
+ content.innerHTML=header("设置 / "+title,title,desc,button("刷新","render()",false,"refresh"))+
+ demoBanner()+`<section class="card"><div class="tabpanel">${renderPage()}</div></section>`;
+}
+function renderDefaults(){return `<div class="grid two"><section><div class="cardtitle">提交默认值</div><div class="cardmeta">只能选择服务器实际配置的云厂商和区域。</div><div class="fieldgrid" style="margin-top:13px"><div class="field"><label>默认云厂商</label><select id="defaultProvider"><option>aliyun</option></select></div><div class="field"><label>默认区域</label><input id="defaultRegions" value="ap-southeast-1"></div></div><div style="margin-top:13px"><button class="btn primary" onclick="confirmAction('保存默认配置','确认保存 Provider / Region 默认值？',()=>toast('示例：默认配置已演示'))">预览并保存</button></div></section><section class="callout"><strong>配置边界</strong><br><br>表单字段由服务端字段描述。云厂商失效替换需要显式确认；浏览器不能自行补造云厂商或区域选项。</section></div>`}
+function renderUsers(){return `<div class="filterbar"><div><strong class="cardtitle">当前租户用户</strong><div class="cardmeta">新用户自动归属当前管理员租户。</div></div><button class="btn primary small" onclick="openUserCreate()">创建用户 ${ico("person_add")}</button></div><div class="tablewrap"><table><thead><tr><th>用户名</th><th>角色</th><th>状态</th><th>创建时间</th><th>操作</th></tr></thead><tbody>${demo.users.map(u=>`<tr><td>${u.username}</td><td>${pill(u.role)}</td><td>${pill(u.status)}</td><td>${u.created}</td><td><button class="btn small" onclick="manageUser('${u.username}')">管理</button></td></tr>`).join("")}</tbody></table></div>`}
+function openUserCreate(){openModal("创建用户","用户名、密码与角色来自服务端表单描述；租户不能由客户端选择。",`<div class="fieldgrid"><div class="field"><label>用户名 *</label><input id="newUser" placeholder="username"></div><div class="field"><label>角色 *</label><select id="newRole"><option>viewer</option><option>operator</option><option>admin</option></select></div><div class="field full"><label>初始密码 *</label><input id="newPassword" type="password"></div></div>`,`取消`,`预览并创建`,()=>{const u=$("#newUser").value.trim();if(u.length<2||u.length>48){toast("用户名长度必须为 2–48");return}demo.users.push({username:u,role:$("#newRole").value,status:"Active",created:"刚刚（示例）"});closeModal();toast("示例：用户创建已演示");renderSettings()})}
+function manageUser(name){const u=demo.users.find(x=>x.username===name);if(!u)return;openModal("管理用户",`${name} · ${u.role} · ${u.status}`,`<div class="summary">${summaryRow("密码重置","会撤销目标用户已有会话")}${summaryRow("状态操作",u.status==="Active"?"禁用用户":"启用用户")}</div><div style="margin-top:14px" class="field"><label>新密码（write-only）</label><input id="resetPass" type="password"></div>`,`关闭`,`保存变更`,()=>{confirmAction("确认用户变更",`确认管理用户 ${name}？密码重置会使其现有会话失效。`,()=>{if(u)u.status=u.status==="Active"?"Disabled":"Active";closeModal();toast("示例：用户变更已演示");renderSettings()})})}
+function renderTokens(){return `<div class="filterbar"><div><strong class="cardtitle">API Tokens</strong><div class="cardmeta">令牌明文只在签发响应中显示一次。</div></div><button class="btn primary small" onclick="openTokenCreate()">签发令牌 ${ico("key")}</button></div><div class="tablewrap"><table><thead><tr><th>ID</th><th>名称</th><th>角色</th><th>状态</th><th>创建时间</th><th></th></tr></thead><tbody>${demo.tokens.map(t=>`<tr><td>${t.id}</td><td>${t.name}</td><td>${t.role}</td><td>${pill(t.status)}</td><td>${t.created}</td><td>${t.status==="Active"?`<button class="btn small danger" onclick="revokeToken(${t.id})">吊销</button>`:"—"}</td></tr>`).join("")}</tbody></table></div>`}
+function openTokenCreate(){openModal("签发访问令牌","令牌明文只显示一次。关闭后无法再次查看。",`<div class="fieldgrid"><div class="field"><label>名称 *</label><input id="tokenName" placeholder="integration-name"></div><div class="field"><label>角色 *</label><select id="tokenRole"><option>viewer</option><option>operator</option><option>admin</option></select></div></div>`,`取消`,`签发并显示一次`,()=>{const n=$("#tokenName").value.trim();if(!n){toast("令牌名称必填");return}closeModal();openModal("令牌已签发（示例）","真实令牌 只在服务端签发响应中显示一次。",`<div class="callout warning">演示 Token：demo-token-not-valid<br>真实页面应立即复制保存，不得写入浏览器持久化存储。</div>`,`关闭`,`复制（演示）`,()=>{toast("原型未生成真实凭据");closeModal()})})}
+function revokeToken(id){confirmAction("吊销令牌",`确认吊销令牌 ${id}？此操作不可撤销。`,()=>{const t=demo.tokens.find(x=>x.id===id);if(t)t.status="Revoked";toast("示例：Token 已吊销");renderSettings()})}
+function renderAudit(){return `<div class="cardtitle">审计日志</div><div class="cardmeta">只读事件列表；操作者、动作、对象与说明。</div><div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>时间</th><th>操作者</th><th>动作</th><th>对象</th><th>说明</th></tr></thead><tbody><tr><td>18:44:02</td><td>admin</td><td>lease.release</td><td class="mono">lease-01HZXX</td><td>请求释放资源租约</td></tr><tr><td>17:32:18</td><td>operator-01</td><td>job.cancel</td><td class="mono">job-01HZX30</td><td>取消请求已受理</td></tr></tbody></table></div>`}
+function renderAccount(){return `<div class="grid two"><section><div class="cardtitle">当前账号</div><div class="summary" style="margin-top:12px">${summaryRow("用户名","admin")}${summaryRow("角色","admin")}${summaryRow("所属租户","demo-tenant")}</div></section><section><div class="cardtitle">更改密码</div><div class="fieldgrid" style="margin-top:12px"><div class="field full"><label>当前密码</label><input type="password"></div><div class="field full"><label>新密码</label><input type="password"></div></div><div class="callout warning" style="margin-top:12px">更新密码后，当前及其他已有会话会被撤销，需要重新登录。</div><div style="margin-top:12px"><button class="btn primary" onclick="confirmAction('更改密码','确认更新密码并撤销现有会话？',()=>toast('示例：密码更新已演示'))">更新密码</button></div></section></div>`}
+function openModal(title,sub,body,left,right,action){$("#modaltitle").textContent=title;$("#modalsub").textContent=sub;$("#modalbody").innerHTML=body;$("#modalfoot").innerHTML=`<button class="btn" id="modalLeft">${left}</button><button class="btn primary" id="modalRight">${right}</button>`;$("#modalback").classList.add("open");$("#modalLeft").onclick=closeModal;$("#modalRight").onclick=action;applyIconFallback()}
+function closeModal(){$("#modalback").classList.remove("open")}
+function confirmAction(title,message,action){openModal(title,message,`<div class="callout warning">${esc(message)}</div>`,`取消`,`确认`,()=>{closeModal();action()})}
+document.querySelectorAll("[data-page]").forEach(b=>b.addEventListener("click",()=>go(b.dataset.page)));
+$("#mobileMenu").addEventListener("click",()=>$("#sidebar").classList.toggle("open"));
+$("#modalclose").addEventListener("click",closeModal);$("#modalback").addEventListener("click",e=>{if(e.target.id==="modalback")closeModal()});
+$("#helpBtn").addEventListener("click",()=>toast("帮助：Runx Admin 页面依据 v0.6.3 当前 API 能力设计"));
+$("#notifyBtn").addEventListener("click",()=>toast("通知中心尚无独立通知 API；不展示虚构通知"));
+$("#globalSearch").addEventListener("keydown",e=>{if(e.key==="Enter"){const q=e.target.value.trim().toLowerCase();if(!q)return;const j=demo.jobs.find(x=>x.id.toLowerCase().includes(q));const l=demo.leases.find(x=>x.id.toLowerCase().includes(q));if(j)goJob(j.id);else if(l){go("resources");toast("已定位 租约 "+l.id)}else{go("jobs");$("#jobSearch").value=q;renderJobs()}}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape")closeModal()});
+render();
+</script>
+</body></html>
