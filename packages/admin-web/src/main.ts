@@ -268,7 +268,7 @@ async function overview(main:HTMLElement):Promise<void> {
       Object.values(result.by_state).some(n=>!Number.isSafeInteger(n)||n<0))
       throw Error("invalid_summary");
     const summaryCards=node("div",undefined,"dashboard-cards");
-    const summaries=[
+    const summaries:readonly (readonly [string,string,string])[]=[
       ["任务总数",String(result.jobs_total),"all"],
       ["已完成",result.by_state.Completed===undefined?"未知":String(result.by_state.Completed),"success"],
       ["运行中",result.by_state.Running===undefined?"未知":String(result.by_state.Running),"running"],
@@ -306,7 +306,7 @@ async function overview(main:HTMLElement):Promise<void> {
     const shortcuts=node("section",undefined,"panel shortcuts");
     shortcuts.append(node("h2","常用入口"),
       node("p","前往已实现的业务页面。","muted"));
-    const entries=[
+    const entries:readonly (readonly [string,string,string])[]=[
       ["/jobs","任务与日志","查看状态、结果及取消资格"],
       ["/environments","环境实例","创建、执行、保存、释放和恢复"],
       ["/resources","资源租约","租约及有权限的安全操作"],
