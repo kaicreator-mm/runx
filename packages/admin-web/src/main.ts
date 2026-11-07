@@ -20,9 +20,9 @@ type NavSection = { title:string; items:readonly NavItem[] };
 const ROUTES: Readonly<Record<Route,string>> = {
   "/":"运行概览","/jobs":"任务列表","/capabilities":"能力状态",
   "/settings":"默认配置","/audit":"审计日志","/resources":"资源租约",
-  "/users":"用户与权限","/environments":"环境实例","/executions":"执行历史",
+  "/users": "用户管理","/environments":"环境实例","/executions":"执行历史",
   "/tokens":"API 令牌","/integrations":"Woodpecker","/images":"基础镜像",
-  "/ssh-keys":"SSH 公钥","/pool":"固定资源池","/search":"搜索","/account":"我的账号",
+  "/ssh-keys":"SSH 公钥","/pool":"固定资源池","/search":"搜索","/account": "我的账号",
 };
 const NAV_SECTIONS: readonly NavSection[] = [
   {title:"工作台",items:[{href:"/",label:"运行概览",icon:"▦",route:"/"}]},
@@ -254,7 +254,7 @@ async function searchPage(main:HTMLElement):Promise<void> {
     panel.replaceChildren(node("p",`搜索词：${term}`,"muted"),
       node("p",`任务观测于 ${results.jobsObservedAt}；租约观测于 ${results.leasesObservedAt}`,"muted"),
       node("h2",`任务（${results.jobs.length}）`),
-      renderTable(["任务 ID","状态","创建时间"],results.jobs.map(j=>[j.id,j.state,j.createdAt??"未知"])),
+      renderTable(["任务 ID","状态","创建时间"],results.jobs.map(j=>[j.id,jobStateLabel(j.state),j.createdAt??"未知"])),
       node("h2",`租约（${results.leases.length}）`),
       renderTable(["租约 ID","状态","云厂商","资源类型","区域"],results.leases.map(l=>[
         l.id,l.state,l.provider,l.resourceClass,l.region??"未知",
@@ -599,8 +599,9 @@ async function settings(main:HTMLElement):Promise<void> {
           provider:values.provider??"",regions:values.regions??"",
           confirmReplaceStale:values.confirmReplaceStale==="true",
         });
-        feedback.textContent="配置已保存并通过服务端验证。";
-        feedback.className="status-healthy";
+        main.replaceChildren();
+        await settings(main);
+        main.prepend(node("p","配置已保存并通过服务端验证。","status-healthy"));
       }catch(error){
         feedback.textContent=error instanceof ApiFailure
           ? `保存失败（${error.code}），原有配置没有改变。`
@@ -719,8 +720,7 @@ async function sshKeys(main:HTMLElement):Promise<void> {
 }
 async function integrations(main:HTMLElement,view:"woodpecker"|"mcp"|"reports"|"verification"="woodpecker"):Promise<void> {
   if(view!=="woodpecker"){
-    const titles={mcp:"MCP 状态",reports:"诊断报告",verification:"验证报告"};
-    main.append(node("h1",titles[view]),node("p","只读展示服务端权威状态和证据；UNKNOWN 不等于健康。","muted"));
+    main.append(node("p","只读展示服务端权威状态和证据；UNKNOWN 不等于健康。","muted"));
     const target=node("section",undefined,"panel");
     main.append(target);
     if(view==="mcp")await renderMcpScreen(target);

@@ -76,6 +76,7 @@ function mountReviewedForm<T>(
     | { ok: false; code: string; field?: string },
   submit: (payload: Record<string, unknown>) => Promise<T>,
   onAccepted: (accepted: T) => void,
+  initial: Readonly<Record<string, string>> = {},
 ): void {
   const feedback = el("p"); feedback.setAttribute("role", "status");
   const reviewBox = el("section", undefined, "panel");
@@ -117,7 +118,7 @@ function mountReviewedForm<T>(
       });
     });
     reviewBox.append(confirm, reviewFeedback);
-  });
+  }, initial);
   host.append(form, reviewBox, feedback);
 }
 
@@ -207,6 +208,7 @@ function recordOf(view: unknown): { env_id?: unknown; state?: unknown; generatio
 const LIFECYCLE_LABELS: Record<string, string> = {
   save: "保存", save_then_release: "保存并释放", resume_current: "恢复", delete: "删除",
 };
+let pendingReadyRevision: { tenant: string; id: string } | null = null;
 
 /** Environment list screen: truthful rows + schema-driven create form. */
 export async function renderEnvironmentsScreen(
@@ -281,6 +283,7 @@ export async function renderEnvironmentsScreen(
   const createPanel = el("section", undefined, "panel");
   createPanel.append(el("h2", "创建环境（需 READY 运行时修订）"));
   const fillRevision = (revisionId: string): void => {
+    if(view==="build")pendingReadyRevision={tenant:session.principal.tenant,id:revisionId};
     const input = createPanel.querySelector<HTMLInputElement>('[name="revision_id"]');
     if (input) {
       input.value = revisionId;
@@ -340,6 +343,7 @@ export async function renderEnvironmentsScreen(
     (values) => planCreateSubmission(values, forms!.create),
     (payload) => environmentsApi.create(payload),
     (accepted) => {
+      pendingReadyRevision = null;
       const status = el("p"); status.setAttribute("role", "status");
       renderOperationState(status, classifyOutcome(accepted.outcome), accepted.operation.op_id);
       createPanel.append(status);
@@ -347,6 +351,7 @@ export async function renderEnvironmentsScreen(
         void renderEnvironmentsScreen(root, session);
       });
     },
+    { revision_id: pendingReadyRevision?.tenant === session.principal.tenant ? pendingReadyRevision.id : "" },
   );
   root.append(view==="build"?buildPanel:createPanel);
 }
@@ -529,6 +534,7 @@ export async function renderEnvironmentDetail(
             renderOperationState(status, classifyOutcome(accepted.outcome), accepted.operation.op_id);
             void pollOperation(status, id, accepted.operation.op_id);
           },
+          initial,
         );
         panel.append(execPanel);
       }
@@ -564,6 +570,7 @@ export async function renderEnvironmentDetail(
             void pollOperation(status, id, accepted.operation.op_id).then(() =>
               renderEnvironmentDetail(root, session, id));
           },
+          initial,
         );
         lifecyclePanel.append(box);
       }
@@ -601,7 +608,9 @@ export async function renderEnvironmentDetail(
         const tr = el("tr"), cell = el("td", "没有返回记录"); cell.colSpan = 4; tr.append(cell); tbody.append(tr);
       }
       table.append(thead, tbody);
-      historyPanel.append(table, executionDetail);
+      const historyTableWrap = el("div", undefined, "table-wrap");
+      historyTableWrap.append(table);
+      historyPanel.append(historyTableWrap, executionDetail);
     } catch (error) {
       historyPanel.append(el("p", failureText("执行历史读取", error), "error"));
     }
