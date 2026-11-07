@@ -6,12 +6,15 @@
  */
 import { parseArgs } from "node:util";
 import type { AddressInfo } from "node:net";
+import { EcfError, parseSshEd25519PublicKey } from "@ecf/contracts";
 import { loadConfig } from "../config.ts";
 import { buildSystem, controlPlaneConfig } from "../compose.ts";
 import type { BuildSystemOptions } from "../compose.ts";
 import { resolveV06OperatorExposureProfile } from "../v06-operator-exposure-profile.ts";
 import { resolveV06OperatorBootstrap } from "../v06-operator-loopback-env.ts";
 import type { CommandContext } from "../context.ts";
+import { parseWorkerSshGatewayEnv } from "../worker-ssh-gateway.ts";
+import { parseWorkerSshControlPlaneEnv } from "../worker-ssh-client.ts";
 
 /**
  * T07 trusted operator-only SSH composition: the ONLY way `ecf serve` can
@@ -79,6 +82,33 @@ export async function run(args: string[], ctx: CommandContext,
       ? { effective_tenant: tenant, deployment_id: config.deployment }
       : null,
   });
+  const workerGateway = parseWorkerSshGatewayEnv(ctx.env);
+  const workerControlPlane = parseWorkerSshControlPlaneEnv(ctx.env);
+  const workerConfigured = workerGateway.state !== "absent" || workerControlPlane.state !== "absent";
+  if (workerConfigured && (
+      workerGateway.state !== "configured" || workerControlPlane.state !== "configured" ||
+      options.trustedSsh == null)) {
+    const reason = workerGateway.state === "invalid"
+      ? workerGateway.reason
+      : workerControlPlane.state === "invalid"
+        ? workerControlPlane.reason
+        : "complete Gateway, loopback CP and trusted session composition is required";
+    throw new EcfError("validation", `Worker SSH serve composition is invalid: ${reason}`);
+  }
+  const workerSshGateway = workerGateway.state === "configured" &&
+      workerControlPlane.state === "configured"
+    ? {
+        gateway: {
+          id: workerGateway.config.id,
+          host_key_fingerprint: parseSshEd25519PublicKey(
+            workerGateway.config.gatewayHostPublicKey,
+          )!.fingerprint,
+          host_public_key: workerGateway.config.gatewayHostPublicKey,
+        },
+        clientGatewayPublicKey: workerGateway.config.clientGatewayPublicKey,
+        listen: workerControlPlane.config,
+      }
+    : undefined;
   const system = buildSystem(config, {
     ...(operatorExposure == null ? {} : { v06OperatorExposure: operatorExposure }),
     ...(operatorIngress == null ? {} : { v06OperatorLoopback: operatorIngress.binding }),
@@ -86,6 +116,7 @@ export async function run(args: string[], ctx: CommandContext,
       v06SshGateway: options.trustedSsh.v06SshGateway,
       v06SshSessions: options.trustedSsh.v06SshSessions,
     }),
+    ...(workerSshGateway == null ? {} : { workerSshGateway }),
     dev: values.dev,
     env: ctx.env,
     configSource: source,
@@ -109,6 +140,12 @@ export async function run(args: string[], ctx: CommandContext,
       // closed (fail-closed) while the CP itself keeps serving.
       const sessions = await system.v06SshSessions.start();
       if (sessions.state === "READY") {
+        if (system.cp.workerSsh != null) {
+          await system.cp.workerSsh.listen();
+          const bridge = system.cp.workerSsh.address();
+          if (bridge == null) throw new Error("Worker SSH bridge did not bind its loopback listener");
+          ctx.stdout(`  worker_ssh_info: heartbeat CP bridge ${bridge.host}:${bridge.port} (token required)`);
+        }
         ctx.stdout("  ssh gateway: dedicated session admission open (sweep watchdog armed)");
       } else {
         ctx.stderr(`[ecf] ssh gateway session admission BLOCKED: ${sessions.reason} — intake stays closed`);

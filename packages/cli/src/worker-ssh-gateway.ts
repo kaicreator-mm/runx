@@ -14,27 +14,14 @@
  * UNAVAILABLE — no Gateway is provisioned, no public Worker IP/EIP or direct
  * public port 22 exists, and no fallback target is ever invented.
  */
-import { randomUUID } from "node:crypto";
 import { parseSshEd25519PublicKey } from "@ecf/contracts";
 import type { Timestamp, V06SshAccessGrant } from "@ecf/contracts";
 import { renderV06SshClientProfile } from "./v06-ssh-client-config.ts";
-import {
-  createWorkerSshCurrentnessReader,
-  createWorkerSshService,
-} from "@ecf/control-plane";
-import type {
-  AgentGateway,
-  LeaseManager,
-  WorkerSshGrantService,
-  WorkerSshStore,
-} from "@ecf/control-plane";
+import type { WorkerSshControlPlaneClient } from "./worker-ssh-client.ts";
 import type {
   WorkerSshInfoPort,
   WorkerSshInfoResult,
 } from "@ecf/mcp";
-
-/** The fixed local-operator principal of this trusted composition. */
-const LOCAL_OPERATOR_PRINCIPAL_ID = "worker-ssh-local-operator";
 
 export interface WorkerSshGatewayConfig {
   /** Stable operator Gateway identity (grant-scoped). */
@@ -185,16 +172,11 @@ export function parseWorkerSshGatewayEnv(
 
 export interface WorkerSshGatewayDeps {
   config: WorkerSshGatewayConfig;
-  /** The ONE real CP composition: the combined grant+lease Store surface
-   * (the composed SqliteStore), the canonical lease engine and the
-   * AgentGateway heartbeat host-key trust. */
-  store: WorkerSshStore;
-  leases: LeaseManager;
-  gateway: AgentGateway;
+  /** Authenticated client of the ONE heartbeat-serving CP authority. */
+  controlPlane: WorkerSshControlPlaneClient;
   /** Deployment domain pinned by trusted CLI composition. */
   domain: { effective_tenant: string; deployment_id: string };
   now: () => Timestamp;
-  newGrantId?: () => string;
 }
 
 /**
@@ -207,33 +189,6 @@ export function composeWorkerSshGateway(deps: WorkerSshGatewayDeps): WorkerSshIn
   const config = deps.config;
   const gatewayKeyFingerprint = parseSshEd25519PublicKey(config.gatewayHostPublicKey)!.fingerprint;
   const clientKeyFingerprint = parseSshEd25519PublicKey(config.clientGatewayPublicKey)!.fingerprint;
-  const reader = createWorkerSshCurrentnessReader({
-    domain: { effective_tenant: deps.domain.effective_tenant, deployment_id: deps.domain.deployment_id },
-    store: deps.store,
-    leases: deps.leases,
-    gatewayHostKeys: deps.gateway,
-    now: deps.now,
-  });
-  const grants: WorkerSshGrantService = createWorkerSshService({
-    deployment: {
-      tenant: deps.domain.effective_tenant,
-      deployment_id: deps.domain.deployment_id,
-    },
-    gateway: { id: config.id, host_key_fingerprint: gatewayKeyFingerprint },
-    store: deps.store,
-    reader,
-    // Trusted composition policy: the local operator administers the pinned
-    // deployment tenant only, and the only approved gateway-login key is the
-    // exact key configured above (never an HTTP/MCP-supplied key).
-    canAccessInstance: async ({ effective_tenant, target }) => target.owner_id === effective_tenant,
-    isClientGatewayKeyApproved: async ({ client_gateway_key_fingerprint }) =>
-      client_gateway_key_fingerprint === clientKeyFingerprint,
-    isPrincipalCurrent: async ({ principal_ref, effective_tenant }) =>
-      principal_ref === LOCAL_OPERATOR_PRINCIPAL_ID &&
-      effective_tenant === deps.domain.effective_tenant,
-    now: () => deps.now(),
-    ...(deps.newGrantId == null ? {} : { newGrantId: deps.newGrantId }),
-  });
 
   return {
     async workerSshInfo(input: { tenant: string; leaseId: string }): Promise<WorkerSshInfoResult> {
@@ -244,33 +199,45 @@ export function composeWorkerSshGateway(deps: WorkerSshGatewayDeps): WorkerSshIn
       if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(input.leaseId)) {
         return { status: "DENIED", reason: "invalid worker lease reference" };
       }
+      const identity = await deps.controlPlane.identity();
+      if (identity.state === "UNAVAILABLE") {
+        return { status: "UNAVAILABLE", reason: identity.reason };
+      }
+      if (identity.effective_tenant !== deps.domain.effective_tenant ||
+          identity.deployment_id !== deps.domain.deployment_id ||
+          identity.gateway_id !== config.id ||
+          identity.gateway_key_fingerprint !== gatewayKeyFingerprint ||
+          identity.gateway_host_public_key !== config.gatewayHostPublicKey ||
+          identity.client_gateway_key_fingerprint !== clientKeyFingerprint) {
+        return {
+          status: "UNAVAILABLE",
+          reason: "Worker SSH CP and MCP Gateway identity mismatch",
+        };
+      }
       let grant: V06SshAccessGrant;
+      let hostKey: Extract<
+        Awaited<ReturnType<WorkerSshControlPlaneClient["issue"]>>,
+        { state: "ISSUED" }
+      >["worker_host_key"];
       try {
-        const outcome = await grants.issue(
-          {
-            principal_id: LOCAL_OPERATOR_PRINCIPAL_ID,
-            role: "operator",
-            authenticated_principal_tenant: deps.domain.effective_tenant,
-            signed_assertion_tenant: deps.domain.effective_tenant,
-            deployment_id: deps.domain.deployment_id,
-            request_id: randomUUID(),
-          },
-          { instance_id: input.leaseId, client_gateway_key_fingerprint: clientKeyFingerprint },
-        );
+        const outcome = await deps.controlPlane.issue(input.leaseId);
         if (outcome.state !== "ISSUED") {
           return outcome.state === "DENIED"
             ? { status: "DENIED", reason: outcome.reason }
             : { status: "UNAVAILABLE", reason: outcome.reason };
         }
         grant = outcome.grant;
+        hostKey = outcome.worker_host_key;
       } catch {
-        return { status: "UNAVAILABLE", reason: "worker ssh grant service unavailable" };
+        return { status: "UNAVAILABLE", reason: "Worker SSH CP grant request failed" };
       }
-      // The Worker host PUBLIC key must still be current at render time; the
-      // renderer itself re-proves the fingerprint pin before emitting bytes.
-      const hostKey = deps.gateway.currentWorkerHostKey(grant.lease_id);
-      if (hostKey == null || hostKey.fingerprint !== grant.target_host_key_fingerprint) {
-        return { status: "UNAVAILABLE", reason: "worker host key is no longer current" };
+      if (hostKey.lease_id !== grant.lease_id || hostKey.epoch !== grant.epoch ||
+          hostKey.agent_id !== grant.agent_incarnation_id ||
+          hostKey.fingerprint !== grant.target_host_key_fingerprint ||
+          grant.gateway_id !== config.id ||
+          grant.gateway_key_fingerprint !== gatewayKeyFingerprint ||
+          grant.client_gateway_key_fingerprint !== clientKeyFingerprint) {
+        return { status: "UNAVAILABLE", reason: "Worker SSH CP grant identity mismatch" };
       }
       try {
         const profile = renderV06SshClientProfile({

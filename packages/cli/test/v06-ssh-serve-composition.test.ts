@@ -5,7 +5,9 @@
  * enabled ONLY via the trusted operator DI parameter; ordinary 2-arg CLI
  * serve stays SSH-disabled.
  */
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +15,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { run as serveRun } from "../src/commands/serve.ts";
 import type { ServeSignalSource } from "../src/commands/serve.ts";
 import { queryV06SshAuthorizedKeys } from "../src/v06-ssh-gateway-ipc.ts";
+import { createWorkerSshClient } from "../src/worker-ssh-client.ts";
 import {
   V06_SSH_WATCHDOG_LOCK_FILE, V06_SSH_WATCHDOG_RECEIPT_FILE,
 } from "../src/v06-ssh-watchdog-child-protocol.ts";
@@ -27,6 +30,20 @@ function ed25519Key(fill: number) {
     Buffer.from([0, 0, 0, 32]), Buffer.alloc(32, fill),
   ]);
   return blob.toString("base64");
+}
+function ed25519Fingerprint(encoded: string): string {
+  return "SHA256:" + createHash("sha256").update(Buffer.from(encoded, "base64"))
+    .digest("base64").replace(/=+$/, "");
+}
+async function freePort(): Promise<number> {
+  const server = createServer();
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address == null || typeof address === "string") throw new Error("no free loopback port");
+  const port = address.port;
+  await new Promise<void>((resolve, reject) =>
+    server.close(error => error ? reject(error) : resolve()));
+  return port;
 }
 
 interface Rig {
@@ -123,7 +140,7 @@ describe("serve production reachability of the trusted SSH composition (T07)", (
     }
   }, 60_000);
 
-  async function runTrustedServe(r: Rig): Promise<void> {
+  async function runTrustedServe(r: Rig, afterReady?: () => Promise<void>): Promise<void> {
     const readUnits = () =>
       (JSON.parse(readFileSync(r.osStatePath, "utf8")) as {
         units: Record<string, { alive: boolean; invocation_id: string; cgroup: string }>;
@@ -134,7 +151,12 @@ describe("serve production reachability of the trusted SSH composition (T07)", (
     const trusted = {
       trustedSsh: {
         v06SshGateway: {
-          gateway: { id: "gateway-a", host_key_fingerprint: fp("a") },
+          gateway: {
+            id: r.ctx.env.ECF_SSH_GATEWAY_ID ?? "gateway-a",
+            host_key_fingerprint: r.ctx.env.ECF_SSH_GATEWAY_HOST_PUBLIC_KEY == null
+              ? fp("a")
+              : ed25519Fingerprint(r.ctx.env.ECF_SSH_GATEWAY_HOST_PUBLIC_KEY.slice("ssh-ed25519 ".length)),
+          },
           resolver: { resolveTarget: async () => null },
           canAccessInstance: async () => true,
           isClientGatewayKeyApproved: async () => false,
@@ -185,7 +207,7 @@ describe("serve production reachability of the trusted SSH composition (T07)", (
     // real authorization UDS: READY is printed only when the intake opened
     // behind the running independent watchdog.
     expect(r.out.some((line) => line.includes(
-      "ssh gateway: dedicated session admission open"))).toBe(true);
+      "ssh gateway: dedicated session admission open")), r.err.join("\n")).toBe(true);
     expect(r.events).toEqual(["pause", "resume-os"]);
     expect(existsSync(r.socketPath)).toBe(true);
     expect(existsSync(join(r.runDir, V06_SSH_WATCHDOG_LOCK_FILE))).toBe(true);
@@ -195,6 +217,7 @@ describe("serve production reachability of the trusted SSH composition (T07)", (
       socketPath: r.socketPath, requestedAccount: "runx_access",
       keyType: "ssh-ed25519", keyBlobBase64: ed25519Key(7),
     })).toBe("");
+    await afterReady?.();
 
     r.signal.fire("SIGTERM");
     expect(await finished).toBe(0);
@@ -210,4 +233,47 @@ describe("serve production reachability of the trusted SSH composition (T07)", (
       reason: "controlled-stop", verified_kills: 0, remaining_bound: 0,
     });
   }
+
+  it.skipIf(process.platform !== "linux")("opens the authenticated Worker CP bridge only after the session barrier and closes it on shutdown", async () => {
+    const r = await rig();
+    const port = await freePort();
+    const gatewayHostPublicKey = `ssh-ed25519 ${ed25519Key(0x81)}`;
+    const clientGatewayPublicKey = `ssh-ed25519 ${ed25519Key(0x82)}`;
+    r.ctx.env = {
+      ...r.ctx.env,
+      ECF_SSH_GATEWAY_ID: "gateway-a",
+      ECF_SSH_GATEWAY_HOSTNAME: "gw.example.internal",
+      ECF_SSH_GATEWAY_PORT: "22",
+      ECF_SSH_GATEWAY_USERNAME: "runx_access",
+      ECF_SSH_GATEWAY_HOST_PUBLIC_KEY: gatewayHostPublicKey,
+      ECF_SSH_CLIENT_GATEWAY_PUBLIC_KEY: clientGatewayPublicKey,
+      ECF_SSH_GATEWAY_IDENTITY_FILE: "~/.ssh/gateway",
+      ECF_SSH_WORKER_IDENTITY_FILE: "~/.ssh/worker",
+      ECF_SSH_KNOWN_HOSTS_FILE: "~/.ssh/known_hosts",
+      ECF_WORKER_SSH_CP_HOST: "127.0.0.1",
+      ECF_WORKER_SSH_CP_PORT: String(port),
+      ECF_WORKER_SSH_CP_TOKEN: "s".repeat(48),
+    };
+    const client = createWorkerSshClient({ host: "127.0.0.1", port, token: "s".repeat(48) });
+    const previousStateEnv = process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE;
+    process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE = r.osStatePath;
+    try {
+      await runTrustedServe(r, async () => {
+        expect(r.out.some(line => line.includes(
+          `worker_ssh_info: heartbeat CP bridge 127.0.0.1:${port}`,
+        ))).toBe(true);
+        await expect(client.identity()).resolves.toMatchObject({
+          state: "IDENTITY", effective_tenant: "tenant-a", deployment_id: "deployment-a",
+          gateway_id: "gateway-a", gateway_host_public_key: gatewayHostPublicKey,
+        });
+        await expect(createWorkerSshClient({
+          host: "127.0.0.1", port, token: "x".repeat(48),
+        }).identity()).resolves.toMatchObject({ state: "UNAVAILABLE" });
+      });
+      await expect(client.identity()).resolves.toMatchObject({ state: "UNAVAILABLE" });
+    } finally {
+      if (previousStateEnv === undefined) delete process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE;
+      else process.env.V06_SSH_WATCHDOG_FAKE_OS_STATE = previousStateEnv;
+    }
+  }, 60_000);
 });

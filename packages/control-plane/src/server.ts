@@ -62,6 +62,8 @@ import {
 import { Sweeper } from "./sweeper.ts";
 import { WoodpeckerService } from "./woodpecker.ts";
 import { NodeImageOperations } from "./node-image-operations.ts";
+import { createWorkerSshBridge } from "./worker-ssh-bridge.ts";
+import type { WorkerSshBridge, WorkerSshBridgeConfig } from "./worker-ssh-bridge.ts";
 
 export interface ControlPlaneDeps {
   /** Offer collection/ranking/stock (implemented by @ecf/spotpick). */
@@ -138,6 +140,8 @@ export interface ControlPlaneDeps {
   >;
   /** Privileged in-process Build Host binding, never HTTP/MCP/tenant config. */
   v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
+  /** Heartbeat-process-owned Worker SSH authority and private MCP bridge. */
+  workerSshGateway?: WorkerSshBridgeConfig;
 }
 
 export interface ControlPlane {
@@ -156,6 +160,8 @@ export interface ControlPlane {
   v06IngressCurrentness: ReturnType<typeof createV06IngressCurrentnessReader> | null;
   /** Trusted in-process CP grant API; not auto-exposed via HTTP or MCP. */
   v06SshGrantService: ReturnType<typeof createV06SshGrantService> | null;
+  /** Worker grant authority shared by the private MCP bridge and Gateway UDS. */
+  workerSsh: WorkerSshBridge | null;
   /** In-process operator-only explicit publish(), never an HTTP/MCP route.
    * Null unless a trusted exact-domain approval and callback are supplied. */
   v06OperatorExposure: ReturnType<typeof createV06OperatorExposurePublisher> | null;
@@ -225,6 +231,17 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
         "v0.6 deployment domain must exactly match configured effective tenant and deployment identity",
       );
     }
+  }
+  if (deps.workerSshGateway != null && deps.v06DeploymentDomain == null) {
+    throw new EcfError("validation", "Worker SSH bridge requires a trusted v0.6 deployment domain");
+  }
+  if (deps.workerSshGateway != null && deps.v06SshGateway != null && (
+      deps.workerSshGateway.gateway.id !== deps.v06SshGateway.gateway.id ||
+      deps.workerSshGateway.gateway.host_key_fingerprint !== deps.v06SshGateway.gateway.host_key_fingerprint)) {
+    throw new EcfError(
+      "validation",
+      "Worker and Environment SSH lanes must pin the same Gateway identity at the shared UDS",
+    );
   }
   const clock = deps.clock ?? defaultClock;
   const assertionVerifier =
@@ -717,6 +734,16 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       ...(deps.v06SshGrantFence == null ? {} : { fenceRevokedGrant: deps.v06SshGrantFence }),
     });
   }
+  const workerSsh = deps.workerSshGateway == null ? null : createWorkerSshBridge({
+    domain: deps.v06DeploymentDomain!,
+    store,
+    leases,
+    gatewayHostKeys: gateway,
+    config: deps.workerSshGateway,
+    now: clock,
+    ...(deps.v06SshGateway?.newGrantId == null ? {} : { newGrantId: deps.v06SshGateway.newGrantId }),
+    ...(deps.v06SshGrantFence == null ? {} : { fenceRevokedGrant: deps.v06SshGrantFence }),
+  });
   // CJ7: a qualified trusted operator can EXPLICITLY invoke publish() through
   // the existing CP Store/ENV003 authority; no automatic tunnel/provider
   // side effects at boot and no command surface offered to application clients.
@@ -828,6 +855,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     v06CommandService,
     v06IngressCurrentness,
     v06SshGrantService,
+    workerSsh,
     v06OperatorExposure,
     v06OperatorIngress,
     v06IngressGuard,
@@ -861,6 +889,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       // Wait for any in-flight asynchronous bind before tearing down the
       // G01 backing Store. A concurrent listener cannot be orphaned.
       try {
+        await workerSsh?.close();
         const pending = operatorBindPending;
         if (pending != null) {
           try { await pending; }

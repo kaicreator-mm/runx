@@ -109,6 +109,14 @@ export type {
   WorkerSshServicePorts,
   WorkerSshStore,
 } from "./worker-ssh.ts";
+export { createWorkerSshBridge, WORKER_SSH_BRIDGE_PATHS } from "./worker-ssh-bridge.ts";
+export type {
+  WorkerSshBridge,
+  WorkerSshBridgeConfig,
+  WorkerSshBridgeDeps,
+  WorkerSshBridgeIdentity,
+  WorkerSshBridgeIssueResult,
+} from "./worker-ssh-bridge.ts";
 
 export { createApi, registerV06CommandRoutes, V06_ROUTE_PATHS } from "./api.ts";
 export type { ApiDeps, V06BoundAssertionVerifier, V06RouteCommandService } from "./api.ts";
