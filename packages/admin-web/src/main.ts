@@ -613,7 +613,7 @@ async function environments(main:HTMLElement,executionView:boolean):Promise<void
     displayError(main,"查询参数无效；请从环境列表进入。");
     return;
   }
-  await renderEnvironmentsScreen(main,screenSession,view==="build"?"build":"instances");
+  await renderEnvironmentsScreen(main,screenSession,executionView?"executions":view==="build"?"build":"instances");
   if(executionView){
     const heading=main.querySelector("h1");
     if(heading)heading.textContent="执行历史 · 选择环境";

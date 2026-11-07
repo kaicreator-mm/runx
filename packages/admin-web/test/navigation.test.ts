@@ -11,13 +11,44 @@ describe("SEP04-I standalone Admin-Web navigation and module serving",()=>{
       "renderEnvironmentsScreen","renderEnvironmentDetail",
       "renderMcpScreen","renderReportsScreen","renderVerificationScreen",
       "renderCreateUserForm",
-      'else if(safeRoute==="/resources")await resources(main)',
+      'else if(safeRoute==="/resources"){',
       'else if(safeRoute==="/environments")await environments(main,false)',
       'else if(safeRoute==="/executions")await environments(main,true)',
-      'else if(safeRoute==="/integrations")await integrations(main)',
+      'else if(safeRoute==="/integrations"){',
       'else if(safeRoute==="/users")await identityUsers(main,identityHost)',
     ]) expect(main).toContain(fragment);
     expect(main).toContain('(route!=="/users"||context.principal.role==="admin")');
+  });
+
+
+  it("uses 21 Chinese R2 sidebar destinations without duplicate in-page tabs",()=>{
+    const main=read("../src/main.ts");
+    const css=read("../public/app.css");
+    const env=read("../src/screens/environments/pages/mod.ts");
+    const nav=main.slice(main.indexOf("const NAV_SECTIONS"),main.indexOf("function navVisible"));
+    expect((nav.match(/href:"/g)??[])).toHaveLength(21);
+    for(const fragment of [
+      'title:"工作台"', 'title:"负载"', 'title:"资源"', 'title:"环境"',
+      'title:"集成"', 'title:"设置"',
+      'href:"/environments?view=build"', 'href:"/resources?view=topology"',
+      'href:"/integrations?view=mcp"', 'href:"/integrations?view=reports"',
+      'href:"/integrations?view=verification"',
+      'else if(safeRoute==="/users")await identityUsers(main,identityHost)',
+      'const view=query.get("view");',
+      'await integrations(main,view==="mcp"||view==="reports"||view==="verification"?view:"woodpecker")',
+      'executionView?"executions":view==="build"?"build":"instances"',
+    ])expect(main).toContain(fragment);
+    expect(env).toContain('root.append(view==="build"?buildPanel:createPanel)');
+    expect(env).toContain('if(view==="executions")return;');
+    expect(main).toContain('if(item.href===active');
+    expect(css).toContain("--navy:#14243d");
+    expect(css).toContain(".dashboard-cards");
+    expect(css).toContain(".mobile-nav-toggle");
+    expect(css).toContain(".nav-item[aria-current=page]");
+    expect(css).toContain("@media(max-width:760px)");
+    expect(nav).not.toContain('href:"/new-job"');
+    expect(main).not.toContain("24 小时任务趋势");
+    expect(main).not.toContain("CPU 利用率");
   });
 
   it("serves each nested runtime module and the /users hard-refresh route",()=>{
