@@ -91,11 +91,15 @@ const JOB_STATE_LABELS:Readonly<Record<string,string>>={
 function jobStateLabel(state:string):string {
   return JOB_STATE_LABELS[state]??("未知状态（"+state+"）");
 }
+const ROLE_LABELS:Readonly<Record<string,string>>={
+  admin:"管理员",operator:"操作员",viewer:"只读用户",
+};
+function roleLabel(role:string):string { return ROLE_LABELS[role]??role; }
 function loginView(message=""):void {
   session=null;
   const box=node("section",undefined,"panel login");
-  box.append(node("h1","登录 runx 管理控制台"));
-  box.append(node("p","使用已有 Admin 账户登录；凭据只发送到同源 JSON API。","muted"));
+  box.append(node("h1","登录 Runx 管理控制台"));
+  box.append(node("p","使用现有管理员账户登录，凭据只提交至同源管理接口。","muted"));
   const feedback=node("p",message,message?"error":"muted");
   box.append(feedback);
   box.append(renderUiForm({id:"admin_login",title:"登录",fields:[
@@ -120,7 +124,7 @@ function shell(context:Bootstrap):HTMLElement {
   const workspace=node("div",undefined,"workspace");
   workspace.append(node("small","当前工作空间"),
     node("strong",context.principal.tenant),
-    node("span","登录角色："+context.principal.role,"workspace-role"));
+    node("span","登录角色："+roleLabel(context.principal.role),"workspace-role"));
   side.append(workspace);
   const nav=node("nav");
   nav.id="admin-nav";
@@ -188,7 +192,7 @@ function shell(context:Bootstrap):HTMLElement {
   const identity=node("div",undefined,"identity");
   identity.append(node("span",context.principal.username.slice(0,2).toUpperCase(),"avatar"));
   const identityText=node("div",undefined,"identity-copy");
-  identityText.append(node("strong",context.principal.username),node("small",context.principal.role));
+  identityText.append(node("strong",context.principal.username),node("small",roleLabel(context.principal.role)));
   identity.append(identityText);
   const logout=node("button","退出","secondary logout-button");
   logout.addEventListener("click",()=>{
@@ -462,7 +466,7 @@ async function jobDetail(main:HTMLElement,id:string):Promise<void> {
   await load();
 }
 async function capabilities(main:HTMLElement):Promise<void> {
-  main.append(node("h1","Cell / MCP / Agent 能力"));
+  main.append(node("h1","能力状态"));
   const panel=node("section");main.append(panel);
   await requireData<CapabilityFeed>(panel,api.capabilities,data=>{
     if(!Array.isArray(data.capabilities)||!data.effective_tenant)throw Error("invalid_projection");
@@ -478,7 +482,7 @@ async function capabilities(main:HTMLElement):Promise<void> {
   });
 }
 async function images(main:HTMLElement):Promise<void> {
-  main.append(node("h1","镜像管理"));
+  main.append(node("h1","基础镜像"));
   const panel=node("section");main.append(panel);
   await requireData<ImagesFeed>(panel,api.images,feed=>{
     if (!Array.isArray(feed.revisions)||!Array.isArray(feed.builds)||
@@ -576,7 +580,7 @@ async function resources(main:HTMLElement,view:"leases"|"topology"="leases"):Pro
   }
 }
 async function settings(main:HTMLElement):Promise<void> {
-  main.append(node("h1","系统设置"));
+  main.append(node("h1","默认配置"));
   const panel=node("section",undefined,"panel");main.append(panel);
   await requireData<SettingsFeed>(panel,api.settings,result=>{
     const notice=node("p","只能选择服务器实际配置的云厂商。修改由后端验证权限、CSRF 和数据边界。","muted");
@@ -792,7 +796,7 @@ async function integrations(main:HTMLElement,view:"woodpecker"|"mcp"|"reports"|"
   });
 }
 async function tokens(main:HTMLElement):Promise<void> {
-  main.append(node("h1","API Tokens"));
+  main.append(node("h1","API 令牌"));
   main.append(node("p","令牌仅在签发的本次响应中显示；后续列表不会再次展示明文。","muted"));
   const panel=node("section");main.append(panel);
   await requireData<TokenFeed>(panel,api.tokens,feed=>{
@@ -803,7 +807,7 @@ async function tokens(main:HTMLElement):Promise<void> {
     thead.append(tr);const tbody=node("tbody");
     for(const token of feed.tokens) {
       const row=node("tr");
-      for(const value of [String(token.id),token.name,token.role,token.revoked?"已吊销":"有效",token.createdAt])
+      for(const value of [String(token.id),token.name,roleLabel(token.role),token.revoked?"已吊销":"有效",token.createdAt])
         row.append(node("td",value));
       const action=node("td");
       if(!token.revoked){
@@ -862,7 +866,7 @@ const identityHost: IdentityScreenHost = {
 };
 async function identityUsers(main:HTMLElement,host:IdentityScreenHost):Promise<void> {
   const { node, requireData, renderTable } = host;
-  main.append(node("h1","用户管理"));
+  main.append(node("h1","用户与权限"));
   main.append(node("p","状态变更需确认；密码重置将撤销目标用户的已有会话。新用户自动归属当前管理员租户。","muted"));
   const panel=node("section");main.append(panel);
   await requireData(panel,async():Promise<{feed:UsersFeed;forms:IdentityForms}>=>({
@@ -873,7 +877,7 @@ async function identityUsers(main:HTMLElement,host:IdentityScreenHost):Promise<v
       throw Error("invalid_identity_forms");
     panel.replaceChildren(node("p",`当前租户：${feed.tenant}；只显示本租户成员。`,"muted"),
       renderTable(["用户名","角色","状态","创建时间"],
-        feed.users.map(u=>[u.username,u.role,u.disabled?"已禁用":"已启用",u.createdAt.slice(0,10)])));
+        feed.users.map(u=>[u.username,roleLabel(u.role),u.disabled?"已禁用":"已启用",u.createdAt.slice(0,10)])));
     if(host.session()?.principal.role!=="admin"){
       panel.append(node("p","当前账号无用户管理权限。","muted"));return;
     }
