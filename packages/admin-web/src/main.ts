@@ -268,15 +268,18 @@ async function overview(main:HTMLElement):Promise<void> {
       Object.values(result.by_state).some(n=>!Number.isSafeInteger(n)||n<0))
       throw Error("invalid_summary");
     const summaryCards=node("div",undefined,"dashboard-cards");
-    const summaries:readonly (readonly [string,string,string])[]=[
-      ["任务总数",String(result.jobs_total),"all"],
-      ["已完成",result.by_state.Completed===undefined?"未知":String(result.by_state.Completed),"success"],
-      ["运行中",result.by_state.Running===undefined?"未知":String(result.by_state.Running),"running"],
-      ["失败",result.by_state.Failed===undefined?"未知":String(result.by_state.Failed),"failure"],
+    const summaries:readonly (readonly [string,string,string,string])[]=[
+      ["任务总数",String(result.jobs_total),"all","☷"],
+      ["已完成",result.by_state.Completed===undefined?"未知":String(result.by_state.Completed),"success","✓"],
+      ["运行中",result.by_state.Running===undefined?"未知":String(result.by_state.Running),"running","◷"],
+      ["失败",result.by_state.Failed===undefined?"未知":String(result.by_state.Failed),"failure","!"],
     ];
-    for(const [label,value,tone] of summaries){
+    for(const [label,value,tone,icon] of summaries){
       const card=metric(label,value);
       card.classList.add("dashboard-card","dashboard-"+tone);
+      const symbol=node("span",icon,"metric-icon");
+      symbol.setAttribute("aria-hidden","true");
+      card.append(symbol);
       summaryCards.append(card);
     }
     const grids=node("div",undefined,"dashboard-grid");

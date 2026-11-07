@@ -74,10 +74,11 @@ main>.panel:first-of-type{margin-top:0}
 .dashboard{display:grid;gap:14px}
 .dashboard-cards{grid-template-columns:repeat(4,minmax(0,1fr))}
 .dashboard-card{padding:17px 18px 15px;min-height:123px;position:relative;overflow:hidden}
-.dashboard-card:after{content:"";position:absolute;right:17px;top:17px;width:28px;height:28px;background:var(--blue-light);border-radius:9px}
-.dashboard-card.dashboard-success:after{background:#e9f7f1}
-.dashboard-card.dashboard-running:after{background:#f0edff}
-.dashboard-card.dashboard-failure:after{background:#fff0f0}
+.metric-icon{position:absolute;right:17px;top:17px;width:30px;height:30px;border-radius:9px;display:grid;
+ place-items:center;background:var(--blue-light);color:#3766d0;font:800 17px/1 "Segoe UI Symbol",system-ui}
+.dashboard-card.dashboard-success .metric-icon{background:#e9f7f1;color:#15966a}
+.dashboard-card.dashboard-running .metric-icon{background:#f0edff;color:#7658d8}
+.dashboard-card.dashboard-failure .metric-icon{background:#fff0f0;color:#cb4a57}
 .dashboard-card .metric{margin-top:16px;font-size:29px}
 .dashboard-grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(280px,.86fr);gap:14px}
 .distribution-panel,.shortcuts{min-height:260px}
