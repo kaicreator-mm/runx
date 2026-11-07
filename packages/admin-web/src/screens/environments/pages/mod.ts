@@ -219,15 +219,17 @@ export async function renderEnvironmentsScreen(
   const panel = el("section");
   if(view!=="build")root.append(panel);
   let forms: { build: FormDescriptor; create: FormDescriptor; lifecycle: Record<string, FormDescriptor> } | null = null;
-  if(view!=="executions")try {
-    const schemaFeed = await environmentsApi.schema();
-    forms = schemaFeed.forms as { build: FormDescriptor; create: FormDescriptor; lifecycle: Record<string, FormDescriptor> };
-  } catch {
-    forms = null;
+  if (view !== "executions") {
+    try {
+      const schemaFeed = await environmentsApi.schema();
+      forms = schemaFeed.forms as { build: FormDescriptor; create: FormDescriptor; lifecycle: Record<string, FormDescriptor> };
+    } catch {
+      forms = null;
+    }
   }
-  if(view!=="build"){
-  try {
-    const feed = await environmentsApi.list();
+  if (view !== "build") {
+    try {
+      const feed = await environmentsApi.list();
     const projected = projectEnvironmentRows({ environments: feed.environments }, session.principal.tenant);
     if (!projected.ok) throw new ApiFailure(503, projected.code);
     const table = el("table");
@@ -261,13 +263,13 @@ export async function renderEnvironmentsScreen(
     panel.replaceChildren(el("p", `观测于 ${feed.observedAt}`, "muted"));
     const wrap = el("div", undefined, "table-wrap"); wrap.append(table);
     panel.append(wrap);
-  } catch (error) {
-    showError(panel, error instanceof ApiFailure
-      ? `无法读取环境列表（${error.code}）；未知绝不显示为空或成功。`
-      : "环境列表读取失败；未知绝不显示为空或成功。");
+    } catch (error) {
+      showError(panel, error instanceof ApiFailure
+        ? `无法读取环境列表（${error.code}）；未知绝不显示为空或成功。`
+        : "环境列表读取失败；未知绝不显示为空或成功。");
+    }
   }
-  }
-  if(view==="executions")return;
+  if (view === "executions") return;
   if (session.principal.role === "viewer") {
     root.append(el("p", "当前角色为只读，不能创建或变更环境。", "muted"));
     return;

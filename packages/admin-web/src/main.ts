@@ -83,6 +83,14 @@ function metric(label:string,value:string):HTMLElement {
   c.append(node("span",label,"muted"),node("p",value,"metric"));
   return c;
 }
+const JOB_STATE_LABELS:Readonly<Record<string,string>>={
+  Queued:"排队中",Placing:"正在放置",Acquiring:"正在申请资源",
+  Preparing:"准备中",Running:"运行中",Collecting:"收集中",
+  Completed:"已完成",Failed:"失败",Interrupted:"已中断",Cancelled:"已取消",
+};
+function jobStateLabel(state:string):string {
+  return JOB_STATE_LABELS[state]??("未知状态（"+state+"）");
+}
 function loginView(message=""):void {
   session=null;
   const box=node("section",undefined,"panel login");
@@ -290,7 +298,7 @@ async function overview(main:HTMLElement):Promise<void> {
         bar.append(segment);
       }
       const entry=node("span",undefined,"legend-entry");
-      entry.append(node("i",undefined,"legend-dot state-"+kind),node("span",state+"："+count));
+      entry.append(node("i",undefined,"legend-dot state-"+kind),node("span",jobStateLabel(state)+"："+count));
       legend.append(entry);
     }
     if(!parts.length)legend.append(node("span","服务端未返回状态条目","muted"));
@@ -323,7 +331,7 @@ async function overview(main:HTMLElement):Promise<void> {
     if(!Array.isArray(feed.jobs)||!feed.observedAt)throw Error("invalid_jobs");
     const display=feed.jobs.slice(0,6);
     const table=renderTable(["任务 ID","状态","创建时间","操作"],
-      display.map(job=>[job.id,job.state,job.createdAt??"未知",""]));
+      display.map(job=>[job.id,jobStateLabel(job.state),job.createdAt??"未知",""]));
     const rows=table.querySelectorAll<HTMLTableRowElement>("tbody tr");
     for(const [i,job] of display.entries()){
       const cell=rows[i]?.lastElementChild;
@@ -335,21 +343,21 @@ async function overview(main:HTMLElement):Promise<void> {
       });
       cell.append(button);
     }
-    recent.replaceChildren(node("div","按服务端返回顺序显示 · 观测于 "+feed.observedAt,"muted"),table);
+    recent.replaceChildren(node("h2","任务记录"),node("p","按服务端返回顺序显示 · 观测于 "+feed.observedAt,"muted"),table);
   });
 }
 async function jobs(main:HTMLElement):Promise<void> {
   main.append(node("h1","任务列表"));
   const select=node("select");select.setAttribute("aria-label","按任务状态筛选");
   select.append(new Option("全部状态",""));
-  for(const s of ["Queued","Placing","Acquiring","Preparing","Running","Collecting","Completed","Failed","Interrupted","Cancelled"])select.add(new Option(s,s));
+  for(const s of ["Queued","Placing","Acquiring","Preparing","Running","Collecting","Completed","Failed","Interrupted","Cancelled"])select.add(new Option(jobStateLabel(s),s));
   const content=node("section");
   const controls=node("div",undefined,"panel");controls.append(node("label","状态筛选 "),select);
   main.append(controls,content);
   const draw=async()=>requireData<JobFeed>(content,()=>api.jobs(select.value),data=>{
     if(!Array.isArray(data.jobs))throw Error("invalid_jobs");
     const table=renderTable(["任务 ID","状态","创建时间","操作"],
-      data.jobs.map(j=>[j.id,j.state,j.createdAt??"未知",""]));
+      data.jobs.map(j=>[j.id,jobStateLabel(j.state),j.createdAt??"未知",""]));
     const rows=table.querySelectorAll<HTMLTableRowElement>("tbody tr");
     for(const [i,job] of data.jobs.entries()){
       const cell=rows[i]?.lastElementChild;
@@ -380,7 +388,7 @@ async function jobDetail(main:HTMLElement,id:string):Promise<void> {
     current=feed;
     const j=feed.job;
     detail.replaceChildren(node("h2",j.id),
-      metric("状态",j.state),
+      metric("状态",jobStateLabel(j.state)),
       metric("尝试次数",j.attempt===null?"未知":String(j.attempt)),
       metric("创建时间",j.createdAt??"未知"),
       metric("最近更新",j.updatedAt??"未知"),

@@ -39,7 +39,7 @@ describe("SEP04-I standalone Admin-Web navigation and module serving",()=>{
       'executionView?"executions":view==="build"?"build":"instances"',
     ])expect(main).toContain(fragment);
     expect(env).toContain('root.append(view==="build"?buildPanel:createPanel)');
-    expect(env).toContain('if(view==="executions")return;');
+    expect(env).toContain('if (view === "executions") return;');
     expect(main).toContain('if(item.href===active');
     expect(css).toContain("--navy:#14243d");
     expect(css).toContain(".dashboard-cards");
