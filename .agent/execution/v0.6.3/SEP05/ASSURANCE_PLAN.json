@@ -1,0 +1,166 @@
+{
+  "protocol_version": "ai-dev-assurance/v2",
+  "owner_family": "assurance-plan",
+  "predecessor_protocol_version": "ai-dev-assurance/v1",
+  "assurance_plan_id": "runx-v063-sep05-assurance-b77ca485-r1",
+  "operation_id": "runx-v063-sep05-jit-b77ca485-r1",
+  "subject_ref": "kaicreator-mm/runx#732 (SEP05)",
+  "subject_identity_ref": "sha:b77ca485408cd010cd5c68473eb7f6f2f73237e5",
+  "identity_binding": "exact-sha",
+  "finding_disposition_policy": "p2-explicit-p3-optional",
+  "finding_carry_forward_policy": "unresolved-valid-findings-carry-forward",
+  "activities": [
+    {
+      "assurance_id": "SEP05-PREFLIGHT",
+      "kind": "validation",
+      "policy": "required",
+      "mode": "executable-validation",
+      "coverage": [
+        "Node>=24 syntax/AST preflight and pnpm preflight:admin-web; Admin and Admin-Web typechecks must exit 0 before CI."
+      ],
+      "independence": {"context":"none","model":"none","executor":"none","evidence":"required"},
+      "depends_on": [],
+      "collaboration_selected": false
+    },
+    {
+      "assurance_id": "SEP05-PARITY-TESTS",
+      "kind": "validation",
+      "policy": "required",
+      "mode": "executable-validation",
+      "coverage": [
+        "Reconcile every one of the 98 legacy verb/path routes to NEW_UI_SCREEN, PRESERVED_PUBLIC_JSON_API, COMPATIBILITY_API_WITH_SUNSET or OWNER_APPROVED_RETIREMENT; no unclassified route.",
+        "Keep all 98 legacy behavioral/security oracles unchanged until each route has an explicit disposition; verify the exact successor route inventory and zero orphan navigation/deep links.",
+        "Verify root/login/deep links serve the standalone Admin-Web shell, /api/** stays JSON-only, and no legacy SSR presentation is exposed.",
+        "Run focused auth/session/LoginGuard/RBAC/CSRF/tenant/CP/audit/secret/idempotency and dynamic-form security negatives, complete @ecf/admin and @ecf/admin-web suites, and Admin-Web build."
+      ],
+      "independence": {"context":"none","model":"none","executor":"none","evidence":"required"},
+      "depends_on": ["SEP05-PREFLIGHT"],
+      "collaboration_selected": false
+    },
+    {
+      "assurance_id": "SEP05-INDEPENDENT-REVIEW",
+      "kind": "review",
+      "policy": "required",
+      "mode": "single-independent",
+      "coverage": [
+        "Independent exact-SHA review of the final SEP05 candidate, every changed path against the frozen Task Pack, all 98 legacy route dispositions, API-only preservation, auth/session/security behavior, SPA deep-link routing and absence of legacy SSR presentation."
+      ],
+      "independence": {"context":"required","model":"none","executor":"required","evidence":"required"},
+      "depends_on": ["SEP05-PARITY-TESTS"],
+      "collaboration_selected": false
+    },
+    {
+      "assurance_id": "SEP05-WOODPECKER",
+      "kind": "validation",
+      "policy": "required",
+      "mode": "executable-validation",
+      "coverage": [
+        "Self-hosted Woodpecker v0.6.3 Admin parity workflow SUCCESS on the exact final candidate SHA; no GitHub Actions and no sibling workflow failure may be hidden."
+      ],
+      "independence": {"context":"none","model":"none","executor":"none","evidence":"required"},
+      "depends_on": ["SEP05-INDEPENDENT-REVIEW"],
+      "collaboration_selected": false
+    },
+    {
+      "assurance_id": "SEP05-REAL-BROWSER-E3",
+      "kind": "validation",
+      "policy": "required",
+      "mode": "executable-validation",
+      "coverage": [
+        "After Web source, exact-SHA review and Woodpecker closure, use a separate local real-browser/host session to verify root/login/deep-link refresh, session/RBAC/CSRF behavior, JSON non-fallback, image/job forms and absence of old SSR UI."
+      ],
+      "independence": {"context":"required","model":"none","executor":"required","evidence":"required"},
+      "depends_on": ["SEP05-WOODPECKER"],
+      "collaboration_selected": false
+    }
+  ],
+  "assurance_floor": {
+    "composition": "owner-scoped-conjunctive-floor",
+    "requirements": [
+      {"requirement_id":"SEP05-PREFLIGHT","owner_ref":"kaicreator-mm/runx#725@6569657153; kaicreator-mm/runx#725@6569708413#SEP05","gate_ref":"node24-admin-web-preflight","policy":"required","strength_ref":"SEP05:preflight:required"},
+      {"requirement_id":"SEP05-PARITY-TESTS","owner_ref":"kaicreator-mm/runx#725@6569657153; kaicreator-mm/runx#725@6569708413#SEP05","gate_ref":"98-legacy-route-parity-and-full-tests-build","policy":"required","strength_ref":"SEP05:route-parity-tests:required"},
+      {"requirement_id":"SEP05-INDEPENDENT-REVIEW","owner_ref":"kaicreator-mm/runx#725@6569657153; kaicreator-mm/runx#725@6569708413#SEP05","gate_ref":"independent-exact-sha-review","policy":"required","strength_ref":"SEP05:review:required"},
+      {"requirement_id":"SEP05-WOODPECKER","owner_ref":"kaicreator-mm/runx#725@6569657153; kaicreator-mm/runx#725@6569708413#SEP05","gate_ref":"self-hosted-woodpecker-admin-parity-exact-sha","policy":"required","strength_ref":"SEP05:woodpecker:required"},
+      {"requirement_id":"SEP05-REAL-BROWSER-E3","owner_ref":"kaicreator-mm/runx#725@6569657153; kaicreator-mm/runx#725@6569708413#SEP05","gate_ref":"final-local-real-browser-e3","policy":"required","strength_ref":"SEP05:browser-e3:required"}
+    ]
+  },
+  "concern_resolutions": [
+    {
+      "concern_id":"SEP05-PREFLIGHT","owner_ref":"kaicreator-mm/runx#725@6569657153; kaicreator-mm/runx#725@6569708413#SEP05","gate_ref":"node24-admin-web-preflight","baseline_requirement_ref":"SEP05-PREFLIGHT",
+      "owner_permission":{"decision":"DENY_REDUCTION","authority_ref":"kaicreator-mm/runx#725@6569657153","currentness_ref":"version/v0.6.3@b77ca485408cd010cd5c68473eb7f6f2f73237e5"},
+      "predicate_proofs":[],"resolution":"BASELINE","selected_requirement_ref":"SEP05-PREFLIGHT","currentness_ref":"version/v0.6.3@b77ca485408cd010cd5c68473eb7f6f2f73237e5"
+    },
+    {
+      "concern_id":"SEP05-PARITY-TESTS","owner_ref":"kaicreator-mm/runx#725@6569657153; kaicreator-mm/runx#725@6569708413#SEP05","gate_ref":"98-legacy-route-parity-and-full-tests-build","baseline_requirement_ref":"SEP05-PARITY-TESTS",
+      "owner_permission":{"decision":"DENY_REDUCTION","authority_ref":"kaicreator-mm/runx#725@6569657153","currentness_ref":"version/v0.6.3@b77ca485408cd010cd5c68473eb7f6f2f73237e5"},
+      "predicate_proofs":[],"resolution":"BASELINE","selected_requirement_ref":"SEP05-PARITY-TESTS","currentness_ref":"version/v0.6.3@b77ca485408cd010cd5c68473eb7f6f2f73237e5"
+    },
+    {
+      "concern_id":"SEP05-INDEPENDENT-REVIEW","owner_ref":"kaicreator-mm/runx#725@6569657153; kaicreator-mm/runx#725@6569708413#SEP05","gate_ref":"independent-exact-sha-review","baseline_requirement_ref":"SEP05-INDEPENDENT-REVIEW",
+      "owner_permission":{"decision":"DENY_REDUCTION","authority_ref":"kaicreator-mm/runx#725@6569657153","currentness_ref":"version/v0.6.3@b77ca485408cd010cd5c68473eb7f6f2f73237e5"},
+      "predicate_proofs":[],"resolution":"BASELINE","selected_requirement_ref":"SEP05-INDEPENDENT-REVIEW","currentness_ref":"version/v0.6.3@b77ca485408cd010cd5c68473eb7f6f2f73237e5"
+    },
+    {
+      "concern_id":"SEP05-WOODPECKER","owner_ref":"kaicreator-mm/runx#725@6569657153; kaicreator-mm/runx#725@6569708413#SEP05","gate_ref":"self-hosted-woodpecker-admin-parity-exact-sha","baseline_requirement_ref":"SEP05-WOODPECKER",
+      "owner_permission":{"decision":"DENY_REDUCTION","authority_ref":"kaicreator-mm/runx#725@6569657153","currentness_ref":"version/v0.6.3@b77ca485408cd010cd5c68473eb7f6f2f73237e5"},
+      "predicate_proofs":[],"resolution":"BASELINE","selected_requirement_ref":"SEP05-WOODPECKER","currentness_ref":"version/v0.6.3@b77ca485408cd010cd5c68473eb7f6f2f73237e5"
+    },
+    {
+      "concern_id":"SEP05-REAL-BROWSER-E3","owner_ref":"kaicreator-mm/runx#725@6569657153; kaicreator-mm/runx#725@6569708413#SEP05","gate_ref":"final-local-real-browser-e3","baseline_requirement_ref":"SEP05-REAL-BROWSER-E3",
+      "owner_permission":{"decision":"DENY_REDUCTION","authority_ref":"kaicreator-mm/runx#725@6569657153","currentness_ref":"version/v0.6.3@b77ca485408cd010cd5c68473eb7f6f2f73237e5"},
+      "predicate_proofs":[],"resolution":"BASELINE","selected_requirement_ref":"SEP05-REAL-BROWSER-E3","currentness_ref":"version/v0.6.3@b77ca485408cd010cd5c68473eb7f6f2f73237e5"
+    }
+  ],
+  "cross_owner_composition": {
+    "policy": "conjunctive-no-cancellation",
+    "concern_resolution_refs": ["SEP05-PREFLIGHT","SEP05-PARITY-TESTS","SEP05-INDEPENDENT-REVIEW","SEP05-WOODPECKER","SEP05-REAL-BROWSER-E3"],
+    "cancellation_allowed": false
+  },
+  "selected_path": {
+    "rule": "floor-or-stronger-after-valid-owner-reductions",
+    "selected_requirement_refs": ["SEP05-PREFLIGHT","SEP05-PARITY-TESTS","SEP05-INDEPENDENT-REVIEW","SEP05-WOODPECKER","SEP05-REAL-BROWSER-E3"],
+    "relation_to_floor": "SATISFIES_FLOOR"
+  },
+  "currentness_binding": {
+    "rule": "all-components-exact-current",
+    "subject_identity_ref": "sha:b77ca485408cd010cd5c68473eb7f6f2f73237e5",
+    "owner_authority_refs": [
+      "kaicreator-mm/runx#725@6569657153",
+      "kaicreator-mm/runx#725@6569401168",
+      "kaicreator-mm/runx#725@6569412738",
+      "kaicreator-mm/runx#725@6569708413#SEP05",
+      "kaicreator-mm/runx#725@6569718591",
+      "gitblob:c19fa9b15e3368b44bf34d4353bdf1922821d198",
+      "gitblob:7bab1ad79293d65ed9b82c3023dcced43d3f4d14",
+      "gitblob:72fbe41dfea00868ac7917426818eb43e87480c3",
+      "runx:.dev-standard/VERSION@gitblob:27c31b0835075af6c66cc42ea868f1d12dcfd225",
+      "kaicreator-mm/ai-development-standard@2c395c55569fe2edf3f4135f12d3d069e526d0b7"
+    ],
+    "owner_authority_digest": "gitblob:be1bd59997c0ed4c5a005b9b60308324e0cf9a54",
+    "proof_input_refs": [
+      "version/v0.6.3@b77ca485408cd010cd5c68473eb7f6f2f73237e5",
+      "kaicreator-mm/runx#760@6633473338",
+      "kaicreator-mm/runx#725@6570433642",
+      "woodpecker:Build#331@b77ca485408cd010cd5c68473eb7f6f2f73237e5=FAILURE",
+      "kaicreator-mm/runx#732@6635501705",
+      "kaicreator-mm/runx#631@6635510603",
+      "runx:.dev-standard/VERSION@gitblob:27c31b0835075af6c66cc42ea868f1d12dcfd225"
+    ],
+    "proof_input_digest": "gitblob:3c4643cc1c1c00e9b8ac385740e5d46c96a0d221",
+    "task_pack_ref": "kaicreator-mm/runx#725@6569708413#SEP05",
+    "task_pack_digest": "gitblob:7bab1ad79293d65ed9b82c3023dcced43d3f4d14",
+    "release_decision_refs": [],
+    "release_decision_digest": "gitblob:0637a088a01e8ddab3bf3fa98dbe804cbde1a0dc",
+    "unresolved_finding_refs": [],
+    "unresolved_finding_digest": "gitblob:0637a088a01e8ddab3bf3fa98dbe804cbde1a0dc",
+    "binding_digest": "gitblob:e52d1302680a31dc6fe72606eaceb265f698f79c",
+    "state": "CURRENT"
+  },
+  "aggregation": {
+    "policy": "finding-union-blocker-dominance",
+    "blocker_resolution": "unresolved-valid-blocker-dominates",
+    "majority_vote_for_correctness": false,
+    "conflict_route": "BLOCKED; route authority or architecture contradiction to Owner; never last-writer-wins"
+  },
+  "completion_predicate": "SEP05 is DONE only when all 98 legacy routes have one explicit frozen disposition; every non-retired browser journey is reachable in standalone Admin-Web; all required JSON/public APIs remain JSON-only and never SPA-fallback; no legacy SSR presentation remains mounted; authentication/session/LoginGuard/RBAC/CSRF/tenant/CP/audit/secret/idempotency and all 98 behavioral/security oracles pass unchanged; successor route inventory and no-orphan-link checks pass; Node>=24 preflight, focused and full Admin/Admin-Web tests and build pass; self-hosted Woodpecker Admin parity is SUCCESS on the exact final SHA; independent exact-SHA Review PASS; final separate local real-browser/host E3 passes; accepted Claim is terminal/released and all P0/P1 findings are closed with P2 explicitly dispositioned. No main merge, release, tag, deployment, GitHub Actions or unapproved cloud/host effect."
+}

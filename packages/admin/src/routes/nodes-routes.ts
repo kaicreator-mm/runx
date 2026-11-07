@@ -11,6 +11,8 @@ import type { AdminRouteRegistrar, LeaseLike } from "../server-context.ts";
 
 export const registerNodeRoutes: AdminRouteRegistrar = (app, ctx) => {
   const { runtime, cp, requireRole, tenantFilter, page, csrfField, audit } = ctx;
+  const wantsJson = (req: { headers: { accept?: string } }): boolean =>
+    req.headers.accept?.toLowerCase().includes("application/json") === true;
 
   // ---- 节点：固定池节点 + 本机 Agent（dev）----------------------------------------
 
@@ -21,6 +23,15 @@ export const registerNodeRoutes: AdminRouteRegistrar = (app, ctx) => {
   app.get("/nodes", async (req, reply) => {
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
+    if (wantsJson(req) || ctx.config.enableAdminWebShell) {
+      reply.header("cache-control", "no-store");
+      if (!runtime.localNodes) return reply.send({ ok: true, available: false, nodes: null });
+      try {
+        return reply.send({ ok: true, available: true, nodes: runtime.localNodes.list() });
+      } catch {
+        return reply.status(503).send({ ok: false, error: { code: "local_nodes_unavailable" } });
+      }
+    }
     const q = req.query as Record<string, string>;
     const tenant = tenantFilter(auth);
     // S01 (#275 F293-01): a CP outage on the lease feed fails closed with an
@@ -136,33 +147,57 @@ export const registerNodeRoutes: AdminRouteRegistrar = (app, ctx) => {
   app.post("/nodes/start", async (req, reply) => {
     const auth = requireRole("operator")(req, reply);
     if (!auth) return reply;
+    const json = wantsJson(req);
     if (!runtime.localNodes) return reply.status(404).send({ error: { code: "not_found", message: "dev runtime not injected" } });
-    const body = (req.body ?? {}) as Record<string, string>;
-    const cpu = Number(body.cpu);
-    const memoryGib = Number(body.memory_gib);
-    if (!body.node_id || !Number.isInteger(cpu) || cpu < 1 || !(memoryGib > 0)) {
-      return reply.redirect("/nodes?err=" + encodeURIComponent("参数无效：node_id 必填，CPU ≥1 整数，内存 >0"));
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const cpuRaw = body.cpu;
+    const memoryRaw = body.memory_gib;
+    const cpu = typeof cpuRaw === "number" ? cpuRaw :
+      typeof cpuRaw === "string" && /^\d+$/.test(cpuRaw) ? Number(cpuRaw) : Number.NaN;
+    const memoryGib = typeof memoryRaw === "number" ? memoryRaw :
+      typeof memoryRaw === "string" && /^\d+(?:\.\d+)?$/.test(memoryRaw) ? Number(memoryRaw) : Number.NaN;
+    const nodeId = typeof body.node_id === "string" ? body.node_id : "";
+    const arch = typeof body.arch === "string" ? body.arch.trim() : "";
+    if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(nodeId) || nodeId === "." || nodeId === ".." ||
+        !Number.isSafeInteger(cpu) || cpu < 1 || cpu > 128 ||
+        !Number.isFinite(memoryGib) || memoryGib < 0.5 || memoryGib > 512 ||
+        (arch !== "" && !/^[A-Za-z0-9_.-]{1,64}$/.test(arch))) {
+      return json
+        ? reply.status(422).send({ ok: false, error: { code: "invalid_local_node" } })
+        : reply.redirect("/nodes?err=" + encodeURIComponent("参数无效：节点 ID、CPU（1–128）、内存（0.5–512 GiB）或架构无效"));
     }
     try {
-      const n = await runtime.localNodes.start({ node_id: body.node_id, cpu, memory_gib: memoryGib, arch: body.arch || undefined });
+      const n = await runtime.localNodes.start({ node_id: nodeId, cpu, memory_gib: memoryGib, arch: arch || undefined });
       audit(auth, "node.start", n.node_id, `本机节点已启动（${n.cpu}C/${n.memory_gib}G）`);
-      return reply.redirect("/nodes?ok=" + encodeURIComponent(`节点 ${n.node_id} 已启动（${n.cpu}C/${n.memory_gib}G）`));
+      return json ? reply.send({ ok: true, accepted: true, node: n })
+        : reply.redirect("/nodes?ok=" + encodeURIComponent(`节点 ${n.node_id} 已启动（${n.cpu}C/${n.memory_gib}G）`));
     } catch (err) {
-      return reply.redirect("/nodes?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+      return json
+        ? reply.status(500).send({ ok: false, error: { code: "local_node_start_failed" } })
+        : reply.redirect("/nodes?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
     }
   });
 
   app.post("/nodes/:id/stop", async (req, reply) => {
     const auth = requireRole("operator")(req, reply);
     if (!auth) return reply;
+    const json = wantsJson(req);
     if (!runtime.localNodes) return reply.status(404).send({ error: { code: "not_found", message: "dev runtime not injected" } });
     const id = (req.params as { id: string }).id;
+    if (!/^[A-Za-z0-9_.:-]{1,128}$/.test(id) || id === "." || id === "..") {
+      return json
+        ? reply.status(422).send({ ok: false, error: { code: "invalid_local_node_id" } })
+        : reply.redirect("/nodes?err=" + encodeURIComponent("节点 ID 无效"));
+    }
     try {
       await runtime.localNodes.stop(id);
       audit(auth, "node.stop", id, "本机节点已停止");
-      return reply.redirect("/nodes?ok=" + encodeURIComponent(`节点 ${id} 的 Agent 已停止`));
+      return json ? reply.send({ ok: true, accepted: true, nodeId: id })
+        : reply.redirect("/nodes?ok=" + encodeURIComponent(`节点 ${id} 的 Agent 已停止`));
     } catch (err) {
-      return reply.redirect("/nodes?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
+      return json
+        ? reply.status(500).send({ ok: false, error: { code: "local_node_stop_failed" } })
+        : reply.redirect("/nodes?err=" + encodeURIComponent(err instanceof Error ? err.message : String(err)));
     }
   });
 };

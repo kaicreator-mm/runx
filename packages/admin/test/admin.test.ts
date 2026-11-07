@@ -807,7 +807,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
     }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
       { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "img.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-      { nodeImages: handle },
+      { nodeImages: handle, providers: [{ name: "aliyun", real: true }] },
     );
     try {
       await app.ready();
@@ -1087,6 +1087,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       {
         selfTest: async () => {
           calls.push(1);
+          if (calls.length === 2) throw new Error("<script>secret</script>");
           return { pass: true, checks: [{ name: "ac1_fixed_pool", pass: true, detail: "job completed" }] };
         },
       },
@@ -1098,10 +1099,18 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       expect(page.statusCode).toBe(200);
       expect(page.body).toContain("运行自检");
 
-      const run = await app.inject({ method: "POST", url: "/selftest", headers: { cookie }, payload: { _csrf: csrf } });
+      const run = await app.inject({ method: "POST", url: "/selftest", headers: { cookie, accept: "text/html" }, payload: { _csrf: csrf } });
       expect(run.statusCode).toBe(200);
+      expect(run.headers["content-type"]).toContain("text/html");
+      expect(run.body).toContain("自检结果");
       expect(run.body).toContain("ac1_fixed_pool");
-      expect(calls).toHaveLength(1);
+
+      const failed = await app.inject({ method: "POST", url: "/selftest", headers: { cookie, accept: "text/html" }, payload: { _csrf: csrf } });
+      expect(failed.statusCode).toBe(200);
+      expect(failed.headers["content-type"]).toContain("text/html");
+      expect(failed.body).toContain("&lt;script&gt;secret&lt;/script&gt;");
+      expect(failed.body).not.toContain("<script>secret</script>");
+      expect(calls).toHaveLength(2);
     } finally {
       store.close();
       await app.close();

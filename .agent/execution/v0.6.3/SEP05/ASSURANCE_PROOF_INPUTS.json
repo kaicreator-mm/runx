@@ -1,0 +1,56 @@
+{
+  "schema": "runx-assurance-proof-inputs/v1",
+  "readback_date": "2026-11-05",
+  "subject": {
+    "branch": "version/v0.6.3",
+    "commit_sha": "b77ca485408cd010cd5c68473eb7f6f2f73237e5",
+    "tree_sha": "a5e73be7265c7e606d294340c9b58a1d9a663e13",
+    "branch_compare": "identical"
+  },
+  "dependency": {
+    "task_issue": "#760",
+    "task_id": "SEP04-I",
+    "state": "closed",
+    "merge_sha": "c2730c25d5c7f8112a1b15504017f0579d6430e0",
+    "tree_sha": "3603a77cc45c233a1e7e98118340053653224c04",
+    "completion_receipt": "kaicreator-mm/runx#760@6633473338",
+    "native_dependency_receipt": "kaicreator-mm/runx#725@6570433642",
+    "sep05_blocked_by": ["#760"]
+  },
+  "version_gate": {
+    "woodpecker_build": 331,
+    "exact_commit_sha": "b77ca485408cd010cd5c68473eb7f6f2f73237e5",
+    "result": "FAILURE",
+    "status_context": "ci/woodpecker/push/v06-release-regression",
+    "pipeline_url": "https://ci.kaicreator.com/repos/29/pipeline/331/1",
+    "triage_issue": "kaicreator-mm/runx#778@6635400611",
+    "triage_state": "READY_NO_LOCAL_RESULT_YET",
+    "disposition": "Known current version-level failure; do not infer C02-A source defect and do not claim aggregate PASS. SEP05 work is an independent task with its own exact-base gates."
+  },
+  "route_audit": {
+    "ref": "kaicreator-mm/runx#732@6635501705",
+    "legacy_route_inventory": 98,
+    "successor_json_routes": 66,
+    "identified_gaps": [
+      "Job-from-Revision create UI",
+      "legacy deep-link aliases",
+      "production static Admin-Web composition",
+      "image build/bake UI and route disposition",
+      "dev-only selftest/local-node/market control disposition"
+    ],
+    "retirement_policy": "No SSR presentation deletion until every legacy route has an explicit NEW_UI_SCREEN, PRESERVED_PUBLIC_JSON_API, COMPATIBILITY_API_WITH_SUNSET or OWNER_APPROVED_RETIREMENT disposition."
+  },
+  "project_pin": {
+    "path": ".dev-standard/VERSION",
+    "blob_sha": "27c31b0835075af6c66cc42ea868f1d12dcfd225",
+    "version": "4.18.0",
+    "revision": "2c395c55569fe2edf3f4135f12d3d069e526d0b7"
+  },
+  "native_dependencies": {
+    "receipt": "kaicreator-mm/runx#725@6570433642",
+    "sep05": {"blocked_by":["#760"],"blocker_state":"DONE"},
+    "sep04_i": {"state":"DONE","completion_ref":"kaicreator-mm/runx#760@6633473338"},
+    "full_admin_web_subdag_edges": "9/9 read back"
+  },
+  "currentness_note": "All subject, owner, Task Pack, dependency and proof references are exact/current as read back on 2026-11-05. Build #331 FAILURE is explicitly included as a current adverse gate fact; currentness does not convert it to PASS or suppress it."
+}

@@ -1,6 +1,6 @@
-# Admin-Web — runx v0.6.3（唯一新界面）
+# Admin-Web — runx v0.6.3（唯一浏览器界面）
 
-此包是独立构建的浏览器前端，**不导入任何 `@ecf/admin` SSR、控制面、数据库、Node 服务端或 Provider 源码**。浏览器仅访问同源 `/api/v1/**` 和 `/api/v2/admin/**` JSON API。
+Admin-Web 是独立构建的浏览器前端。它不导入 Admin SSR、控制面、数据库、Node 服务端或 Provider 实现；浏览器通过同源请求访问既有 JSON/API 权限边界。Admin 后端仍独占身份、角色、租户、CSRF、审计、操作执行与资源状态。
 
 ## 构建 / 验证（Windows / Linux，Node ≥24）
 
@@ -11,41 +11,48 @@ pnpm install --frozen-lockfile
 pnpm --filter @ecf/admin-web typecheck
 pnpm --filter @ecf/admin-web test
 pnpm --filter @ecf/admin-web build
-pnpm --filter @ecf/admin-web dev:serve  # 开发/验收：127.0.0.1:8790，/api/** 同源代理到 127.0.0.1:8788
+pnpm --filter @ecf/admin-web dev:serve
 ```
 
-静态资源输出到 `packages/admin-web/dist/`：`index.html`、`main.js`、`api.js`、`form.js`、`app.css`。这是一套新 UI，并没有兼容旧 Admin HTML 的渲染代码。
+构建产物位于 `packages/admin-web/dist/`，包含 `index.html`、`app.css`、`main.js` 和其模块依赖。
 
-## 部署契约
+## Admin 同源生产组合
 
-- 自带的 `dev:serve` 在本机只监听 127.0.0.1，静态路由仅开放 `/`、`/jobs`、`/resources`、`/environments`、`/executions`、`/capabilities`、`/settings`、`/tokens`、`/integrations`、`/audit`，旧 SSR 页面一律 404；`/api/**` 转发到本机 Admin API，携带同源 Cookie 和严格 CSP。它用于验证，**不是生产 TLS 终结器**。
-- 浏览器以一个**同源**站点加载静态资源，并将 `/api/**` 原样反向代理至现有 `@ecf/admin` JSON 后端；不要开启跨域携带 Cookie 的 CORS。
-- Admin 后端仅信任 loopback 代理的 `X-Forwarded-For` / `X-Forwarded-Proto`；后端不得绕过可信代理直接暴露。随附 `serve.mjs` 仅是 loopback HTTP 开发/验证服务器：它记录直接 socket peer，并按自身 HTTP 连接写入 protocol，不承担公网 TLS 终止或原始客户端 IP 传递。生产必须使用独立 TLS edge proxy，覆盖并清洗客户端提交的转发头，将可信客户端 IP 与外部 HTTPS scheme 写入转发头，再通过 loopback 连接 Admin 后端。会话 Cookie 的 Secure 属性依赖该可信 HTTPS protocol。
-- 对 `/api/**` 不做 SPA 回退，也不返回旧 HTML 或登录跳转：必须是 JSON 401/403/503。
-- 上文列出的明确前端路径才允许 SPA 回退到 `index.html`；旧版 HTML 路由必须在正式切换完成后**下线**。
-- 为前端配置至少 `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'`，并启用 HTTPS、SameSite/HttpOnly/Secure Cookie。源代码没有任何内联事件处理程序或运行时任意 HTML 注入。
-- 默认状态未知或 CP 不可用时显示错误，不将其渲染为健康/空集合；未完成 API 的菜单显示不可用，不链接到旧 UI。
+- Admin 进程设置 `ECF_ADMIN_WEB_JSON=1` 后，同时启用 successor JSON routes 与 Admin-Web 静态 shell。默认静态目录为 `packages/admin-web/dist/`；需要时可通过可信进程配置 `ECF_ADMIN_WEB_DIST_DIR` 指定，不接受请求参数覆盖。
+- Admin Fastify 在同一 origin 直接提供静态文件和 SPA shell。启用 shell 时，legacy SSR 页面 GET handler 不再注册，transitional `uiRouter` 也不再注册；仅保留 `/market`、`/nodes`、`/selftest` 三个 JSON-only 兼容读取以及 41 条受原有安全边界约束的 POST 兼容动作。浏览器 GET 由 Admin-Web 接管。
+- `/api`、`/api/**` 永不进入 SPA fallback，继续由现有 JSON/API registrars 处理；未知 API 路径保持 API 404。
+- `GET /market`、`GET /nodes`、`GET /selftest` 仅在 `Accept: application/json` 时进入受保护的兼容读取；普通浏览器导航返回 Admin-Web shell。对应 POST 仍使用原有 RBAC、session/CSRF 与审计权威，并以 JSON 响应供 Admin-Web 使用。
+- `POST /images/build` 与 `POST /images/bake-full` 保留为有明确 sunset 条件的兼容动作。Admin-Web 使用同源表单、会话 CSRF、管理员角色检查和显式费用确认；构建候选仅从当前租户可见的 Bound/Active lease 读取，服务端仍重新验证，不创建第二套云操作 authority。
+- `dev:serve` 仍是 loopback 开发/验收服务器，不是生产 TLS 终结器。它只代理 `/api`、`/api/**` 与一组显式 allowlist 的同源兼容请求：`/market`、`/nodes`、`/selftest` 的 JSON 读取，市场轮询/本机节点/selftest 的受保护 POST，以及 `/images/build`、`/images/bake-full` 两个 CSRF 表单动作；普通 HTML 导航仍只返回 Admin-Web shell，不代理旧 SSR 页面或直接访问 CP。生产继续使用受信任的 TLS edge proxy；不得开启跨域携带 Cookie 的 CORS。Admin 后端只信任 loopback 代理的转发头。
+- 静态响应使用严格 CSP、`no-store`、`nosniff` 与同源 referrer policy。缺少构建产物时返回明确 503，不回退到旧 SSR。
 
-## Auth / JSON 边界
+## 98 条 legacy route disposition
 
-- `POST /api/v2/admin/login`：同一 LoginGuard、scrypt 和 HttpOnly 会话，输入 JSON，只返回 `{ok:true}`，不返回密码/会话值；必须提供与可信请求 Host/Protocol 完全匹配的 Origin，缺失或跨源均拒绝。
-- `GET /api/v2/admin/bootstrap`：服务端身份、角色、租户、是否具有交互式会话和会话 CSRF；`no-store`。
-- `POST /api/v2/admin/logout`：同一会话 CSRF 验证，销毁 session。
-- `GET /api/v2/admin/jobs`：控制面只读、租户限定、按状态筛选、CP 响应 schema/归属必须可验证；不可用返回 JSON 503。
-- `GET /api/v2/admin/capabilities`：只读、租户匹配的真实 v0.6 投影，UNKNOWN 不能当健康。
-- `GET /api/v2/admin/summary`：从真实 CP 列表筛选并校验所有结果的租户归属，未知/失败返回 503，不造零。
-- `GET/POST /api/v2/admin/settings/defaults`：动态设置表单描述、已配置 Provider 选项、CSRF/管理员写入、失效 Provider 明确确认及后端审计。
-- `GET /api/v2/admin/leases`：只展示当前租户可验证的租约；缺失租户/不完整 CP 响应时拒绝。
-- `GET/POST /api/v2/admin/tokens` 和 `POST /api/v2/admin/tokens/:id/revoke`：受控签发、一次性令牌明文和租户内撤销。
-- `GET /api/v2/admin/audit`：管理员限定的真实审计列表。
-- `GET /api/v2/admin/woodpecker/status`：只读、无密钥的 CI 配置/扩缩容摘要；Lease 状态保持 UNKNOWN。
-- `GET /api/v1/environments`（API002）：复用既有签名与 tenant-bound 语义，新前端展示环境及执行入口的只读列表。
+`src/legacy-route-dispositions.ts` 是冻结 98 条 verb/path oracle 的显式一对一处置清单，并由测试与 `packages/admin/test/route-inventory.test.ts` 对账：
 
-用户/角色管理与账号生命周期归 SEP02-03-IDENTITY（#730），不由基础 JSON 网关重复实现。\n\n浏览器仅存储可显示状态和**内存中的** CSRF，不存密码、Session Cookie（HttpOnly）和 Provider Token。后端仍独占用户、租户、鉴权、审计、操作执行及资源状态。
+| Disposition | 数量 | 含义 |
+|---|---:|---|
+| `NEW_UI_SCREEN` | 34 | GET 页面及深链接进入 Admin-Web 页面/query 模型 |
+| `PRESERVED_PUBLIC_JSON_API` | 23 | 既有 `/api/v1/**` 公共 JSON 契约保持不变 |
+| `COMPATIBILITY_API_WITH_SUNSET` | 41 | 既有 POST action 暂时保留，沿用各路由原有 RBAC/session/CSRF/tenant/audit 约束（适用时），待 successor parity、客户端迁移和显式 Owner review 后再退役 |
+| `OWNER_APPROVED_RETIREMENT` | 0 | 当前没有推断或代替 Owner 批准任何退役 |
 
-## 尚未满足的正式切换条件（不得发布为完成）
+深链接覆盖 Job、Environment、Execution、Operation、Build、Image Revision、Instance 与 Report；非法、越界或 path-traversal 标识符 fail-closed。未知资源不会伪装成空集合或健康状态。
 
-- **已提供只读 / 基础操作的页面不等于完整业务迁移：** 环境构建、创建、执行详情、保存/恢复/释放/删除；Lease 释放与 Node 注册；Images 构建/登记、完整 Woodpecker 设置与扩缩容控制；网络/存储检查、验证报告、账号改密与全部角色管理操作仍待迁移。
-- 仍存在服务端 SSR 的旧页面 / CSS / `pages.ts`、`ui/menu.ts`；不能把候选分支称为“旧界面已删除”。
-- 跨域安全/反向代理、完整登录与角色/CSRF/tenant/unknown 负例、URL 深链接、可访问性与 390px 浏览器 E3 尚待实测。
-- 需先冻结 #725 的 Product/L2/DAG Amendment、正式 Task Claim、全量 Woodpecker 精确 SHA CI、独立审核；才允许一次性切换唯一 UI 并删除旧 SSR。只在全部 Web 代码/CI 完成后交由本地 Agent 做真实浏览器/Host E3。
+## Dev-only 能力与副作用边界
+
+- 本机 Agent、市场报价轮询和 selftest 的状态通过原有注入 runtime 读取；未注入时显示 `UNKNOWN / unavailable`，不伪造 stopped/healthy。
+- 启动/停止本机节点、启动/停止/立即刷新报价轮询、自检都需要明确用户操作；自检不会在页面读取或确定性测试中自动执行。
+- Selftest 的兼容 POST 始终返回 JSON，不再生成第二套 SSR 结果页。
+- 图片构建、Bake、市场刷新、本机节点控制均不会由 GET、页面加载或确定性测试触发。
+
+## 正式完成门槛
+
+源码实施不等于交付完成。SEP05 仍须在 exact candidate SHA 上完成：
+
+1. Node ≥24 语法/AST 预检、Admin/Web typecheck、focused security/contract tests、完整 package tests 与 build。
+2. 自建 Woodpecker Admin parity pipeline SUCCESS；不使用 GitHub Actions。
+3. 独立 Exact-SHA Review PASS；审核方发现问题后应在授权写集内完成修复，再对新 SHA 复核。
+4. 本地真实浏览器/Host E3；不得把未执行的测试、CI 或 E3 报告为 PASS。
+
+在以上门槛全部完成前，不宣称 SEP05 cutover 完成；不合并 main、不发布、不部署。

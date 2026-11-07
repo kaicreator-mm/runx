@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "task_id": "SEP05",
+  "baseline_sha": "b77ca485408cd010cd5c68473eb7f6f2f73237e5",
+  "pre_ci": [
+    {"id":"syntax","command":"node scripts/check-admin-web-syntax.mjs","required":"Node>=24; all changed Admin/Admin-Web TypeScript parses; EXIT=0","before":"typecheck and CI"},
+    {"id":"admin-web-preflight","command":"pnpm preflight:admin-web","required":"Admin and Admin-Web syntax/typecheck preflight; EXIT=0","before":"any CI"}
+  ],
+  "focused": [
+    "Route inventory and exact route-freeze delta: all 98 legacy routes classified; successor JSON inventory exact; no duplicate/missing/unexpected routes.",
+    "Admin backend auth/session/LoginGuard/RBAC/CSRF/tenant/CP/audit/secret/idempotency and JSON-only negative tests.",
+    "Admin-Web navigation, root/login, deep-link refresh, SPA fallback and no-orphan-link tests.",
+    "Job-from-Revision form: READY publication only, exact tenant/revision, idempotency, bounded compute/argv, no browser-selected image/digest/tenant/role, truthful Queued response.",
+    "Image build/bake compatibility action tests: role/session/CSRF/tenant/audit preserved; deterministic tests never call cloud/provider runtime.",
+    "Dev-only selftest/local-node/market routes: explicit runtime UNKNOWN/unavailable behavior, auth and zero unauthorized side effects.",
+    "No old SSR UI or template registration remains after cutover; preserved JSON routes never serve HTML."
+  ],
+  "full": [
+    {"command":"pnpm --filter @ecf/admin test","required":"PASS"},
+    {"command":"pnpm --filter @ecf/admin-web test","required":"PASS"},
+    {"command":"pnpm --filter @ecf/admin-web build","required":"PASS"}
+  ],
+  "route_oracles": {
+    "legacy_inventory_count": 98,
+    "required_disposition_count": 98,
+    "allowed_dispositions": ["NEW_UI_SCREEN","PRESERVED_PUBLIC_JSON_API","COMPATIBILITY_API_WITH_SUNSET","OWNER_APPROVED_RETIREMENT"],
+    "owner_approved_retirement_required": true,
+    "existing_oracles_may_be_weakened": false,
+    "successor_route_inventory_ref": "packages/admin/test/admin-web-route-freeze-delta.test.ts"
+  },
+  "review": {"required":true,"independent":true,"exact_sha":true},
+  "ci": {"system":"self-hosted Woodpecker","pipeline":"v063-admin-parity-verify","required":"SUCCESS on exact candidate SHA","only_after":"all local gates and independent Review PASS"},
+  "final_e3": {"required":true,"profile":"separate local real-browser/host E3","only_after":"Web source + exact-SHA review + Woodpecker closure"},
+  "prohibited": ["GitHub Actions","live cloud/provider/scaler/SSH/Host effects","paid model/API calls","main/release/deployment"]
+}

@@ -17,7 +17,7 @@ describe("SEP04-I standalone Admin-Web navigation and module serving",()=>{
       'else if(safeRoute==="/integrations")await integrations(main)',
       'else if(safeRoute==="/users")await identityUsers(main,identityHost)',
     ]) expect(main).toContain(fragment);
-    expect(main).toContain('(route!=="/users"||context.principal.role==="admin")');
+    expect(main).toContain('(route==="/users"&&context.principal.role!=="admin")');
   });
 
   it("serves each nested runtime module and the /users hard-refresh route",()=>{
@@ -36,8 +36,24 @@ describe("SEP04-I standalone Admin-Web navigation and module serving",()=>{
     ];
     for(const path of required)expect(serve).toContain('"'+path+'": "text/javascript; charset=utf-8"');
     expect(serve).toContain('"/account","/users"].includes(url.pathname)');
-    expect(serve).toContain('if (url.pathname.startsWith("/api/"))');
+    expect(serve).toContain('if (url.pathname === "/api" || url.pathname.startsWith("/api/"))');
+    expect(serve).toContain('const compatibilityJsonGets = new Set(["/market", "/nodes", "/selftest"])');
+    expect(serve).toContain('const compatibilityPostPaths = new Set([');
+    for (const path of [
+      '"/market/poller/preview"', '"/market/poller/start"', '"/market/poller/stop"',
+      '"/market/poller/now"', '"/nodes/start"', '"/selftest"',
+      '"/images/build"', '"/images/bake-full"',
+    ]) expect(serve).toContain(path);
+    expect(serve).toContain('compatibilityNodeStop.test(url.pathname)');
+    expect(serve).toContain('req.method === "GET" && acceptsJson && compatibilityJsonGets.has(url.pathname)');
     expect(serve).toContain('if (!path){jsonError(res,404,"not_found");return;}');
+  });
+
+  it("hides Job creation from viewers and keeps the direct route guarded",()=>{
+    const main=read("../src/main.ts");
+    expect(main).toContain('if(session?.principal.role!=="viewer"){');
+    expect(main).toContain('(route==="/jobs/new"&&context.principal.role==="viewer")');
+    expect(main).toContain('else if(safeRoute==="/jobs/new")await jobCreate(main)');
   });
 
   it("renders create-user only from the server-owned admin schema",()=>{
