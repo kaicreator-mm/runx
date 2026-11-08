@@ -82,6 +82,7 @@ import type {
   CheckpointSavePublishResult,
   ClaimReuseCatalogPublicationInput,
   ClaimReuseCatalogPublicationResult,
+  AgentTaskSuccessPublicationInput,
   ClaimResourceOperationInput,
   ClaimResourceOperationResult,
   ClaimRuntimeBuildOperationInput,
@@ -835,5 +836,8 @@ export class SqliteStore implements Store {
   }
   publishImageReadyOperation(input: ImageReadyPublicationInput): ImageReadyPublicationResult {
     return this.resourceOperations.publishImageReadyOperation(input);
+  }
+  publishAgentTaskSuccess(input: AgentTaskSuccessPublicationInput): ResourceOperationRecord {
+    return this.resourceOperations.publishAgentTaskSuccess(input);
   }
 }

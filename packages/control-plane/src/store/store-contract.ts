@@ -226,6 +226,30 @@ export interface ImageReadyPublicationResult {
   snapshot: NodeImageRegistrySnapshot;
 }
 
+/**
+ * A03-ready success publication for the already-reserved agent_task journal kind.
+ * The pointer identifies a separately persisted immutable task result, never
+ * a live ZCode SQLite session or untrusted provider response body.
+ * Caller must have independently verified the canonical Worker lease/epoch
+ * and the result bytes before this Store-only atomic commit.
+ */
+export interface AgentTaskResultPointer {
+  task_id: string;
+  result_ref: string;
+  result_sha256: string;
+  result_bytes: number;
+}
+
+export interface AgentTaskSuccessPublicationInput {
+  opId: string;
+  tenant: string;
+  inputFingerprint: string;
+  operationToken: string;
+  from: "RUNNING" | "OUTCOME_UNKNOWN";
+  result: AgentTaskResultPointer;
+  updatedAt: Timestamp;
+}
+
 
 export interface ClaimRuntimeBuildOperationInput {
   operationId: string;
@@ -680,6 +704,8 @@ export interface Store {
   /** Recoverable (non-terminal) journal rows: PENDING/RUNNING/OUTCOME_UNKNOWN. */
   listRecoverableResourceOperations(kind?: ResourceOperationKind): ResourceOperationRecord[];
   publishImageReadyOperation(input: ImageReadyPublicationInput): ImageReadyPublicationResult;
+  /** One atomic agent_task result pointer + terminal SUCCEEDED CAS; no new table. */
+  publishAgentTaskSuccess(input: AgentTaskSuccessPublicationInput): ResourceOperationRecord;
 
   commitReady(input: RuntimeReadyCommitInput): RuntimeRevisionRecord;
   insertPrebuiltReady(revision: RuntimeRevisionRecord): RuntimeRevisionRecord;

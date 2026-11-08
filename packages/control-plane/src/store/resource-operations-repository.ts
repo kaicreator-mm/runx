@@ -20,6 +20,7 @@ import type { NodeImageRegistrySnapshot } from "./records.ts";
 import { rowToNodeImageRevision, rowToResourceOperation, strOrNull } from "./row-codecs.ts";
 import type { ResourceOperationKind, ResourceOperationRecord, ResourceOperationStatus } from "./records.ts";
 import type {
+  AgentTaskSuccessPublicationInput,
   ClaimResourceOperationInput,
   ClaimResourceOperationResult,
   ImageReadyPublicationInput,
@@ -290,6 +291,77 @@ export class ResourceOperationsRepository {
     }
     sql += ` ORDER BY created_at ASC, op_id ASC`;
     return this.uow.all(sql, ...params).map(rowToResourceOperation);
+  }
+
+  /**
+   * Support-A03: publish an independently verified, immutable task-result
+   * pointer and journal terminal SUCCEEDED in ONE existing Store transaction.
+   * No AgentTask table, no provider/lease authority and no write to ZCode DB.
+   * A verified duplicate call with the same pointer is an idempotent readback.
+   */
+  publishAgentTaskSuccess(input: AgentTaskSuccessPublicationInput): ResourceOperationRecord {
+    const result = input.result;
+    if (input.from !== "RUNNING" && input.from !== "OUTCOME_UNKNOWN") {
+      throw new EcfError("validation", "agent task success requires RUNNING or OUTCOME_UNKNOWN");
+    }
+    if (result == null ||
+        typeof result.task_id !== "string" ||
+        result.task_id.trim() !== result.task_id ||
+        result.task_id.length < 1 || result.task_id.length > 256 ||
+        /[\x00-\x1f\x7f]/.test(result.task_id) ||
+        typeof result.result_ref !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,511}$/.test(result.result_ref) ||
+        result.result_ref.includes("..") ||
+        !/^[a-f0-9]{64}$/.test(result.result_sha256) ||
+        !Number.isSafeInteger(result.result_bytes) || result.result_bytes < 0) {
+      throw new EcfError("validation", "agent task result must be a bounded immutable result pointer");
+    }
+    const output = {
+      kind: "agent_task_result",
+      task_id: result.task_id,
+      result_ref: result.result_ref,
+      result_sha256: result.result_sha256,
+      result_bytes: result.result_bytes,
+    } as const;
+    const serializedOutput = JSON.stringify(output);
+    return this.uow.immediate(() => {
+      const current = readOperation(this.uow, input.opId);
+      if (current.kind !== "agent_task") {
+        throw new EcfError("validation", "agent task success requires an agent_task journal operation");
+      }
+      // Bind the output to the immutable task identity claimed in this row.
+      // A valid token alone must not let an unrelated task reuse the journal.
+      if (current.input == null || typeof current.input !== "object" ||
+          Array.isArray(current.input) ||
+          (current.input as Record<string, unknown>)["task_id"] !== result.task_id) {
+        throw new EcfError("conflict", "agent task result does not match the claimed task id");
+      }
+      // The client may have lost the success response. Do not execute again:
+      // return only the exact already-published result, never rebind a pointer.
+      if (current.status === "SUCCEEDED") {
+        if (current.tenant !== input.tenant ||
+            current.input_fingerprint !== input.inputFingerprint ||
+            current.operation_token !== input.operationToken ||
+            JSON.stringify(current.output) !== serializedOutput) {
+          throw new EcfError("conflict", "agent task terminal result already bound to another identity or pointer");
+        }
+        return current;
+      }
+      this.assertTransitionGuard(current, input);
+      assertLegalTransition(current.status, "SUCCEEDED");
+      const changes = this.uow.run(
+        `UPDATE resource_operations
+         SET status = 'SUCCEEDED', output_json = ?, error = NULL, updated_at = ?
+         WHERE op_id = ? AND kind = 'agent_task' AND tenant = ?
+           AND input_fingerprint = ? AND operation_token = ? AND status = ?`,
+        serializedOutput, input.updatedAt, input.opId, input.tenant,
+        input.inputFingerprint, input.operationToken, input.from,
+      );
+      if (changes !== 1) {
+        throw new EcfError("conflict", "agent task success CAS mutated zero rows");
+      }
+      return readOperation(this.uow, input.opId);
+    });
   }
 
   /**
