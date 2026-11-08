@@ -4,6 +4,9 @@
  */
 export { createImageOperationTools } from "./tools/image.ts";
 export { createWorkerOperationTools } from "./tools/worker.ts";
+// A03 tools reuse the CP agent_task resource journal; never own task storage.
+export { createAgentTaskTools } from "./tools/agent-task.ts";
+export type { AgentTaskOperationsPort, AgentTaskOperationSnapshot } from "./tools/agent-task.ts";
 export type { WorkerListPage, WorkerOperationsPort, WorkerSnapshot } from "./tools/worker.ts";
 export type { ImageOperationsPort, ImageOperationSnapshot } from "./tools/image.ts";
 // M05 Worker SSH trust path (SUPPORT-M05-SSH).
