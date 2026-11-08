@@ -3,6 +3,7 @@
  * No network/API/SSH calls. Structural PASS is NOT E3 attestation.
  */
 import {createHash} from 'node:crypto';
+import {isIP} from 'node:net';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 
@@ -23,6 +24,15 @@ const at=(s,code)=>{
 };
 const isObject=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
 export const sha256=x=>createHash('sha256').update(x).digest('hex');
+const isPrivateTargetIp=ip=>{
+  if(typeof ip!=='string')return false;
+  const version=isIP(ip);
+  if(version===4){
+    const [a,b]=ip.split('.').map(Number);
+    return a===10||(a===172&&b>=16&&b<=31)||(a===192&&b===168);
+  }
+  return version===6&&/^f[cd]/i.test(ip); // ULA only; no public IPv6 or IPv4-mapped escape.
+};
 function proof(p,code){
   exact(p,['ref','sha256'],code);nonempty(p.ref,code+':ref');
   if(!/^(ci:|local:|github:)/.test(p.ref)||/[\r\n]/.test(p.ref))fail(code+':ref');
@@ -122,7 +132,7 @@ export function checkEvidence(plan,planBytes,e){
     ssh.gateway.host_key_fingerprint!==plan.gateway_host_key_fingerprint||
     ssh.target.host_key_fingerprint!==plan.worker_host_key_fingerprint||
     ssh.target.lease_id!==lease||ssh.target.public_ip!==false||
-    typeof ssh.target.private_ip!=='string'||ssh.target.private_ip.trim()===''||
+    !isPrivateTargetIp(ssh.target.private_ip)||
     !isObject(ssh.client_config)||typeof ssh.client_config.known_hosts!=='string'||
     !ssh.client_config.known_hosts.includes(ssh.gateway.host_public_key)||
     !ssh.client_config.known_hosts.includes(ssh.target.host_public_key))fail('rpc:ssh_pin');
