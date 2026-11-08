@@ -1,0 +1,32 @@
+schema: ads/task-pack/v1
+repository: kaicreator-mm/runx
+version: v0.6.3
+support_issue: "#819"
+related_native_task: "#661"
+stage: SUPPORT_SOURCE_REPAIR_ONLY_NOT_A03_TASK
+base_sha: 0c70e420d09ff21f5543192075bf62f60eaded1f
+base_tree: 63c6134e2f66560dd8e1eb9af03de61f28dbdd3b
+base_woodpecker: "Pipeline #367 SUCCESS"
+branch: task/v0.6.3-support-agent-task-terminal-r1
+original_native_dag: UNCHANGED
+native_a03_admission: "BLOCKED by A01 #650; no A03 source edits"
+allowed_write_set:
+  - packages/control-plane/src/store/store-contract.ts
+  - packages/control-plane/src/store/resource-operations-repository.ts
+  - packages/control-plane/src/store/sqlite.ts
+  - packages/control-plane/test/agent-task-publication.test.ts
+  - .agent/execution/v0.6.3/SUPPORT-A03-JOURNAL/TASK-PACK.yaml
+  - .agent/execution/v0.6.3/SUPPORT-A03-JOURNAL/MANIFEST.yaml
+forbidden:
+  - "A03 frozen source files"
+  - "new AgentTask table or repository"
+  - "image_build atomic publication behavior changes"
+  - "main merge, release, deployment, real cloud/SSH/paid effect"
+acceptance:
+  - "agent_task successful terminal operation via existing resource_operations journal"
+  - "exact tenant/fingerprint/token/from CAS and bounded typed immutable result pointer"
+  - "idempotent same proof, conflicting pointer/tenant/kind/status fail closed"
+  - "OUTCOME_UNKNOWN recoverable and SQLite file-reopen durable"
+  - "Node>=24 syntax/typecheck/focused tests and final source exact SHA review before version merge"
+writer: chatgpt-web:runx-v063-support-a03-journal-r1
+repairer: SAME_WRITER_UNTIL_LOCAL_HANDOFF
