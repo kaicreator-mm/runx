@@ -1,0 +1,23 @@
+schema: ads/execution-pack/v1
+repository: kaicreator-mm/runx
+task: "#659"
+task_id: V01
+stage: "SOURCE_QUALIFIED_NOT_E3"
+branch: task/v0.6.3-v01-evidence-prep-r1
+version_base_sha: 2f105c2fc003595367009e94c1bdc0cd858ce360
+version_base_tree: e9eb313d3e4e08a5ebe0e2c2ec2d66ec462629c4
+pack_only_head: 5b1eaa50672e7439c4c3e24911645bf831fcbab2
+pack_only_tree: f014f9d262f3efdbf94977208bd9656f82235538
+task_pack: verify/v0.6.3/woodpecker/TASK-PACK.yaml
+task_pack_blob: c4d06f2a86f3daaa2cd596034b3865acef3ad45c
+native_dependencies: "all 7 CLOSED"
+source_write_set: "verify/v0.6.3/woodpecker/ only"
+writer: zcode-local:runx-v063-i631-delivery-r1
+repairer: SAME_WRITER
+execution_environment: LOCAL
+role: builder
+current_version_ci: "Woodpecker #363 SUCCESS on exact 2f105c2f"
+merge_gate: "exact-HEAD Node>=24 syntax/tests plus exact-SHA source review passed; integrated into version/v0.6.3 under Claim runx-v063-v01-source-qualify-r2"
+e3_gate: "provider/network/image/cost plan missing; real cloud E3 NOT_RUN"
+source_actions: ["checker", "negative-tests", "README", "draft PR"]
+forbidden_actions: ["cloud API", "physical VM", "paid API", "main merge", "release", "deployment", "prod scaler activation"]
