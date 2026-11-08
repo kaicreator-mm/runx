@@ -10,8 +10,12 @@ function specimen(){
   const plan={
     schema:'runx/v0.6.3/v02-mcp-plan/v1',version_sha:sha,
     approval_ref:'https://github.com/kaicreator-mm/runx/issues/664#issuecomment-123456',
-    tenant:'synthetic-tenant',provider:'synthetic-provider',region:'synthetic-region',
-    private_vpc_id:'synthetic-vpc',worker_image_revision:'rev-synthetic',
+    tenant:'synthetic-tenant',provider:'synthetic-provider',account_ref:'synthetic-account',
+    region:'synthetic-region',zone:'synthetic-zone',private_vpc_id:'synthetic-vpc',
+    private_subnet_id:'synthetic-subnet',security_group_id:'synthetic-sg',
+    worker_image_revision:'rev-synthetic',private_registry_endpoint:'synthetic-registry.example',
+    instance_type:'synthetic-small',billing_mode:'synthetic-test',
+    approved_egress:['synthetic-registry.example','synthetic-git.example'],
     registered_image_id:'image-synthetic',mcp_endpoint:'http://127.0.0.1:18789/mcp',
     gateway_host_key_fingerprint:key,worker_host_key_fingerprint:key,
     currency:'USD',max_cost_minor:100,max_duration_minutes:30,
@@ -116,5 +120,9 @@ describe('V02 offline MCP evidence (synthetic; does not execute tool calls)',()=
   it('refuses unknown plan provenance',()=>rejects((p,e)=>p.approval_ref='https://example.org/approval','plan:approval'));
   it('refuses non-loopback MCP endpoint',()=>rejects((p,e)=>p.mcp_endpoint='http://198.51.100.4:18789/mcp','plan:loopback'));
   it('refuses production scaler enabled',()=>rejects((p,e)=>p.production_scaler_disabled=false,'plan:private'));
+  it('refuses missing account authority',()=>rejects((p,e)=>delete p.account_ref,'plan:missing_account_ref'));
+  it('refuses missing private subnet',()=>rejects((p,e)=>delete p.private_subnet_id,'plan:missing_private_subnet_id'));
+  it('refuses an empty egress allowlist',()=>rejects((p,e)=>p.approved_egress=[],'plan:egress'));
+  it('refuses mismatched billing currency',()=>rejects((p,e)=>e.currency='EUR','retention_currency'));
   it('refuses impossible chronology',()=>rejects((p,e)=>e.transcript[7].at=e.transcript[6].at,'rpc:time_order'));
 });
