@@ -1,0 +1,36 @@
+schema: ads/support-task-pack/v1
+support_id: SUPPORT-CI361
+repository: kaicreator-mm/runx
+issue: "#815"
+purpose: "Repair actual final version Linux release regression failure in one continuous Builder/Repairer unit"
+version: v0.6.3
+base_branch: version/v0.6.3
+base_sha: c2ab78939f8d880092ba61f9401f195d3cc7a3a7
+base_tree: 05e4c6171a3ee89934e2a6c7f0638957e81d3bb6
+branch: task/v0.6.3-support-ci361-r1
+failed_pipeline: 361
+failed_context: ci/woodpecker/push/v06-release-regression
+failed_sha: c2ab78939f8d880092ba61f9401f195d3cc7a3a7
+failure_evidence: "GitHub commit status=failure; description=Pipeline failed; actual failure command not remotely readable"
+expected_ci_log: /tmp/runx-ci-361.log
+related_source_tasks:
+  - {issue: "#662", task: M06, pr: "#813", status: SOURCE_INTEGRATED_CI_BLOCKED}
+  - {issue: "#732", task: SEP05, pr: "#814", status: SOURCE_INTEGRATED_CI_BLOCKED}
+root_task_count: "14/21"
+writer_model: SINGLE_CONTINUOUS_LOCAL_BUILDER_AND_REPAIRER
+source_write_set_initial: []
+source_mutations_before_log_triage: FORBIDDEN
+repair_scope_rules:
+  - "Read actual CI log then classify first responsible failure. No guesses."
+  - "If M06 is culpable, use only its frozen three source paths."
+  - "If SEP05 is culpable, use only its original frozen source paths; do not revert R2."
+  - "If unrelated preexisting test or CI issue, freeze the minimal exact repair path in a support-only JIT supplement on this same branch before source edit, preserve original task freezes."
+  - "Single Writer retains implementation, tests, repair and final receipt without Web/Local ping-pong."
+required_gates:
+  - "Node v24.21.0 syntax + relevant typecheck and tests before CI"
+  - "Actual failing Linux profile reproduced and corrected; complete Linux profile PASS"
+  - "Fresh exact-SHA source review, same writer repairs if needed"
+  - "Version-only merge, current-version canonical self-hosted Woodpecker SUCCESS"
+prohibitions:
+  - "No main merge, release, tag, production deploy, live cloud, SSH, Gateway or paid effects"
+  - "No GH Actions, weakening security tests, fabricated PASS, broad source writes or arbitrary rebase"
