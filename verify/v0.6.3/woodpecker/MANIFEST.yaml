@@ -1,0 +1,23 @@
+schema: ads/execution-pack/v1
+repository: kaicreator-mm/runx
+task: "#659"
+task_id: V01
+stage: "SOURCE_PREPARATION_ONLY_NOT_E3"
+branch: task/v0.6.3-v01-evidence-prep-r1
+version_base_sha: c2ab78939f8d880092ba61f9401f195d3cc7a3a7
+version_base_tree: 05e4c6171a3ee89934e2a6c7f0638957e81d3bb6
+pack_only_head: 5b1eaa50672e7439c4c3e24911645bf831fcbab2
+pack_only_tree: f014f9d262f3efdbf94977208bd9656f82235538
+task_pack: verify/v0.6.3/woodpecker/TASK-PACK.yaml
+task_pack_blob: fc47620d3027fdccfbb8d15e45ade1bc8ada784e
+native_dependencies: "all 7 CLOSED"
+source_write_set: "verify/v0.6.3/woodpecker/ only"
+writer: chatgpt-web:runx-v063-v01-evidence-prep-r1
+repairer: SAME_WRITER
+execution_environment: WEB
+role: builder
+current_version_ci: "FAILURE Woodpecker #361, separate #815 LOCAL_BUILDER repairing it"
+merge_gate: "after #815 final canonical version CI SUCCESS and fresh exact-SHA review"
+e3_gate: "provider/network/image/cost plan missing; real cloud E3 NOT_RUN"
+source_actions: ["checker", "negative-tests", "README", "draft PR"]
+forbidden_actions: ["cloud API", "physical VM", "paid API", "main merge", "release", "deployment", "prod scaler activation"]
