@@ -329,6 +329,13 @@ export class ResourceOperationsRepository {
       if (current.kind !== "agent_task") {
         throw new EcfError("validation", "agent task success requires an agent_task journal operation");
       }
+      // Bind the output to the immutable task identity claimed in this row.
+      // A valid token alone must not let an unrelated task reuse the journal.
+      if (current.input == null || typeof current.input !== "object" ||
+          Array.isArray(current.input) ||
+          (current.input as Record<string, unknown>)["task_id"] !== result.task_id) {
+        throw new EcfError("conflict", "agent task result does not match the claimed task id");
+      }
       // The client may have lost the success response. Do not execute again:
       // return only the exact already-published result, never rebind a pointer.
       if (current.status === "SUCCEEDED") {
