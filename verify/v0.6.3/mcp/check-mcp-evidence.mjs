@@ -48,13 +48,21 @@ function noSecretKeys(value,code){
   }
 }
 export function checkPlan(p){
-  const f=['schema','version_sha','approval_ref','tenant','provider','region','private_vpc_id',
-    'worker_image_revision','registered_image_id','mcp_endpoint','gateway_host_key_fingerprint',
-    'worker_host_key_fingerprint','currency','max_cost_minor','max_duration_minutes','no_public_worker',
-    'no_public_ssh','production_scaler_disabled'];
+  const f=['schema','version_sha','approval_ref','tenant','provider','account_ref','region','zone',
+    'private_vpc_id','private_subnet_id','security_group_id','worker_image_revision','registered_image_id',
+    'private_registry_endpoint','instance_type','billing_mode','approved_egress','mcp_endpoint',
+    'gateway_host_key_fingerprint','worker_host_key_fingerprint','currency','max_cost_minor',
+    'max_duration_minutes','no_public_worker','no_public_ssh','production_scaler_disabled'];
   exact(p,f,'plan');
   if(p.schema!=='runx/v0.6.3/v02-mcp-plan/v1'||!sha.test(p.version_sha))fail('plan:identity');
-  for(const key of f.slice(3,13))nonempty(p[key],'plan:'+key);
+  for(const key of ['tenant','provider','account_ref','region','zone','private_vpc_id',
+    'private_subnet_id','security_group_id','worker_image_revision','registered_image_id',
+    'private_registry_endpoint','instance_type','billing_mode','mcp_endpoint',
+    'gateway_host_key_fingerprint','worker_host_key_fingerprint','currency'])
+    nonempty(p[key],'plan:'+key);
+  if(!Array.isArray(p.approved_egress)||p.approved_egress.length<1||p.approved_egress.length>32||
+     new Set(p.approved_egress).size!==p.approved_egress.length)fail('plan:egress');
+  for(const endpoint of p.approved_egress)nonempty(endpoint,'plan:egress_value');
   if(!/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/\d+#issuecomment-\d+$/.test(p.approval_ref))fail('plan:approval');
   let url;
   try{url=new URL(p.mcp_endpoint);}catch{fail('plan:endpoint');}
