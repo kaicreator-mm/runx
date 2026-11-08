@@ -1,17 +1,17 @@
 /** T12 platform-matched test profile runner (F-I01/F-I02/F-I03).
  *
  * `pnpm test` runs the profile matching the current platform:
- *   - linux:   every package vitest suite + quality TS (CQ00) + CQ10 node:test
- *              suites + contracts import guard + restricted-source-only
- *              launcher tests + file-backed SQLite environment-store leg
- *              (RUNX_ENV002_FILE_SQLITE=1).
- *   - windows: every package vitest suite (POSIX-only tests are VISIBLE
- *              platform-gated skips, never deleted) + quality TS (CQ00) +
- *              CQ10 node:test suites + contracts import guard + the SAME
- *              file-backed SQLite environment-store leg (RUNX_ENV002_FILE_SQLITE=1,
- *              runs on Windows per T10/T11 evidence). Only the restricted
- *              launcher is POSIX-only and is declared NOT_RUN here with a
- *              visible notice.
+ *   - linux:   Admin-Web shell build + every package vitest suite + quality TS
+ *              (CQ00) + CQ10 node:test suites + contracts import guard +
+ *              restricted-source-only launcher tests + file-backed SQLite
+ *              environment-store leg (RUNX_ENV002_FILE_SQLITE=1).
+ *   - windows: Admin-Web shell build + every package vitest suite (POSIX-only
+ *              tests are VISIBLE platform-gated skips, never deleted) + quality
+ *              TS (CQ00) + CQ10 node:test suites + contracts import guard + the
+ *              SAME file-backed SQLite environment-store leg
+ *              (RUNX_ENV002_FILE_SQLITE=1, runs on Windows per T10/T11 evidence).
+ *              Only the restricted launcher is POSIX-only and is declared
+ *              NOT_RUN here with a visible notice.
  *
  * Real exit codes: each step runs with inherited stdio and the runner exits
  * with the failing step's exact code (a spawn failure / null status exits 1);
@@ -37,6 +37,8 @@ const CQ10_AND_GUARD = [
 
 const PROFILES = {
   linux: [
+    { name: "Admin-Web build (single-UI shell prerequisite)",
+      cmd: [node, join(root, "packages", "admin-web", "scripts", "build.mjs")] },
     { name: "package suites (vitest, all projects)",
       cmd: [node, vitest, "run"] },
     { name: "quality TS (CQ00, scripts/quality)",
@@ -51,6 +53,8 @@ const PROFILES = {
       env: { RUNX_ENV002_FILE_SQLITE: "1" } },
   ],
   windows: [
+    { name: "Admin-Web build (single-UI shell prerequisite)",
+      cmd: [node, join(root, "packages", "admin-web", "scripts", "build.mjs")] },
     { name: "package suites (vitest, all projects; POSIX-only tests are visible platform-gated skips)",
       cmd: [node, vitest, "run"] },
     { name: "quality TS (CQ00, scripts/quality)",
