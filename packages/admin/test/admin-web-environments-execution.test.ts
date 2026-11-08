@@ -5,14 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { ExecutionSpecSchema } from "@ecf/contracts";
 import { createAdminServer } from "../src/server.ts";
 import { createAdminAuthPolicy } from "../src/auth-policy.ts";
-import { registerEnvironmentsV2Routes } from "../src/api-v2/environments/registrar.ts";
 import type { ApplicationInvokeRequest, ApplicationInvokeResponse } from "../src/application-api.ts";
 
 const API_VERSION = "0.4.0-api001-r1";
 
 type AuthorityRequest = {
   operationKey: string; method: string; path: string; body?: string;
-  principal: { tenant: string; role: string };
+  principal: { tenant: string; role: string; subject?: unknown };
   effectiveTenant: string;
 };
 
@@ -22,9 +21,9 @@ function makeAccepted(envId: string, kind: string, opId = `op-${kind}-1`) {
     operation: {
       op_id: opId, env_id: envId, expected_generation: 1, expected_state_version: 2,
       kind, idempotency_key: "idem-1", input_hash: "hash-1", phase: "ADMITTED",
-      effect_ids: [],
+      effect_ids: []
     },
-    outcome: { operation_id: opId, state: "accepted", terminal: false, error: null },
+    outcome: { operation_id: opId, state: "accepted", terminal: false, error: null }
   };
 }
 
@@ -34,16 +33,16 @@ function makePoll(envId: string, opId: string, phase: string, state: string, env
     operation: {
       op_id: opId, env_id: envId, expected_generation: 1, expected_state_version: 2,
       kind: "EXECUTE", idempotency_key: "idem-1", input_hash: "hash-1", phase,
-      effect_ids: [], error: phase === "FAILED" ? "boom" : null,
+      effect_ids: [], error: phase === "FAILED" ? "boom" : null
     },
     outcome: { operation_id: opId, state, terminal: state === "succeeded" || state === "failed", error },
-    environment_state: envState,
+    environment_state: envState
   };
 }
 
 const unavailable = {
   status: 503,
-  body: { ok: false as const, error: { code: "unavailable", message: "cp down", operation_id: null, retryable: true } },
+  body: { ok: false as const, error: { code: "unavailable", message: "cp down", operation_id: null, retryable: true } }
 };
 
 interface Harness {
@@ -59,26 +58,48 @@ interface Harness {
 }
 
 async function startHarness(
-  script: (request: ApplicationInvokeRequest) => ApplicationInvokeResponse | Promise<ApplicationInvokeResponse>,
+  script: (request: ApplicationInvokeRequest) => ApplicationInvokeResponse | Promise<ApplicationInvokeResponse>
 ): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "runx-env-v2-mut-"));
   const { app, store } = createAdminServer({
     dbPath: join(dir, "admin.sqlite"),
     bootstrapPassword: "env-v2-password",
-    enableAdminWebJsonRoutes: true,
-    effectiveTenant: "default",
+    applicationAssertionSecret: "env-v2-assertion-channel-secret",
+
+    effectiveTenant: "default"
   });
   store.createUser("viewer-1", "viewer-password", "viewer", "default");
   store.createUser("operator-1", "operator-password", "operator", "default");
   const invoke = vi.fn(async (request: ApplicationInvokeRequest): Promise<ApplicationInvokeResponse> =>
     script(request));
-  registerEnvironmentsV2Routes(app, createAdminAuthPolicy(store), { authority: { invoke } });
+  vi.stubGlobal("fetch", vi.fn(async (_input: unknown, init?: RequestInit) => {
+    const envelope = JSON.parse(String(init?.body)) as {
+      assertion: { payload: { operation_key: string } };
+      principal: { tenant: string; role: string; subject: string };
+      request: { method: string; path: string; body?: string };
+      query?: string;
+    };
+    const result = await invoke({
+      method: envelope.request.method as "GET" | "POST",
+      path: envelope.request.path,
+      body: envelope.request.body,
+      query: envelope.query,
+      operationKey: envelope.assertion.payload.operation_key,
+      effectiveTenant: envelope.principal.tenant,
+      principal: {
+        role: envelope.principal.role as "viewer" | "operator" | "admin",
+        tenant: envelope.principal.tenant,
+        subject: envelope.principal.subject as unknown as { kind: "user"; subject_id: string; username?: string | null },
+      },
+    });
+    return new Response(JSON.stringify(result.body), { status: result.status, headers: { "content-type": "application/json" } });
+  }));
   await app.ready();
   const login = async (username: string, password: string) => {
     const res = await app.inject({
       method: "POST", url: "/api/v2/admin/login",
       headers: { origin: "http://localhost:80" },
-      payload: { username, password },
+      payload: { username, password }
     });
     expect(res.statusCode).toBe(200);
     return String(res.headers["set-cookie"]).split(";")[0]!;
@@ -89,7 +110,7 @@ async function startHarness(
   const boot = await app.inject({ method: "GET", url: "/api/v2/admin/bootstrap", headers: { cookie } });
   const csrf = boot.json().csrfToken as string;
   const operatorBoot = await app.inject({
-    method: "GET", url: "/api/v2/admin/bootstrap", headers: { cookie: operatorCookie },
+    method: "GET", url: "/api/v2/admin/bootstrap", headers: { cookie: operatorCookie }
   });
   const operatorCsrf = operatorBoot.json().csrfToken as string;
   return { app, store, invoke, cookie, csrf, dir, viewerCookie, operatorCookie, operatorCsrf };
@@ -113,17 +134,17 @@ describe("SEP04-B environments v2: create/execute mutations, idempotency and CSR
     try {
       const anon = await app.inject({
         method: "POST", url: "/api/v2/admin/environments",
-        payload: { revision: "environment-create-json-v1", revision_id: "rev-1", cpu: 2, memory_gib: 4, max_seconds: 600, egress_class: "internal" },
+        payload: { revision: "environment-create-json-v1", revision_id: "rev-1", cpu: 2, memory_gib: 4, max_seconds: 600, egress_class: "internal" }
       });
       expect(anon.statusCode).toBe(401);
       const viewer = await app.inject({
         method: "POST", url: "/api/v2/admin/environments", headers: { cookie: h.viewerCookie },
-        payload: { _csrf: csrf, revision: "environment-create-json-v1", revision_id: "rev-1", cpu: 2, memory_gib: 4, max_seconds: 600, egress_class: "internal" },
+        payload: { _csrf: csrf, revision: "environment-create-json-v1", revision_id: "rev-1", cpu: 2, memory_gib: 4, max_seconds: 600, egress_class: "internal" }
       });
       expect(viewer.statusCode).toBe(403);
       const noCsrf = await app.inject({
         method: "POST", url: "/api/v2/admin/environments", headers: { cookie },
-        payload: { revision: "environment-create-json-v1", revision_id: "rev-1", cpu: 2, memory_gib: 4, max_seconds: 600, egress_class: "internal" },
+        payload: { revision: "environment-create-json-v1", revision_id: "rev-1", cpu: 2, memory_gib: 4, max_seconds: 600, egress_class: "internal" }
       });
       expect(noCsrf.statusCode).toBe(403);
       expect(invoke).not.toHaveBeenCalled();
@@ -131,7 +152,7 @@ describe("SEP04-B environments v2: create/execute mutations, idempotency and CSR
       const payload = {
         _csrf: csrf, revision: "environment-create-json-v1", revision_id: "rev-1",
         cpu: 2, memory_gib: 4, max_seconds: 600, egress_class: "internal",
-        provider: "aliyun", regions: "cn-hangkong, ap-southeast-1",
+        provider: "aliyun", regions: "cn-hangkong, ap-southeast-1"
       };
       const forged = await app.inject({ method: "POST", url: "/api/v2/admin/environments", headers: { cookie }, payload: { ...payload, tenant: "foreign" } });
       expect(forged.statusCode).toBe(400);
@@ -146,7 +167,7 @@ describe("SEP04-B environments v2: create/execute mutations, idempotency and CSR
       expect(first.json()).toMatchObject({
         ok: true, accepted: true,
         operation: { op_id: "op-create-1", kind: "CREATE", phase: "ADMITTED" },
-        outcome: { state: "accepted", terminal: false },
+        outcome: { state: "accepted", terminal: false }
       });
       // Replay of the identical form observes the same idempotency key (no second op admitted).
       const replay = await app.inject({ method: "POST", url: "/api/v2/admin/environments", headers: { cookie }, payload });
@@ -158,13 +179,13 @@ describe("SEP04-B environments v2: create/execute mutations, idempotency and CSR
       expect(bodies[0].api_version).toBe(API_VERSION);
       expect(bodies[0].workspace).toEqual({
         root: "/workspace",
-        excluded_metadata: ["uid", "gid", "acl", "xattr", "timestamps", "hard_link_identity", "outside_root", "rootfs", "memory", "process", "foreign_mounts"],
+        excluded_metadata: ["uid", "gid", "acl", "xattr", "timestamps", "hard_link_identity", "outside_root", "rootfs", "memory", "process", "foreign_mounts"]
       });
       expect(bodies[0].compute).toMatchObject({ cpu: 2, memory_gib: 4, max_seconds: 600, provider: "aliyun", regions: ["cn-hangkong", "ap-southeast-1"] });
       // The assertion is signed for the pinned deployment tenant, never a request-supplied one.
       for (const call of invoke.mock.calls) {
         expect((call[0] as AuthorityRequest).effectiveTenant).toBe("default");
-        expect((call[0] as AuthorityRequest).principal.tenant).toBe("default");
+        expect(((call[0] as AuthorityRequest).principal.subject as unknown as { subject_id?: unknown }).subject_id).toBeDefined(); // tenant rides effectiveTenant (S0 envelope)
         expect((call[0] as AuthorityRequest).operationKey).toBe("environment:create");
       }
       expect(JSON.stringify(first.json())).not.toContain("csrf");
@@ -183,33 +204,33 @@ describe("SEP04-B environments v2: create/execute mutations, idempotency and CSR
       const okPayload = {
         _csrf: operatorCsrf, revision: "environment-execute-json-v1",
         expected_generation: 1, expected_state_version: 2,
-        command: "echo\nhello", timeout_seconds: 60, side_effects: "none", workdir: "/workspace",
+        command: "echo\nhello", timeout_seconds: 60, side_effects: "none", workdir: "/workspace"
       };
       const accepted = await app.inject({ method: "POST", url: "/api/v2/admin/environments/env-1/execute", headers: { cookie: operatorCookie }, payload: okPayload });
       expect(accepted.statusCode).toBe(202);
       expect(accepted.json()).toMatchObject({
         ok: true, accepted: true,
         operation: { op_id: "op-exec-1", kind: "EXECUTE" },
-        outcome: { state: "accepted", terminal: false },
+        outcome: { state: "accepted", terminal: false }
       });
       const body = JSON.parse((invoke.mock.calls[0]![0] as AuthorityRequest).body ?? "{}");
       expect(body).toMatchObject({
         api_version: API_VERSION, env_id: "env-1",
         expected_generation: 1, expected_state_version: 2,
-        spec: { command: ["echo", "hello"], timeout_seconds: 60, side_effects: "none", workdir: "/workspace" },
+        spec: { command: ["echo", "hello"], timeout_seconds: 60, side_effects: "none", workdir: "/workspace" }
       });
       expect((invoke.mock.calls[0]![0] as AuthorityRequest).operationKey).toBe("environment:execute");
 
       // Stale fence surfaces as a typed conflict from the authority, zero invented success.
       invoke.mockImplementationOnce(async () => ({
         status: 409,
-        body: { ok: false as const, error: { code: "conflict", message: "generation fence", operation_id: null, retryable: false } },
+        body: { ok: false as const, error: { code: "conflict", message: "generation fence", operation_id: null, retryable: false } }
       }));
       const stale = await app.inject({ method: "POST", url: "/api/v2/admin/environments/env-1/execute", headers: { cookie: operatorCookie }, payload: { ...okPayload, expected_generation: 0 } });
       expect(stale.statusCode).toBe(400);
       const staleOk = await app.inject({
         method: "POST", url: "/api/v2/admin/environments/env-1/execute", headers: { cookie: operatorCookie },
-        payload: { ...okPayload, expected_generation: 99, expected_state_version: 99 },
+        payload: { ...okPayload, expected_generation: 99, expected_state_version: 99 }
       });
       expect(staleOk.statusCode).toBe(409);
       expect(staleOk.json().error.code).toBe("conflict");
@@ -217,11 +238,11 @@ describe("SEP04-B environments v2: create/execute mutations, idempotency and CSR
       // Malformed command and mismatched action revision fail before any CP byte.
       const emptyCommand = await app.inject({
         method: "POST", url: "/api/v2/admin/environments/env-1/execute", headers: { cookie: operatorCookie },
-        payload: { ...okPayload, command: "   " },
+        payload: { ...okPayload, command: "   " }
       });
       expect(emptyCommand.statusCode).toBe(422);
       const badEnv = await app.inject({
-        method: "POST", url: "/api/v2/admin/environments/../execute", headers: { cookie: operatorCookie }, payload: okPayload,
+        method: "POST", url: "/api/v2/admin/environments/../execute", headers: { cookie: operatorCookie }, payload: okPayload
       });
       expect([400, 404]).toContain(badEnv.statusCode);
     } finally { await stopHarness(h); }
@@ -244,13 +265,13 @@ describe("SEP04-B environments v2: accepted-operation identity fails closed (#72
       const execPayload = {
         _csrf: csrf, revision: "environment-execute-json-v1",
         expected_generation: 1, expected_state_version: 2,
-        command: "echo hi", timeout_seconds: 60, side_effects: "none",
+        command: "echo hi", timeout_seconds: 60, side_effects: "none"
       };
 
       // Structurally valid acceptance bound to a different environment is not projected.
       const wrongEnv = await app.inject({
         method: "POST", url: "/api/v2/admin/environments/env-1/execute",
-        headers: { cookie }, payload: execPayload,
+        headers: { cookie }, payload: execPayload
       });
       expect(wrongEnv.statusCode).toBe(503);
       expect(wrongEnv.statusCode).not.toBe(202);
@@ -259,11 +280,11 @@ describe("SEP04-B environments v2: accepted-operation identity fails closed (#72
       // An outcome referencing a different durable operation than the admitted one fails closed.
       executePayload = {
         ...makeAccepted("env-1", "EXECUTE", "op-exec-2"),
-        outcome: { operation_id: "op-other", state: "accepted", terminal: false, error: null },
+        outcome: { operation_id: "op-other", state: "accepted", terminal: false, error: null }
       };
       const mismatchedOp = await app.inject({
         method: "POST", url: "/api/v2/admin/environments/env-1/execute",
-        headers: { cookie }, payload: execPayload,
+        headers: { cookie }, payload: execPayload
       });
       expect(mismatchedOp.statusCode).toBe(503);
       expect(mismatchedOp.statusCode).not.toBe(202);
@@ -274,8 +295,8 @@ describe("SEP04-B environments v2: accepted-operation identity fails closed (#72
         method: "POST", url: "/api/v2/admin/environments/env-1/save", headers: { cookie },
         payload: {
           _csrf: csrf, revision: "environment-lifecycle-json-v1", action: "save",
-          expected_generation: 1, expected_state_version: 2,
-        },
+          expected_generation: 1, expected_state_version: 2
+        }
       });
       expect(save.statusCode).toBe(503);
       expect(save.statusCode).not.toBe(202);
@@ -295,7 +316,7 @@ describe("SEP04-B environments v2: lifecycle mutations with destructive confirma
       if (path.endsWith("/release")) return { status: 200, body: { ok: true, result: makeAccepted("env-1", "RELEASE", "op-release-1") } };
       if (path.endsWith("/delete")) return {
         status: 409,
-        body: { ok: false as const, error: { code: "conflict", message: "stale generation", operation_id: null, retryable: false } },
+        body: { ok: false as const, error: { code: "conflict", message: "stale generation", operation_id: null, retryable: false } }
       };
       return unavailable;
     });
@@ -303,11 +324,11 @@ describe("SEP04-B environments v2: lifecycle mutations with destructive confirma
     try {
       const base = {
         _csrf: csrf, revision: "environment-lifecycle-json-v1",
-        expected_generation: 1, expected_state_version: 2,
+        expected_generation: 1, expected_state_version: 2
       };
       const actionMismatch = await app.inject({
         method: "POST", url: "/api/v2/admin/environments/env-1/save", headers: { cookie },
-        payload: { ...base, action: "delete" },
+        payload: { ...base, action: "delete" }
       });
       expect(actionMismatch.statusCode).toBe(400);
       expect(actionMismatch.json().error.code).toBe("action_route_mismatch");
@@ -324,13 +345,13 @@ describe("SEP04-B environments v2: lifecycle mutations with destructive confirma
       // Destructive without confirmation: rejected before the authority is touched.
       const noConfirm = await app.inject({
         method: "POST", url: "/api/v2/admin/environments/env-1/delete", headers: { cookie },
-        payload: { ...base, action: "delete" },
+        payload: { ...base, action: "delete" }
       });
       expect(noConfirm.statusCode).toBe(409);
       expect(noConfirm.json().error.code).toBe("confirmation_required");
       const releaseNoConfirm = await app.inject({
         method: "POST", url: "/api/v2/admin/environments/env-1/release", headers: { cookie },
-        payload: { ...base, action: "save_then_release" },
+        payload: { ...base, action: "save_then_release" }
       });
       expect(releaseNoConfirm.statusCode).toBe(409);
       expect(releaseNoConfirm.json().error.code).toBe("confirmation_required");
@@ -338,7 +359,7 @@ describe("SEP04-B environments v2: lifecycle mutations with destructive confirma
 
       const release = await app.inject({
         method: "POST", url: "/api/v2/admin/environments/env-1/release", headers: { cookie },
-        payload: { ...base, action: "save_then_release", confirm: true },
+        payload: { ...base, action: "save_then_release", confirm: true }
       });
       expect(release.statusCode).toBe(202);
       expect(JSON.parse((invoke.mock.calls[2]![0] as AuthorityRequest).body ?? "{}").action).toBe("save_then_release");
@@ -346,7 +367,7 @@ describe("SEP04-B environments v2: lifecycle mutations with destructive confirma
       // Authority conflict (stale fence) surfaces as 409, never as success.
       const del = await app.inject({
         method: "POST", url: "/api/v2/admin/environments/env-1/delete", headers: { cookie },
-        payload: { ...base, action: "delete", confirm: true },
+        payload: { ...base, action: "delete", confirm: true }
       });
       expect(del.statusCode).toBe(409);
       expect(del.json().error.code).toBe("conflict");
@@ -356,7 +377,7 @@ describe("SEP04-B environments v2: lifecycle mutations with destructive confirma
       const bearerTry = await app.inject({
         method: "POST", url: "/api/v2/admin/environments/env-1/save",
         headers: { authorization: `Bearer ${bearer}` },
-        payload: { ...base, action: "save" },
+        payload: { ...base, action: "save" }
       });
       expect(bearerTry.statusCode).toBe(403);
       expect(bearerTry.json().error.code).toBe("session_required");
@@ -393,7 +414,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       // Viewer operation polling must not expose arbitrary execution failure details.
       const pollSecret = "POLL_FAILURE_SECRET_SENTINEL_788";
       const failedPoll = makePoll("env-1", "op-1", "FAILED", "failed", "READY", {
-        code: "operation_failure", message: pollSecret, operation_id: "op-1", retryable: false,
+        code: "operation_failure", message: pollSecret, operation_id: "op-1", retryable: false
       });
       pollPayload = {
         ...failedPoll,
@@ -405,13 +426,13 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
             exitCode: null,
             ambiguous: true,
             reason: pollSecret,
-            output: pollSecret,
-          },
-        },
+            output: pollSecret
+          }
+        }
       };
       const viewerPoll = await app.inject({
         method: "GET", url: "/api/v2/admin/environments/env-1/operations/op-1",
-        headers: { cookie: h.viewerCookie },
+        headers: { cookie: h.viewerCookie }
       });
       expect(viewerPoll.statusCode).toBe(200);
       expect(viewerPoll.json().operation.error).toBe("[REDACTED]");
@@ -421,7 +442,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
 
       const operatorPoll = await app.inject({
         method: "GET", url: "/api/v2/admin/environments/env-1/operations/op-1",
-        headers: { cookie: h.operatorCookie },
+        headers: { cookie: h.operatorCookie }
       });
       expect(operatorPoll.statusCode).toBe(200);
       expect(operatorPoll.json().operation.error).toBe(pollSecret);
@@ -431,7 +452,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       // A terminal operation must never be re-labelled ambiguous by the authority.
       pollPayload = {
         ...makePoll("env-1", "op-1", "COMPLETED", "ambiguous", "READY"),
-        outcome: { operation_id: "op-1", state: "ambiguous", terminal: false, error: { code: "ambiguous", message: "?", operation_id: "op-1", retryable: false } },
+        outcome: { operation_id: "op-1", state: "ambiguous", terminal: false, error: { code: "ambiguous", message: "?", operation_id: "op-1", retryable: false } }
       };
       const forged = await app.inject({ method: "GET", url: "/api/v2/admin/environments/env-1/operations/op-1", headers: { cookie } });
       expect(forged.statusCode).toBe(503);
@@ -452,7 +473,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       // Authority-side ambiguous error keeps the durable operation id for polling.
       const ambiguousError = {
         status: 409,
-        body: { ok: false as const, error: { code: "ambiguous", message: "outcome unknown", operation_id: "op-1", retryable: false } },
+        body: { ok: false as const, error: { code: "ambiguous", message: "outcome unknown", operation_id: "op-1", retryable: false } }
       };
       h.invoke.mockImplementationOnce(async () => ambiguousError);
       pollPayload = makePoll("env-1", "op-1", "ADMITTED", "accepted", "READY");
@@ -472,7 +493,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       timeout_seconds: 60,
       side_effects: "none" as const,
       env: { API_TOKEN: envSecret },
-      workdir: null,
+      workdir: null
     };
     expect(ExecutionSpecSchema.parse(writeSpec)).toEqual(writeSpec);
 
@@ -481,7 +502,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       agent_incarnation_id: "agent-1", op_id: "op-exec-1",
       spec: writeSpec,
       status: "TERMINAL", gate_id: null, stdout_ref: "ref://stdout", stderr_ref: null,
-      result: { exitCode: 0, output: envSecret, diagnostic: logSecret },
+      result: { exitCode: 0, output: envSecret, diagnostic: logSecret }
     };
     const h = await startHarness(async ({ path }) => {
       if (path === "/api/v1/environments/env-1/executions") {
@@ -496,7 +517,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
               api_version: API_VERSION,
               execution: {
                 ...execution,
-                result: { exitCode: 1, output: envSecret, diagnostic: resultErrorSecret },
+                result: { exitCode: 1, output: envSecret, diagnostic: resultErrorSecret }
               },
               outcome: {
                 operation_id: "op-exec-1", state: "failed", terminal: true,
@@ -504,11 +525,11 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
                   code: "operation_failure",
                   message: resultErrorSecret,
                   operation_id: "op-exec-1",
-                  retryable: false,
-                },
-              },
-            },
-          },
+                  retryable: false
+                }
+              }
+            }
+          }
         };
       }
       if (path.endsWith("/executions/exec-1/logs")) {
@@ -520,9 +541,9 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
               api_version: API_VERSION,
               env_id: "env-1",
               execution_id: "exec-1",
-              entries: [{ at: "2026-11-05T00:00:00Z", stream: "stdout", text: `output ${envSecret} ${argvSecret} ${logSecret}` }],
-            },
-          },
+              entries: [{ at: "2026-11-05T00:00:00Z", stream: "stdout", text: `output ${envSecret} ${argvSecret} ${logSecret}` }]
+            }
+          }
         };
       }
       return unavailable;
@@ -531,7 +552,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       const history = await h.app.inject({
         method: "GET",
         url: "/api/v2/admin/environments/env-1/executions",
-        headers: { cookie: h.viewerCookie },
+        headers: { cookie: h.viewerCookie }
       });
       expect(history.statusCode).toBe(200);
       expect(history.headers["cache-control"]).toBe("no-store");
@@ -545,7 +566,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       const result = await h.app.inject({
         method: "GET",
         url: "/api/v2/admin/environments/env-1/executions/exec-1",
-        headers: { cookie: h.viewerCookie },
+        headers: { cookie: h.viewerCookie }
       });
       expect(result.statusCode).toBe(200);
       expect(result.headers["cache-control"]).toBe("no-store");
@@ -561,7 +582,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       const operatorResult = await h.app.inject({
         method: "GET",
         url: "/api/v2/admin/environments/env-1/executions/exec-1",
-        headers: { cookie: h.operatorCookie },
+        headers: { cookie: h.operatorCookie }
       });
       expect(operatorResult.statusCode).toBe(200);
       expect(operatorResult.json().outcome.error.message).toBe(resultErrorSecret);
@@ -569,7 +590,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       const viewerLogs = await h.app.inject({
         method: "GET",
         url: "/api/v2/admin/environments/env-1/executions/exec-1/logs",
-        headers: { cookie: h.viewerCookie },
+        headers: { cookie: h.viewerCookie }
       });
       expect(viewerLogs.statusCode).toBe(200);
       expect(viewerLogs.headers["cache-control"]).toBe("no-store");
@@ -584,7 +605,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       const operatorLogs = await h.app.inject({
         method: "GET",
         url: "/api/v2/admin/environments/env-1/executions/exec-1/logs",
-        headers: { cookie: h.operatorCookie },
+        headers: { cookie: h.operatorCookie }
       });
       expect(operatorLogs.statusCode).toBe(200);
       expect(operatorLogs.json().entries[0].text).toContain(logSecret);
@@ -598,7 +619,7 @@ describe("SEP04-B environments v2: operation poll and execution reads stay truth
       execution_id: "exec-1", env_id: "env-1", owner_id: "owner-1", generation: 1,
       agent_incarnation_id: "agent-1", op_id: "op-exec-1",
       spec: { command: ["echo", "hi"], timeout_seconds: 60, side_effects: "none", env: {}, workdir: null },
-      status: "TERMINAL", gate_id: null, stdout_ref: "ref://stdout", stderr_ref: null, result: null,
+      status: "TERMINAL", gate_id: null, stdout_ref: "ref://stdout", stderr_ref: null, result: null
     };
     let logExecutionId = "exec-1";
     const h = await startHarness(async ({ path }) => {

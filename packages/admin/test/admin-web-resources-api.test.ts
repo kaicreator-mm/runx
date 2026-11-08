@@ -19,7 +19,7 @@ import {
   projectResourceLeases,
   unknownPlaneEvidence,
   UNKNOWN_PLANES,
-  TERMINAL_LEASE_STATES,
+  TERMINAL_LEASE_STATES
 } from "../src/api-v2/resources/projection.ts";
 import { registerAdminWebResourceRoutes } from "../src/api-v2/resources/registrar.ts";
 
@@ -46,7 +46,7 @@ function lease(seed: Partial<LeaseSeed> = {}): LeaseSeed {
     resource_class: "ecs", region: "cn-hongkong", resource_id: "i-instance-1",
     purpose: "jobs", expires_at: null, created_at: "2026-11-01T00:00:00Z",
     offer: { instance_type: "ecs.g6.large", price_per_hour: 0.35, currency: "CNY" },
-    ...seed,
+    ...seed
   };
 }
 
@@ -75,7 +75,7 @@ function cpStub(): MockCp {
     submitJob: vi.fn(async () => ({ ok: true })),
     cancelJob: vi.fn(async () => ({ ok: true })),
     releaseLease: vi.fn(async () => ({ ok: true })),
-    registerPoolNode: vi.fn(async () => ({ ok: true })),
+    registerPoolNode: vi.fn(async () => ({ ok: true }))
   };
 }
 
@@ -108,7 +108,7 @@ async function buildHarness(opts: {
     page: () => "",
     page403: policy.page403,
     csrfField: policy.csrfField,
-    audit: policy.audit,
+    audit: policy.audit
   };
   const app = Fastify();
   (registerAdminWebResourceRoutes as AdminRouteRegistrar)(app, ctx);
@@ -166,7 +166,7 @@ describe("resource-domain projections", () => {
       region: "cn-hongkong", resourceId: "i-instance-1", purpose: "jobs",
       expiresAt: null, createdAt: "2026-11-01T00:00:00Z",
       offer: { instanceType: "ecs.g6.large", pricePerHour: 0.35, currency: "CNY" },
-      terminal: false,
+      terminal: false
     });
     expect(JSON.stringify(out)).not.toContain("i-foreign");
   });
@@ -197,7 +197,7 @@ describe("resource-domain projections", () => {
     expect(topo).toMatchObject({
       generatedAt: "2026-11-03T00:00:00Z",
       leases: { total: 3, active: 2, terminal: 1, byState: { Bound: 1, Running: 1, Released: 1 }, woodpeckerExecutors: 1 },
-      poolNodes: { total: 2, byStatus: { online: 1, offline: 1 } },
+      poolNodes: { total: 2, byStatus: { online: 1, offline: 1 } }
     });
     expect(topo.provenance.map((p) => p.source)).toEqual(["control_plane_leases", "control_plane_pool_nodes"]);
     expect(topo.provenance.every((p) => p.at === "2026-11-03T00:00:00Z")).toBe(true);

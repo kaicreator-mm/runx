@@ -21,7 +21,7 @@ import {
   ApplicationContextUploadResponseSchema,
   ManifestDigestSchema,
   ManifestMediaTypeSchema,
-  buildInputFingerprint,
+  buildInputFingerprint
 } from "@ecf/contracts";
 import type { BuildBackendCapability, BuildRequest, StorageObjectMeta } from "@ecf/contracts";
 import { createAdminServer } from "../src/server.ts";
@@ -33,7 +33,7 @@ import type { EnvironmentAcquireInput, EnvironmentAcquireResult, EnvironmentRele
 import {
   createApplicationGateway,
   createHmacApplicationAssertionVerifier,
-  registerApplicationRoutes,
+  registerApplicationRoutes
 } from "../../control-plane/src/application-gateway.ts";
 import { EnvironmentService } from "../../control-plane/src/environments.ts";
 import { RuntimeRevisionService } from "../../control-plane/src/runtime-revisions.ts";
@@ -52,7 +52,7 @@ const CAPABILITY: BuildBackendCapability = {
   backend_version: "0.26.0",
   frontend: "dockerfile.v1",
   secret_references: true,
-  supported_platforms: ["linux/amd64"],
+  supported_platforms: ["linux/amd64"]
 };
 
 let seq = 0;
@@ -87,7 +87,7 @@ class FakeAllocator {
       release_outcome: null,
       last_error: null,
       created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
     });
     const record = this.store.getAllocation(allocationId);
     if (record == null) throw new Error("fixture allocation missing after claim");
@@ -99,7 +99,7 @@ class FakeAllocator {
     const updated = this.store.updateAllocation(
       input.allocationId,
       { state: "released", release_effect_key: input.effectKey, release_outcome: "RELEASED" },
-      new Date().toISOString(),
+      new Date().toISOString()
     );
     if (updated == null) throw new Error("fixture allocation missing after release");
     return { status: "RELEASED", allocation: updated };
@@ -143,9 +143,9 @@ const fakeVerifier: RuntimeManifestVerifier = {
       manifest_digest: DIGEST,
       manifest_media_type: MEDIA,
       platform: "linux/amd64",
-      evidence_ref: "evidence/ctx-verify.json",
+      evidence_ref: "evidence/ctx-verify.json"
     };
-  },
+  }
 };
 
 class FakeBuildBackend {
@@ -157,7 +157,7 @@ class FakeBuildBackend {
       args: request.args,
       platform: request.platform,
       backend_id: capability.backend_id,
-      frontend: capability.frontend,
+      frontend: capability.frontend
     });
     return {
       kind: "SUCCEEDED_PUBLISHED",
@@ -167,7 +167,7 @@ class FakeBuildBackend {
       platform: "linux/amd64",
       input_fingerprint: inputFingerprint,
       provenance_ref: "evidence/ctx-provenance.json",
-      log_ref: "evidence/ctx-build.log",
+      log_ref: "evidence/ctx-build.log"
     };
   }
 }
@@ -194,7 +194,7 @@ async function buildStack(options: { secret?: string } = {}): Promise<Stack> {
     environments,
     revisions,
     storage,
-    buildCapability: CAPABILITY,
+    buildCapability: CAPABILITY
   });
   const gatewayCalls = new Map<string, number>();
   const countedGateway = new Proxy(gateway, {
@@ -206,7 +206,7 @@ async function buildStack(options: { secret?: string } = {}): Promise<Stack> {
         };
       }
       return Reflect.get(target, property, receiver);
-    },
+    }
   });
   const cpApp = Fastify({ logger: false });
   registerApplicationRoutes(cpApp, countedGateway);
@@ -217,7 +217,7 @@ async function buildStack(options: { secret?: string } = {}): Promise<Stack> {
   const config: Record<string, unknown> = {
     dbPath: ":memory:",
     controlPlaneUrl: cpUrl,
-    bootstrapPassword: BOOTSTRAP_PW,
+    bootstrapPassword: BOOTSTRAP_PW
   };
   if (options.secret !== undefined) config.applicationAssertionSecret = options.secret;
   const admin = createAdminServer(config as AdminServerConfig);
@@ -233,7 +233,7 @@ async function buildStack(options: { secret?: string } = {}): Promise<Stack> {
       admin.store.close();
       await admin.app.close();
       cpStore.close();
-    },
+    }
   };
 }
 
@@ -255,7 +255,7 @@ async function injectJson(
   method: "GET" | "POST",
   url: string,
   payload?: Record<string, unknown>,
-  extraHeaders: Record<string, string> = {},
+  extraHeaders: Record<string, string> = {}
 ): Promise<{ statusCode: number; body: string; json: () => any }> {
   const headers: Record<string, string> = { ...extraHeaders };
   if (actor.bearer != null) headers.authorization = `Bearer ${actor.bearer}`;
@@ -268,7 +268,7 @@ async function injectJson(
     method,
     url,
     payload: finalPayload == null ? undefined : JSON.stringify(finalPayload),
-    headers: { ...headers, "content-type": "application/json" },
+    headers: { ...headers, "content-type": "application/json" }
   });
   return { statusCode: response.statusCode, body: response.body, json: () => response.json() };
 }
@@ -280,7 +280,7 @@ function uploadPayload(contextBytes: Uint8Array = CONTEXT_BYTES, dockerfilePath 
     api_version: API_VERSION,
     context_b64: Buffer.from(contextBytes).toString("base64"),
     dockerfile_path: dockerfilePath,
-    source_revision: "0a308b3eafcb61a65976342500a5e4447aecdb2b",
+    source_revision: "0a308b3eafcb61a65976342500a5e4447aecdb2b"
   };
 }
 
@@ -355,12 +355,12 @@ describe("API002-AC-CTX-1 upload_route_family (admin)", () => {
           context_hash: uploaded.context_hash,
           dockerfile_path: uploaded.dockerfile_path,
           uploaded_by: uploaded.uploaded_by,
-          source_revision: "0a308b3eafcb61a65976342500a5e4447aecdb2b",
+          source_revision: "0a308b3eafcb61a65976342500a5e4447aecdb2b"
         },
         platform: "linux/amd64",
         args: {},
-        secrets: [],
-      },
+        secrets: []
+      }
     });
     expect(build.statusCode, build.body).toBe(200);
     const buildBody = build.json() as { operation: { phase: string; source_id: string } };
@@ -386,7 +386,7 @@ describe("API002-AC-CTX-2 security_negatives (admin)", () => {
       method: "POST",
       url: "/api/v1/builds/context",
       payload: JSON.stringify(uploadPayload()),
-      headers: { cookie: operator.session?.cookie ?? "", "content-type": "application/json" },
+      headers: { cookie: operator.session?.cookie ?? "", "content-type": "application/json" }
     });
     expect(response.statusCode).toBe(403);
     expect((response.json() as { error: { message: string } }).error.message).toBe("bad csrf token");
@@ -421,7 +421,7 @@ describe("API002-AC-CTX-2 security_negatives (admin)", () => {
   it("never reads X-Tenant / X-Uploaded-By headers: the effective tenant stays the principal tenant", async () => {
     const response = await injectJson(stack, operator, "POST", "/api/v1/builds/context", uploadPayload(), {
       "x-tenant": TENANT_B,
-      "x-uploaded-by": "attacker",
+      "x-uploaded-by": "attacker"
     });
     expect(response.statusCode, response.body).toBe(200);
     const parsed = ApplicationContextUploadResponseSchema.parse(response.json());
@@ -473,7 +473,7 @@ describe("API002-AC-CTX-2 oversized_typed_rejected_before_forwarding (adapter di
       get: () => () => undefined,
       post: (path, handler) => {
         posts.set(path, handler);
-      },
+      }
     };
     let transportCalls = 0;
     const transport: ApplicationTransport = {
@@ -481,17 +481,17 @@ describe("API002-AC-CTX-2 oversized_typed_rejected_before_forwarding (adapter di
         transportCalls += 1;
         return {
           status: 503,
-          body: { ok: false, error: { code: "unavailable", message: "must not be reached", operation_id: null, retryable: false } },
+          body: { ok: false, error: { code: "unavailable", message: "must not be reached", operation_id: null, retryable: false } }
         };
-      },
+      }
     };
     registerApplicationApiRoutes(
       registrar,
       { transport, audit: () => {} },
       {
         requireViewer: () => undefined,
-        requireOperator: () => ({ user: { id: 1, username: "operator-ctx", role: "operator", tenant: TENANT_A }, via: "token" }),
-      },
+        requireOperator: () => ({ user: { id: 1, username: "operator-ctx", role: "operator", tenant: TENANT_A }, via: "token" })
+      }
     );
     const handler = posts.get("/api/v1/builds/context") as
       | ((req: unknown, reply: unknown) => Promise<unknown> | unknown)
@@ -508,13 +508,13 @@ describe("API002-AC-CTX-2 oversized_typed_rejected_before_forwarding (adapter di
           statusCode = code;
           sent = body;
           return body;
-        },
+        }
       }),
-      send: (body: unknown) => body,
+      send: (body: unknown) => body
     };
     await handler(
       { method: "POST", url: "/api/v1/builds/context", body: { api_version: API_VERSION, context_b64: overBound, dockerfile_path: "Dockerfile" } },
-      reply,
+      reply
     );
     expect(statusCode).toBe(400);
     expect((sent as { error: { code: string } }).error.code).toBe("invalid");

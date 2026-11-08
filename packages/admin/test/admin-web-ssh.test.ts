@@ -18,7 +18,7 @@ describe("Admin-Web SSH keys: no private key / unauthorized runtime side effect"
       keys=keys.map(k=>({...k,isDefault:k.name===name}));
     });
     const {app,store}=createAdminServer({
-      dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",enableAdminWebJsonRoutes:true,effectiveTenant:"default",
+      dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",effectiveTenant:"default"
     },{sshKeys:{list:()=>keys,add,remove,setDefault,
       resolvePublicKey:()=>undefined}});
     try {
@@ -75,8 +75,8 @@ describe("Admin-Web SSH keys: no private key / unauthorized runtime side effect"
     const dir=mkdtempSync(join(tmpdir(),"runx-ssh-tenant-"));
     const list=vi.fn(()=>[]),add=vi.fn(async()=>{}),remove=vi.fn(async()=>{}),setDefault=vi.fn(async()=>{});
     const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",
-      enableAdminWebJsonRoutes:true,effectiveTenant:"other-tenant"},{
-      sshKeys:{list,add,remove,setDefault,resolvePublicKey:()=>undefined},
+effectiveTenant:"other-tenant"},{
+      sshKeys:{list,add,remove,setDefault,resolvePublicKey:()=>undefined}
     });
     try{
       const login=await app.inject({method:"POST",url:"/api/v2/admin/login",

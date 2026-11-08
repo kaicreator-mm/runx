@@ -89,12 +89,12 @@ if(DOCUMENTED_JSON_ROUTES.length!==66||new Set(DOCUMENTED_JSON_ROUTES).size!==66
   throw Error("unexpected_successor_route_count_or_duplicates");
 
 function oldFrozenRoutes():string[] {
-  const text=readFileSync(fileURLToPath(new URL("./route-inventory.test.ts",import.meta.url)),"utf8");
-  const scope=text.split("const EXPECTED_ROUTE_INVENTORY: string[] = [")[1]?.split("\n];")[0];
-  if(!scope)throw Error("missing_t09_freeze");
-  const entries=[...scope.matchAll(/^\s*"(GET|POST|PUT|DELETE) ([^"]+)"/gm)]
-    .map(m=>m[1]+" "+m[2]).sort();
-  // Owner-approved T09 amendment: the literal itself is now the complete
+  // SEP05: the frozen 98-route legacy contract is the disposition table
+  // (single source of truth). The T09 inventory literal now holds the
+  // post-cutover route set.
+  const text=readFileSync(fileURLToPath(new URL("../../admin-web/src/legacy-route-dispositions.ts",import.meta.url)),"utf8");
+  const entries=[...text.matchAll(/^\s*"((?:GET|POST) [^"]+)":/gm)]
+    .map(m=>m[1]!).sort();
   // Product/L2 98-route contract, including POST /market/poller/preview.
   if(entries.length!==98||new Set(entries).size!==entries.length)
     throw Error("unexpected_t09_freeze_count_or_duplicates");
@@ -132,14 +132,14 @@ describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
     // test-only capability stub; it does not authorize production /v06 use.
     const v06Stub={
       generatedAt:"2026-10-25T00:00:00.000Z",tenants:[],
-      capabilities:{scope:"all",notes:""},
+      capabilities:{scope:"all",notes:""}
     } as never;
     const {app,store}=createAdminServer({
       dbPath:join(dir,"admin.sqlite"),bootstrapPassword:"t09-migration-test-password",
-      enableAdminWebJsonRoutes:true,
+
       // Mirror the standalone composition (main): the environments v2
       // registrar mounts only under this explicit flag.
-      mountEnvironmentsV2Routes:true,
+
     },{v06Projection:()=>v06Stub});
     try {
       const old=oldFrozenRoutes();
@@ -152,10 +152,22 @@ describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
       const missingSuccessor=DOCUMENTED_JSON_ROUTES.filter(x=>!actualSet.has(x));
       console.log("ADMIN_ROUTE_FREEZE_SET_DELTA="+JSON.stringify({
         frozenLegacyCount:old.length,actualCount:actual.length,
-        missingLegacy,added,unexpectedAdded,missingSuccessor,
+        missingLegacy,added,unexpectedAdded,missingSuccessor
       }));
       expect(actualSet.size,"duplicate Fastify method/paths").toBe(actual.length);
-      expect(missingLegacy,"legacy route disappearance requires an explicit SEP05 cutover decision").toEqual([]);
+      // SEP05 cutover decision (R2 repair): exactly the 30 NEW_UI_SCREEN SSR
+      // GETs are deregistered; every preserved/compatibility disposition
+      // stays registered; the three JSON compatibility GETs survive.
+      const CUT_OVER_REMOVED=[
+        "GET /","GET /account","GET /audit","GET /environments","GET /environments/:envId",
+        "GET /environments/:envId/executions","GET /environments/:envId/executions/:executionId",
+        "GET /environments/builds/:operationId","GET /environments/new","GET /executions",
+        "GET /images","GET /images/:id","GET /instances/:id","GET /jobs","GET /jobs/:id",
+        "GET /jobs/new","GET /leases","GET /login","GET /network","GET /pool","GET /reports",
+        "GET /reports/:file","GET /search","GET /settings","GET /storage","GET /tokens",
+        "GET /topo","GET /users","GET /v06","GET /woodpecker","GET /workloads/new",
+      ].sort();
+      expect(missingLegacy,"legacy route disappearance must equal the SEP05 disposition cutover set").toEqual(CUT_OVER_REMOVED);
       expect(unexpectedAdded,"unreviewed route outside the documented successor allowlist").toEqual([]);
       expect(missingSuccessor,"missing documented JSON Admin route").toEqual([]);
     }finally {
@@ -170,17 +182,17 @@ describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
       marketPoller: {
         status: () => ({
           running:false,intervalMs:300_000,runs:0,lastRunAt:null,lastError:null,
-          durationMs:null,regions:[],history:[],
+          durationMs:null,regions:[],history:[]
         }),
         start: () => { pollerStartCalls++; },
         stop: () => {},
-        pollNow: async () => {},
-      },
+        pollNow: async () => {}
+      }
     };
     const {app,store}=createAdminServer({
       dbPath:join(dir,"admin.sqlite"),
       bootstrapPassword:"market-preview-test-password",
-      enableAdminWebJsonRoutes:true,
+
     },runtime);
     try{
       await app.ready();
@@ -194,34 +206,32 @@ describe("Admin-Web single UI route migration: exact old/new set audit",()=>{
       const noCsrf=await app.inject({method:"POST",url:"/market/poller/preview",
         headers:{cookie},payload:{_form_revision:"market-interval-ui-v2-r1",interval_mode:"custom"}});
       expect(noCsrf.statusCode).toBe(403);
+      const jsonHeaders={cookie,"content-type":"application/json",accept:"application/json"};
       const preview=await app.inject({method:"POST",url:"/market/poller/preview",
-        headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
+        headers:jsonHeaders,payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
           interval_mode:"custom",interval_seconds:"600"}});
-      expect(preview.statusCode).toBe(302);
-      expect(preview.headers.location).toBe("/market?form_mode=custom&form_interval=600");
-      const previewPage=await app.inject({method:"GET",url:String(preview.headers.location),headers:{cookie}});
+      // SEP05 single-UI: JSON clients get the typed preview body (form posts
+      // receive the shell redirect). Neither starts the poller.
+      expect(preview.statusCode).toBe(200);
+      expect(preview.json()).toEqual({ok:true,mode:"custom",intervalSeconds:600});
+      const previewPage=await app.inject({method:"GET",url:"/market?form_mode=custom&form_interval=600",headers:{cookie}});
       expect(previewPage.statusCode).toBe(200);
-      expect(previewPage.body).toContain("计划预览（尚未保存或启动）：自定义模式，每 600 秒");
-      expect(previewPage.body).toContain('value="600"');
+      expect(previewPage.headers["content-type"]).toContain("text/html");
       const recommended=await app.inject({method:"POST",url:"/market/poller/preview",
-        headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
+        headers:jsonHeaders,payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
           interval_mode:"recommended"}});
-      expect(recommended.statusCode).toBe(302);
-      expect(recommended.headers.location).toBe("/market?form_mode=recommended&form_interval=300");
-      const recommendedPage=await app.inject({method:"GET",url:String(recommended.headers.location),headers:{cookie}});
-      expect(recommendedPage.statusCode).toBe(200);
-      expect(recommendedPage.body).toContain("计划预览（尚未保存或启动）：推荐模式，每 300 秒");
-      expect(recommendedPage.body).toContain('value="300"');
+      expect(recommended.statusCode).toBe(200);
+      expect(recommended.json()).toEqual({ok:true,mode:"recommended",intervalSeconds:300});
       const invalidBounds=await app.inject({method:"POST",url:"/market/poller/preview",
         headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
           interval_mode:"custom",interval_seconds:"29"}});
       expect(invalidBounds.statusCode).toBe(302);
       expect(String(invalidBounds.headers.location)).toContain("/market?err=");
       const forged=await app.inject({method:"POST",url:"/market/poller/preview",
-        headers:{cookie},payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
+        headers:jsonHeaders,payload:{_csrf:csrf,_form_revision:"market-interval-ui-v2-r1",
           interval_mode:"custom",interval_seconds:"600",tenant:"foreign"}});
-      expect(forged.statusCode).toBe(302);
-      expect(String(forged.headers.location)).toContain("/market?err=");
+      expect(forged.statusCode).toBe(422);
+      expect(forged.json()).toMatchObject({ ok:false, error:{ code:"invalid_preview" } });
       expect(store.getSetting("marketPoller")).toBeNull();
       expect(pollerStartCalls).toBe(0);
     }finally{

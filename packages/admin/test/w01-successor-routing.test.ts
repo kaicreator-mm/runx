@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   JOB_FROM_REVISION_CONTRACT_VERSION,
   jobFromRevisionIntentFingerprint,
-  parseJobFromRevisionRequest,
+  parseJobFromRevisionRequest
 } from "@ecf/contracts";
 import { applicationAssertionProof } from "../src/application-api.ts";
 import { createAdminServer } from "../src/server.ts";
@@ -30,7 +30,7 @@ function wire(extra: Record<string, unknown> = {}) {
     idempotency_key: "w01-key-1",
     compute: { cpu: 1, memory_gib: 2, max_seconds: 600 },
     execution: { command: ["node", "--version"], timeout_seconds: 600, side_effects: "none", env: {}, workdir: null },
-    ...extra,
+    ...extra
   };
 }
 
@@ -55,8 +55,8 @@ function fixture(options: { tenant?: string | null; secret?: string | null } = {
         job_id: "job-w01-accepted",
         fingerprint: jobFromRevisionIntentFingerprint(parsed.request),
         created: true,
-        accepted_at: NOW,
-      },
+        accepted_at: NOW
+      }
     };
     return new Response(JSON.stringify(body), { status: 202, headers: { "content-type": "application/json" } });
   }) as typeof fetch;
@@ -64,7 +64,7 @@ function fixture(options: { tenant?: string | null; secret?: string | null } = {
     dbPath: join(dir, "admin.sqlite"), bootstrapPassword: "w01-bootstrap-password",
     controlPlaneUrl: "http://127.0.0.1:8787",
     applicationAssertionSecret: options.secret === undefined ? SECRET : options.secret,
-    effectiveTenant: options.tenant === undefined ? OWN : options.tenant,
+    effectiveTenant: options.tenant === undefined ? OWN : options.tenant
   });
   return { ...server, calls, restore: () => { globalThis.fetch = original; } };
 }
@@ -87,7 +87,7 @@ describe("W01 registered Admin A01 route and U03 actual UiModule", () => {
       const response = await fx.app.inject({
         method: "POST", url: "/api/v1/jobs/from-revision",
         headers: { cookie: actor.cookie, "content-type": "application/json" },
-        payload: { ...wire(), _csrf: actor.csrf },
+        payload: { ...wire(), _csrf: actor.csrf }
       });
       expect(response.statusCode).toBe(202);
       expect(response.json().result.job_id).toBe("job-w01-accepted");
@@ -124,7 +124,7 @@ describe("W01 registered Admin A01 route and U03 actual UiModule", () => {
         const res = await fx.app.inject({
           method: "POST", url: "/api/v1/jobs/from-revision" + (negative.query ?? ""),
           headers: { cookie: actor.cookie, "content-type": "application/json" },
-          payload: { ...wire(negative.data), _csrf: negative.csrf ?? actor.csrf },
+          payload: { ...wire(negative.data), _csrf: negative.csrf ?? actor.csrf }
         });
         expect(res.statusCode).toBe(negative.expected);
         expect(fx.calls).toHaveLength(0);
@@ -142,7 +142,7 @@ describe("W01 registered Admin A01 route and U03 actual UiModule", () => {
         const actor = await session(fx.app, fx.store, "operator");
         const res = await fx.app.inject({
           method: "POST", url: "/api/v1/jobs/from-revision",
-          headers: { cookie: actor.cookie }, payload: { ...wire(), _csrf: actor.csrf },
+          headers: { cookie: actor.cookie }, payload: { ...wire(), _csrf: actor.csrf }
         });
         expect(res.statusCode).toBe(503);
         expect(fx.calls).toHaveLength(0);
@@ -159,7 +159,7 @@ describe("W01 registered Admin A01 route and U03 actual UiModule", () => {
       const actor = await session(fx.app, fx.store, "viewer");
       const out = await fx.app.inject({
         method: "GET", url: "/api/v1/console/observations",
-        headers: { cookie: actor.cookie },
+        headers: { cookie: actor.cookie }
       });
       expect(out.statusCode).toBe(200);
       const data = out.json();
@@ -179,7 +179,7 @@ describe("W01 registered Admin A01 route and U03 actual UiModule", () => {
       const actor = await session(fx.app, fx.store, "viewer", FOREIGN);
       const out = await fx.app.inject({
         method: "GET", url: "/api/v1/console/observations",
-        headers: { cookie: actor.cookie },
+        headers: { cookie: actor.cookie }
       });
       expect(out.statusCode).toBe(403);
       expect(out.json()).toMatchObject({ ok: false, error: { code: "forbidden" } });
@@ -193,7 +193,7 @@ describe("W01 registered Admin A01 route and U03 actual UiModule", () => {
       const actor = await session(fx.app, fx.store, "viewer");
       const out = await fx.app.inject({
         method: "GET", url: "/api/v1/console/observations",
-        headers: { cookie: actor.cookie },
+        headers: { cookie: actor.cookie }
       });
       expect(out.statusCode).toBe(503);
       expect(out.json()).toMatchObject({ ok: false, error: { code: "unavailable" } });
@@ -207,8 +207,11 @@ describe("W01 registered Admin A01 route and U03 actual UiModule", () => {
       const actor = await session(fx.app, fx.store, "viewer");
       const render = await fx.app.inject({ method: "GET", url: "/workloads/new", headers: { cookie: actor.cookie } });
       expect(render.statusCode).toBe(200);
-      expect(render.body).toContain('data-workload-create');
-      expect(render.body).not.toContain('data-ssr-workload-form');
+      // SEP05 single-UI: the U03 SSR page is gone; the W01 compatibility POST
+      // is mounted in the composition (viewer denied) and the route is the shell.
+      expect(render.headers["content-type"]).toContain("text/html");
+      const denied = await fx.app.inject({ method: "POST", url: "/workloads/new", headers: { cookie: actor.cookie, "content-type": "application/json" }, payload: { revision_id: "rev-x", idempotency_key: "k", cpu: "1", memory_gib: "2", max_seconds: "60", timeout_seconds: "60", argv: "node" } });
+      expect(denied.statusCode).toBe(403);
       const legacy = await fx.app.inject({ method: "GET", url: "/jobs/new", headers: { cookie: actor.cookie } });
       expect([200, 403].includes(legacy.statusCode)).toBe(true);
     } finally { fx.restore(); fx.store.close(); await fx.app.close(); }

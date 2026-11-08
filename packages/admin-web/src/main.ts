@@ -1,29 +1,34 @@
 import { api, ApiFailure } from "./api.js";
-import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed, UsersFeed, IdentityForms } from "./api.js";
+import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed, UsersFeed, IdentityForms, LocalNodesFeed, MarketPollerFeed, SelfTestFeed } from "./api.js";
 import type { IdentityScreenHost } from "./screens/identity/types.js";
-import { ResourceLeasesScreen, ResourceNodesScreen, ResourceTopologyScreen } from "./screens/resources/screens.js";
-import { renderEnvironmentsScreen, renderEnvironmentDetail } from "./screens/environments/mod.js";
+import { ResourceLeasesScreen, ResourceNodesScreen, ResourceTopologyScreen, listResourceLeasesForImageBuild } from "./screens/resources/screens.js";
+import { filterImageBuildCandidates } from "./screens/images/candidates.js";
+import { renderEnvironmentsScreen, renderEnvironmentDetail, renderBuildDetail } from "./screens/environments/mod.js";
 import type { ScreenSession as EnvironmentScreenSession } from "./screens/environments/mod.js";
 import { renderMcpScreen } from "./screens/integrations/mcp.js";
-import { renderReportsScreen } from "./screens/integrations/reports.js";
+import { renderReportsScreen, renderReportDetail } from "./screens/integrations/reports.js";
 import { renderVerificationScreen } from "./screens/integrations/verification.js";
 import { renderCreateUserForm } from "./screens/identity/create-user.js";
 import { renderUiForm } from "./form.js";
 import { projectAdminSearch, validSearchQuery } from "./search.js";
+import { mapLegacyAdminPath } from "./legacy-route-map.js";
+import { buildJobFromRevisionRequest, parseAcceptedJobFromRevision, verifiedReadyRevision } from "./screens/jobs/create.js";
 
 const root = document.querySelector<HTMLElement>("#app");
 if (!root) throw Error("Admin-Web root not found");
 let session: Bootstrap | null = null;
-type Route = "/" | "/jobs" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys" | "/pool" | "/search" | "/account";
+type Route = "/" | "/jobs" | "/jobs/new" | "/capabilities" | "/settings" | "/audit" | "/resources" | "/users" | "/environments" | "/executions" | "/tokens" | "/integrations" | "/images" | "/ssh-keys" | "/pool" | "/search" | "/account";
 type NavItem = { href:string; label:string; icon:string; route:Route };
 type NavSection = { title:string; items:readonly NavItem[] };
 const ROUTES: Readonly<Record<Route,string>> = {
-  "/":"运行概览","/jobs":"任务列表","/capabilities":"能力状态",
+  "/":"运行概览","/jobs":"任务列表","/jobs/new":"创建任务","/capabilities":"能力状态",
   "/settings":"默认配置","/audit":"审计日志","/resources":"资源租约",
   "/users": "用户管理","/environments":"环境实例","/executions":"执行历史",
   "/tokens":"API 令牌","/integrations":"Woodpecker","/images":"基础镜像",
   "/ssh-keys":"SSH 公钥","/pool":"固定资源池","/search":"搜索","/account": "我的账号",
 };
+const hasWriteSession = (): boolean =>
+  session?.session === true && typeof session.csrfToken === "string" && session.csrfToken.length > 0;
 const NAV_SECTIONS: readonly NavSection[] = [
   {title:"工作台",items:[{href:"/",label:"运行概览",icon:"▦",route:"/"}]},
   {title:"负载",items:[
@@ -366,6 +371,11 @@ async function overview(main:HTMLElement):Promise<void> {
 }
 async function jobs(main:HTMLElement):Promise<void> {
   main.append(node("h1","任务列表"));
+  if(session?.principal.role!=="viewer"){
+    const create=node("button","基于已验证修订创建任务");create.className="secondary";
+    create.addEventListener("click",()=>{window.history.pushState(null,"","/jobs/new");void renderRoute();});
+    main.append(create);
+  }
   const select=node("select");select.setAttribute("aria-label","按任务状态筛选");
   select.append(new Option("全部状态",""));
   for(const s of ["Queued","Placing","Acquiring","Preparing","Running","Collecting","Completed","Failed","Interrupted","Cancelled"])select.add(new Option(jobStateLabel(s),s));
@@ -390,6 +400,109 @@ async function jobs(main:HTMLElement):Promise<void> {
     content.replaceChildren(node("p",`观测时间：${data.observedAt}`,"muted"),table);
   });
   select.addEventListener("change",()=>{void draw();});await draw();
+}
+async function jobCreate(main:HTMLElement):Promise<void> {
+  if(session?.principal.role==="viewer") {
+    displayError(main,"当前只读角色不能创建任务。");
+    return;
+  }
+  main.append(node("h1","基于已验证修订创建任务"));
+  main.append(node("p","只接受当前租户已完整发布并经平台验证的 READY RuntimeRevision。镜像、digest、租户与角色均由服务端权威确定。","muted"));
+  const panel=node("section",undefined,"panel");
+  const status=node("p","先输入 RuntimeRevision ID 并检查权威 READY 状态。","muted");
+  const form=node("form",undefined,"form-grid");
+  const makeField=(labelText:string,type:string,value:string,min?:string,max?:string,step?:string)=>{
+    const label=node("label",undefined,"form-field");
+    label.append(node("span",labelText));
+    const input=node("input");input.type=type;input.value=value;
+    if(min!==undefined)input.min=min;if(max!==undefined)input.max=max;if(step!==undefined)input.step=step;
+    input.required=true;label.append(input);form.append(label);return input;
+  };
+  const marketQuery=new URLSearchParams(window.location.search);
+  const marketCpu=Number(marketQuery.get("cpu"));
+  const marketMemory=Number(marketQuery.get("mem"));
+  const marketRegion=marketQuery.get("regions");
+  const safeMarketCpu=Number.isSafeInteger(marketCpu)&&marketCpu>=1&&marketCpu<=128;
+  const safeMarketMemory=Number.isFinite(marketMemory)&&marketMemory>=0.5&&marketMemory<=512;
+  const safeMarketRegion=marketRegion!==null&&/^[A-Za-z0-9-]{1,64}$/.test(marketRegion);
+  if(safeMarketCpu||safeMarketMemory||safeMarketRegion){
+    main.append(node("p",`市场报价预填：${safeMarketCpu?marketCpu+" vCPU":"默认 CPU"} / ${safeMarketMemory?marketMemory+" GiB":"默认内存"}；区域建议 ${safeMarketRegion?marketRegion:"未识别"} 仅供参考，实际镜像与区域由已验证 RuntimeRevision 和调度器决定。`,"muted"));
+  }
+  const revisionId=makeField("RuntimeRevision ID","text","");
+  revisionId.maxLength=256;revisionId.autocomplete="off";
+  const idempotency=makeField("幂等键（失败重试保持不变）","text","ui-workload-"+window.crypto.randomUUID());
+  idempotency.maxLength=128;idempotency.readOnly=true;
+  const rotate=node("button","生成新的幂等键");rotate.type="button";rotate.className="secondary";
+  rotate.addEventListener("click",()=>{idempotency.value="ui-workload-"+window.crypto.randomUUID();});
+  form.append(rotate);
+  const cpu=makeField("vCPU","number",safeMarketCpu?String(marketCpu):"1","1","128","1");
+  const memory=makeField("内存 GiB","number",safeMarketMemory?String(marketMemory):"2","0.5","512","0.5");
+  const maxSeconds=makeField("最长运行秒数","number","600","1","86400","1");
+  const timeoutSeconds=makeField("命令超时秒数","number","600","1","86400","1");
+  const argvLabel=node("label",undefined,"form-field");argvLabel.append(node("span","执行参数（每行一个 argv token；不执行 shell 拼接）"));
+  const argv=node("textarea");argv.rows=4;argv.value="node\n--version";argv.required=true;argvLabel.append(argv);form.append(argvLabel);
+  const actions=node("div");actions.className="form-field";
+  const check=node("button","检查 READY 修订");check.type="button";check.className="secondary";
+  const submit=node("button","提交任务");submit.type="submit";
+  actions.append(check,submit);form.append(actions);
+  panel.append(status,form);
+  main.append(panel);
+  const checkRevision=async():Promise<boolean>=>{
+    const id=revisionId.value.trim();
+    if(!id||id==="."||id===".."||!/^[a-zA-Z0-9._:-]{1,256}$/.test(id)){
+      status.className="error";status.textContent="RuntimeRevision ID 无效；请填写合法 ID。";return false;
+    }
+    check.disabled=true;
+    try{
+      const feed=await api.runtimeRevision(id);
+      const ready=verifiedReadyRevision(feed,session!.principal.tenant,id);
+      if(!ready){status.className="error";status.textContent="修订不可见或尚未达到完整平台验证的 READY 状态；禁止提交。";return false;}
+      status.className="status-healthy";
+      status.textContent="已确认 READY 修订 "+ready.revision_id+"（验证时间 "+ready.verified_at+"）。提交时控制面仍会重新校验。";
+      return true;
+    }catch(error){
+      status.className="error";
+      status.textContent=error instanceof ApiFailure?
+        "无法确认修订状态（"+error.code+"）；不能将未知当作 READY。":
+        "管理 API 不可用；不能将未知当作 READY。";
+      return false;
+    }finally{check.disabled=false;}
+  };
+  check.addEventListener("click",()=>{void checkRevision();});
+  form.addEventListener("submit",event=>{
+    event.preventDefault();
+    void (async()=>{
+      const built=buildJobFromRevisionRequest({
+        revisionId:revisionId.value.trim(),idempotencyKey:idempotency.value,
+        cpu:cpu.value,memoryGiB:memory.value,maxSeconds:maxSeconds.value,
+        timeoutSeconds:timeoutSeconds.value,argv:argv.value,
+      });
+      if(!built.ok){
+        status.className="error";
+        status.textContent="任务参数无效（"+built.code+"）；请检查资源范围与 argv 行数。";
+        return;
+      }
+      if(!(await checkRevision()))return;
+      submit.disabled=true;
+      try{
+        const response=await api.createJobFromRevision({...built.request,_csrf:session!.csrfToken!});
+        const accepted=parseAcceptedJobFromRevision(response.result,{
+          revisionId:built.request.revision_id,idempotencyKey:built.request.idempotency_key,
+        });
+        if(!accepted)throw new Error("invalid_job_from_revision_acceptance");
+        status.className="status-healthy";
+        status.textContent=(accepted.created?"新任务已受理":"相同幂等键已存在，返回原任务")+
+          "（Queued，非终态；受理时间 "+accepted.acceptedAt+"）。";
+        const link=node("a","查看任务详情");link.href="/jobs?id="+encodeURIComponent(accepted.jobId);
+        panel.append(link);
+      }catch(error){
+        status.className="error";
+        status.textContent=error instanceof ApiFailure?
+          "提交未确认（"+error.code+"）。请先按同一幂等键重新读取任务状态，不要换键重复创建。":
+          "提交结果未知。请按同一幂等键重新读取任务状态，不要换键重复创建。";
+      }finally{submit.disabled=false;}
+    })();
+  });
 }
 async function jobDetail(main:HTMLElement,id:string):Promise<void> {
   main.append(node("h1","任务详情"));
@@ -487,23 +600,138 @@ async function images(main:HTMLElement):Promise<void> {
   await requireData<ImagesFeed>(panel,api.images,feed=>{
     if (!Array.isArray(feed.revisions)||!Array.isArray(feed.builds)||
       !Array.isArray(feed.providers)||!feed.schema?.revision)throw Error("invalid_images");
+    const query=new URLSearchParams(window.location.search);
+    const okMessage=query.get("ok");
+    const errorMessage=query.get("err");
+    const selectedRevision=query.get("revision");
     const note=node("p",
       `租户：${feed.tenant} · 当前激活修订：${feed.activeRevisionId??"未设置"} · 观测时间：${feed.observedAt}`,"muted");
     const rows=feed.revisions.flatMap(rev=>rev.images.map(image=>[
       rev.revision_id,image.provider,image.region,image.image_id,rev.created_at,
     ]));
-    panel.replaceChildren(note,renderTable(
-      ["修订","云厂商","区域","镜像 ID","创建时间"],rows));
-    const buildPanel=node("div",undefined,"panel");
-    buildPanel.append(node("h2","镜像构建历史"),
-      renderTable(["任务","云厂商","区域","名称","状态"],
-        feed.builds.map(b=>[b.id,b.provider,b.region,b.name,b.state])));
-    panel.append(buildPanel);
-    if(session?.principal.role!=="admin"){
-      panel.append(node("p","当前账户只有读取权限。","muted"));return;
+    const content:HTMLElement[]=[];
+    if(okMessage)content.push(node("p",okMessage,"status-healthy"));
+    if(errorMessage)content.push(node("p",errorMessage,"error"));
+    content.push(note,renderTable(["修订","云厂商","区域","镜像 ID","创建时间"],rows));
+    panel.replaceChildren(...content);
+    if(selectedRevision!==null){
+      const selected=feed.revisions.find(rev=>rev.revision_id===selectedRevision);
+      if(selected){
+        const detail=node("section",undefined,"panel");
+        detail.append(node("h2",`镜像修订 ${selected.revision_id}`),
+          node("p",`来源：${selected.build_source} · 创建于：${selected.created_at}`,"muted"),
+          renderTable(["云厂商","区域","镜像 ID"],
+            selected.images.map(image=>[image.provider,image.region,image.image_id])));
+        panel.append(detail);
+      }else{
+        panel.append(node("p","目标修订不可见或不存在："+selectedRevision,"error"));
+      }
     }
+    const buildHistory=node("section",undefined,"panel");
+    const refreshBuilds=node("button","刷新镜像状态");refreshBuilds.type="button";refreshBuilds.className="secondary";
+    refreshBuilds.addEventListener("click",()=>{
+      refreshBuilds.disabled=true;
+      main.replaceChildren();
+      void images(main);
+    });
+    buildHistory.append(node("h2","镜像构建历史"),refreshBuilds,
+      renderTable(["任务","云厂商","区域","名称","状态","镜像 ID","错误"],
+        feed.builds.map(build=>[build.id,build.provider,build.region,build.name,build.state,
+          build.image_id??"—",build.error??"—"])));
+    panel.append(buildHistory);
+    if(session?.principal.role!=="admin"||!hasWriteSession()){
+      panel.append(node("p",session?.principal.role==="admin"?"需要有效的交互式会话与 CSRF 才能执行镜像操作。":"当前账户只有读取权限。","muted"));
+      return;
+    }
+
+    const csrf=(form:HTMLFormElement):void=>{
+      const input=node("input");input.type="hidden";input.name="_csrf";
+      input.value=session!.csrfToken!;form.append(input);
+    };
+    const buildPanel=node("section",undefined,"panel");
+    buildPanel.append(node("h2","从运行实例构建镜像"),
+      node("p","仅允许选择当前租户的 Bound/Active 实例；服务端仍会在云操作前重新验证租约归属。","muted"),
+      node("p","正在读取可用实例…","muted"));
+    panel.append(buildPanel);
+    void listResourceLeasesForImageBuild().then(leases=>{
+      const candidates=filterImageBuildCandidates(leases);
+      buildPanel.replaceChildren(node("h2","从运行实例构建镜像"),
+        node("p","把当前租户的运行实例制作为新的 Node Image；云侧操作为异步任务。","muted"));
+      const form=node("form");form.method="post";form.action="/images/build";form.className="form-grid";
+      csrf(form);
+      const instance=node("select");instance.name="instance";instance.required=true;
+      instance.add(new Option(candidates.length===0?"（没有可用运行实例）":"选择运行中的实例",""));
+      for(const lease of candidates){
+        instance.add(new Option(
+          `${lease.provider} · ${lease.region??"未知区域"} · ${lease.resourceId}`,
+          `${lease.provider}|${lease.region??""}|${lease.resourceId}`));
+      }
+      instance.disabled=candidates.length===0;
+      const name=node("input");name.name="name";name.required=true;
+      name.maxLength=128;name.value="ni-"+new Date().toISOString().slice(0,10).replaceAll("-","");
+      const submit=node("button","开始构建");submit.type="submit";submit.disabled=candidates.length===0;
+      const label1=node("label",undefined,"form-field");label1.append(node("span","运行实例"),instance);
+      const label2=node("label",undefined,"form-field");label2.append(node("span","镜像名称"),name);
+      form.append(label1,label2,submit);
+      form.addEventListener("submit",event=>{
+        const providerName=instance.value.split("|",1)[0]??"";
+        const selectedProvider=feed.providers.find(item=>item.name===providerName);
+        const effect=selectedProvider?.real===false
+          ?"当前厂商为模拟模式，不会创建真实云资源。"
+          :"此操作可能产生云侧费用。";
+        if(!window.confirm("确认从所选运行实例创建云镜像？"+effect)){
+          event.preventDefault();return;
+        }
+        submit.disabled=true;
+      });
+      buildPanel.append(form);
+      if(candidates.length===0)buildPanel.append(node("p","当前租户没有可用运行实例；构建操作已禁用。","muted"));
+    }).catch(()=>{
+      buildPanel.replaceChildren(node("h2","从运行实例构建镜像"),
+        node("p","当前租户的实例候选列表不可用；状态未知，已禁用构建操作。","error"));
+    });
+
+    const bakePanel=node("section",undefined,"panel");
+    bakePanel.append(node("h2","一键构建新镜像"));
+    if(feed.providers.length===0){
+      bakePanel.append(node("p","没有可验证的云厂商配置；一键构建不可用。","error"));
+    }else{
+      bakePanel.append(node("p","启动临时实例、执行定制脚本并固化为镜像；真实云厂商会产生云侧费用，模拟厂商只运行模拟流程。","muted"));
+      const form=node("form");form.method="post";form.action="/images/bake-full";form.className="form-grid";
+      csrf(form);
+      const provider=node("select");provider.name="provider";provider.required=true;
+      for(const item of feed.providers)provider.add(new Option(
+        item.real?item.name+"（真实云）":item.name+"（模拟）",item.name));
+      const region=node("input");region.name="region";region.required=true;region.maxLength=96;region.value="ap-southeast-1";
+      const zone=node("input");zone.name="zone";zone.maxLength=96;zone.placeholder="可选，例如 ap-southeast-1d";
+      const name=node("input");name.name="name";name.required=true;name.maxLength=128;
+      name.value="ni-"+new Date().toISOString().slice(0,10).replaceAll("-","");
+      const script=node("textarea");script.name="script";script.rows=4;script.maxLength=16384;
+      script.value="# 例：apk add --no-cache gcompat curl\n# 在临时实例上执行定制脚本";
+      const wait=node("input");wait.name="wait_minutes";wait.type="number";wait.min="1";wait.max="30";wait.value="5";
+      const field=(label:string,control:HTMLElement):HTMLElement=>{
+        const wrapper=node("label",undefined,"form-field");wrapper.append(node("span",label),control);return wrapper;
+      };
+      const submit=node("button","开始一键构建");submit.type="submit";
+      form.append(field("云厂商",provider),field("区域",region),field("可用区（可选）",zone),
+        field("新镜像名称",name),field("定制脚本（可选）",script),field("脚本等待分钟（1–30）",wait),submit);
+      form.addEventListener("submit",event=>{
+        const selectedProvider=feed.providers.find(item=>item.name===provider.value);
+        const effect=selectedProvider?.real===false
+          ?"当前厂商为模拟模式，不会创建真实云资源。"
+          :"这会产生云侧费用。";
+        if(!window.confirm("确认开通临时云实例并制作新镜像？"+effect)){
+          event.preventDefault();return;
+        }
+        submit.disabled=true;
+      });
+      bakePanel.append(form);
+    }
+    panel.append(bakePanel);
+
     if(!feed.providers.length){
-      panel.append(node("p","当前未配置可用于镜像登记的云厂商。","error"));return;
+      panel.append(node("p","当前未配置可用于镜像登记的云厂商。","error"));
+      return;
     }
     const formPanel=node("div",undefined,"panel");
     formPanel.append(node("h2","登记已有镜像"),
@@ -567,17 +795,106 @@ async function pool(main:HTMLElement):Promise<void> {
     section.append(editor);
   });
 }
+async function renderLocalNodesPanel(main:HTMLElement):Promise<void> {
+  const panel=node("section",undefined,"panel");
+  panel.append(node("h2","本机 Agent 节点"));
+  main.append(panel);
+  await requireData<LocalNodesFeed>(panel,api.localNodes,feed=>{
+    if(!feed.available||!Array.isArray(feed.nodes)){
+      panel.replaceChildren(node("h2","本机 Agent 节点"),
+        node("p","UNKNOWN / unavailable：当前部署未注入本机 Agent 运行时；不会将未知状态显示为停止或健康。","error"));
+      return;
+    }
+    const table=node("table"),thead=node("thead"),headRow=node("tr"),tbody=node("tbody");
+    const feedback=node("p");feedback.setAttribute("role","status");
+    for(const label of ["节点","状态","容量","架构","启动时间","操作"])headRow.append(node("th",label));
+    thead.append(headRow);
+    const canOperate=hasWriteSession()&&(session?.principal.role==="admin"||session?.principal.role==="operator");
+    for(const item of feed.nodes){
+      const row=node("tr");
+      for(const value of [item.node_id,item.running?"运行中":"已停止",
+        `${item.cpu}C / ${item.memory_gib}GiB`,item.arch,item.started_at??"—"])row.append(node("td",value));
+      const actions=node("td");
+      if(item.running&&canOperate){
+        const stop=node("button","停止");stop.type="button";stop.className="danger";
+        stop.addEventListener("click",()=>{
+          if(!window.confirm(`确认停止本机节点 ${item.node_id}？`))return;
+          stop.disabled=true;
+          void api.stopLocalNode(item.node_id,session!.csrfToken!).then(async()=>{
+            main.replaceChildren();await resources(main);
+          }).catch(error=>{
+            stop.disabled=false;
+            feedback.className="error";
+            feedback.textContent=error instanceof ApiFailure?
+              `停止未确认（${error.code}）；请重新读取状态。`:
+              "停止结果未知；请重新读取本机节点状态。";
+          });
+        });
+        actions.append(stop);
+      }else if(!canOperate){
+        actions.append(node("span","只读","muted"));
+      }else{
+        actions.append(node("span","—","muted"));
+      }
+      row.append(actions);tbody.append(row);
+    }
+    table.append(thead,tbody);
+    panel.replaceChildren(node("h2","本机 Agent 节点"),table);
+    if(feed.nodes.length===0)panel.append(node("p","当前没有已启动的本机 Agent 节点。","muted"));
+    if(!canOperate){
+      panel.append(node("p",hasWriteSession()?"当前角色只有读取权限。":"需要有效的交互式会话与 CSRF 才能控制本机节点。","muted"));
+      return;
+    }
+    const form=node("form");form.className="form-grid";
+    const nodeId=node("input");nodeId.name="node_id";nodeId.required=true;nodeId.maxLength=128;nodeId.value="local-1";
+    const cpu=node("input");cpu.name="cpu";cpu.type="number";cpu.min="1";cpu.step="1";cpu.value="4";cpu.required=true;
+    const memory=node("input");memory.name="memory_gib";memory.type="number";memory.min="0.5";memory.step="0.5";memory.value="8";memory.required=true;
+    const arch=node("input");arch.name="arch";arch.value="x86_64";arch.maxLength=64;
+    const field=(label:string,control:HTMLElement):HTMLElement=>{
+      const wrapper=node("label",undefined,"form-field");wrapper.append(node("span",label),control);return wrapper;
+    };
+    const submit=node("button","启动本机节点");submit.type="submit";
+    form.append(field("节点 ID",nodeId),field("CPU 核数",cpu),field("内存 GiB",memory),field("架构",arch),submit);
+    form.addEventListener("submit",event=>{
+      event.preventDefault();
+      const id=nodeId.value.trim(),cpuValue=Number(cpu.value),memoryValue=Number(memory.value);
+      if(!/^[A-Za-z0-9_.:-]{1,128}$/.test(id)||id==="."||id===".."||
+          !Number.isInteger(cpuValue)||cpuValue<1||!Number.isFinite(memoryValue)||memoryValue<=0){
+        feedback.className="error";feedback.textContent="节点 ID、CPU 或内存参数无效。";return;
+      }
+      if(!window.confirm(`确认启动本机节点 ${id}（${cpuValue}C / ${memoryValue}GiB）？任务将可能被调度到该节点执行。`))return;
+      submit.disabled=true;
+      void api.startLocalNode({_csrf:session!.csrfToken!,node_id:id,cpu:cpuValue,memory_gib:memoryValue,arch:arch.value.trim()})
+        .then(async()=>{main.replaceChildren();await resources(main);})
+        .catch(error=>{
+          submit.disabled=false;feedback.className="error";
+          feedback.textContent=error instanceof ApiFailure?
+            `启动被拒绝或未确认（${error.code}）。`:"启动结果未知；请重新读取节点状态。";
+        });
+    });
+    panel.append(node("h3","启动本机节点"),form,feedback);
+  });
+}
 async function resources(main:HTMLElement,view:"leases"|"topology"="leases"):Promise<void> {
   main.append(node("h1",view==="topology"?"拓扑摘要":"资源租约"));
+  const legacyQuery=new URLSearchParams(window.location.search);
+  if(legacyQuery.get("ok"))main.append(node("p",legacyQuery.get("ok")!,"status-healthy"));
+  if(legacyQuery.get("err"))main.append(node("p",legacyQuery.get("err")!,"error"));
   main.append(node("p","租约、固定池节点及拓扑来自服务端权威 JSON 投影；未知不能视为零或健康。","muted"));
   const principal={role:session!.principal.role,csrfToken:session!.csrfToken!};
   const target=node("section",undefined,"panel");
   main.append(target);
   if(view==="topology"){
     await new ResourceTopologyScreen({principal}).render(target);
-  }else{
-    await new ResourceLeasesScreen({principal}).render(target);
+    return;
   }
+  const selectedInstance=new URLSearchParams(window.location.search).get("instance");
+  const validInstance=selectedInstance!==null && selectedInstance!=="." && selectedInstance!==".." &&
+    /^[A-Za-z0-9_.:-]{1,128}$/.test(selectedInstance);
+  if(selectedInstance!==null&&!validInstance)
+    main.append(node("p","实例 ID 无效；未执行任何操作。","error"));
+  await new ResourceLeasesScreen({principal,selectedResourceId:validInstance?selectedInstance:null}).render(target);
+  await renderLocalNodesPanel(main);
 }
 async function settings(main:HTMLElement):Promise<void> {
   main.append(node("h1","默认配置"));
@@ -624,14 +941,37 @@ async function environments(main:HTMLElement,executionView:boolean):Promise<void
     },
   };
   const query=new URLSearchParams(window.location.search);
+  const validId=(value:string|null):value is string =>
+    value!==null && value!=="." && value!==".." && /^[A-Za-z0-9_.:-]{1,128}$/.test(value);
   const envId=query.get("id");
-  if(envId!==null){
-    if(query.size!==1||!/^[A-Za-z0-9_.:-]{1,128}$/.test(envId)){
-      main.append(node("h1",executionView?"执行详情":"环境详情"));
-      displayError(main,"环境 ID 无效；请从环境列表进入。");
+  const executionId=query.get("execution");
+  const operationId=query.get("operation");
+  const buildId=query.get("build");
+  if(buildId!==null){
+    if(executionView||query.size!==1||!validId(buildId)){
+      main.append(node("h1","构建详情"));
+      displayError(main,"构建 ID 无效；请从构建历史进入。");
       return;
     }
-    await renderEnvironmentDetail(main,screenSession,envId);
+    await renderBuildDetail(main,buildId);
+    return;
+  }
+  if(envId!==null){
+    const hasExecution=executionId!==null;
+    const hasOperation=operationId!==null;
+    const expectedSize=1+(hasExecution?1:0)+(hasOperation?1:0);
+    const invalidSelection=
+      (hasExecution&&(!executionView||hasOperation||!validId(executionId)))||
+      (hasOperation&&(executionView||!validId(operationId)));
+    if(!validId(envId)||query.size!==expectedSize||invalidSelection){
+      main.append(node("h1",executionView?"执行详情":"环境详情"));
+      displayError(main,"环境或详情 ID 无效；请从环境列表进入。");
+      return;
+    }
+    await renderEnvironmentDetail(main,screenSession,envId,{
+      ...(hasExecution?{executionId:executionId!}:{}),
+      ...(hasOperation?{operationId:operationId!}:{}),
+    });
     return;
   }
   const view=query.get("view");
@@ -718,13 +1058,171 @@ async function sshKeys(main:HTMLElement):Promise<void> {
     add.append(node("h2","添加公钥"),form,feedback);panel.append(add);
   });
 }
-async function integrations(main:HTMLElement,view:"woodpecker"|"mcp"|"reports"|"verification"="woodpecker"):Promise<void> {
+async function renderMarketPanel(main:HTMLElement):Promise<void> {
+  const panel=node("section",undefined,"panel");
+  main.append(panel);
+  await requireData<MarketPollerFeed>(panel,api.marketStatus,feed=>{
+    panel.replaceChildren(node("h2","报价轮询"));
+    if(!feed.available||feed.status===null){
+      panel.append(node("p","UNKNOWN / unavailable：当前部署未注入报价轮询器；未执行启动、停止或刷新操作。","error"));
+      return;
+    }
+    const status=feed.status;
+    const query=new URLSearchParams(window.location.search);
+    const legacyInterval=query.get("form_interval");
+    const cards=node("div",undefined,"cards");
+    cards.append(metric("轮询状态",status.running?"运行中":"已停止"),
+      metric("间隔",`${Math.round(status.intervalMs/1000)} 秒`),
+      metric("已轮询",String(status.runs)),
+      metric("上次耗时",status.durationMs===null?"未知":`${status.durationMs} ms`),
+      metric("上次时间",status.lastRunAt??"未知"));
+    panel.append(cards);
+    if(status.lastError)panel.append(node("p",`上次轮询错误：${status.lastError}`,"error"));
+    const regionTable=node("table"),regionHead=node("thead"),regionHeadRow=node("tr"),regionBody=node("tbody");
+    for(const label of ["云厂商","区域","报价数","报价建议（可预填任务规格）","错误"])regionHeadRow.append(node("th",label));
+    regionHead.append(regionHeadRow);
+    if(Array.isArray(status.regions))for(const region of status.regions){
+      const row=node("tr");
+      row.append(node("td",region.provider),node("td",region.region),node("td",String(region.offers)));
+      const offers=node("td");
+      for(const offer of (Array.isArray(region.top)?region.top.slice(0,3):[])){
+        const interruption=offer.billing==="spot"?` · 中断率 ${offer.interruption_rate??"?"}`:" · 按量";
+        const link=node("a",`${offer.instance_type} · ${offer.vcpu}C/${offer.memory_gib}G · ${offer.price_per_hour} ${offer.currency}/h${interruption}`);
+        link.href=`/jobs/new?cpu=${encodeURIComponent(String(offer.vcpu))}&mem=${encodeURIComponent(String(offer.memory_gib))}&regions=${encodeURIComponent(region.region)}`;
+        offers.append(link,node("br"));
+      }
+      if(!offers.childNodes.length)offers.append(node("span","暂无可用报价","muted"));
+      row.append(offers,node("td",region.error??"—"));regionBody.append(row);
+    }
+    regionTable.append(regionHead,regionBody);
+    panel.append(regionTable);
+    const historyRows=(status.history??[]).slice(-10).reverse().flatMap(point=>
+      point.regions.map(region=>[point.at,region.provider,region.region,
+        typeof region.min_spot==="number"&&Number.isFinite(region.min_spot)?region.min_spot.toFixed(4):"—"]));
+    panel.append(node("h3","Spot 价格历史（最近 10 轮）"));
+    if(historyRows.length)panel.append(renderTable(["时间","云厂商","区域","最低 Spot 价"],historyRows));
+    else panel.append(node("p","暂无历史报价记录。","muted"));
+    if(query.get("ok"))panel.append(node("p",query.get("ok")!,"status-healthy"));
+    if(query.get("err"))panel.append(node("p",query.get("err")!,"error"));
+    if(session?.principal.role!=="admin"||!hasWriteSession()){
+      panel.append(node("p",session?.principal.role==="admin"?"需要有效的交互式会话与 CSRF 才能控制报价轮询。":"当前角色只有读取权限。","muted"));return;
+    }
+    const interval=node("input");interval.type="number";interval.min="30";interval.max="86400";interval.step="1";
+    const requestedInterval=legacyInterval!==null?Number(legacyInterval):NaN;
+    interval.value=String(Number.isSafeInteger(requestedInterval)&&requestedInterval>=30&&requestedInterval<=86400
+      ?requestedInterval:(feed.savedIntervalSeconds??Math.round(status.intervalMs/1000)));
+    const intervalLabel=node("label",undefined,"form-field");intervalLabel.append(node("span","轮询间隔（30–86400 秒）"),interval);
+    const feedback=node("p");feedback.setAttribute("role","status");
+    if(query.get("form_mode")!==null&&legacyInterval!==null&&Number.isSafeInteger(requestedInterval)&&requestedInterval>=30&&requestedInterval<=86400){
+      feedback.className="muted";feedback.textContent=`旧表单预览：${query.get("form_mode")}，每 ${requestedInterval} 秒；尚未启动。`;
+    }
+    const controls=node("div");controls.className="form-row";
+    const preview=node("button","预览间隔");preview.type="button";
+    preview.addEventListener("click",()=>{
+      const seconds=Number(interval.value);
+      if(!Number.isSafeInteger(seconds)||seconds<30||seconds>86400){
+        feedback.className="error";feedback.textContent="轮询间隔必须为 30–86400 秒的整数。";return;
+      }
+      preview.disabled=true;
+      void api.marketPreview({_csrf:session!.csrfToken!,_form_revision:"market-interval-ui-v2-r1",
+        interval_mode:"custom",interval_seconds:String(seconds)}).then(result=>{
+        feedback.className="status-healthy";
+        feedback.textContent=`计划预览：每 ${result.intervalSeconds} 秒；尚未保存或启动。`;
+      }).catch(error=>{
+        feedback.className="error";feedback.textContent=error instanceof ApiFailure?
+          `预览被拒绝（${error.code}）。`:"无法确认预览结果。";
+      }).finally(()=>{preview.disabled=false;});
+    });
+    const runAction=(button:HTMLButtonElement,action:()=>Promise<unknown>,message:string)=>{
+      button.addEventListener("click",()=>{
+        if(!window.confirm(message))return;
+        button.disabled=true;
+        void action().then(async()=>{main.replaceChildren();await integrations(main,"market");})
+          .catch(error=>{
+            button.disabled=false;feedback.className="error";
+            feedback.textContent=error instanceof ApiFailure?
+              `操作未确认（${error.code}）；请重新读取权威状态。`:"操作结果未知；请重新读取权威状态。";
+          });
+      });
+    };
+    controls.append(preview);
+    if(status.running){
+      const stop=node("button","停止轮询");stop.type="button";stop.className="danger";
+      runAction(stop,()=>api.marketStop(session!.csrfToken!),"确认停止报价轮询？");
+      controls.append(stop);
+    }else{
+      const start=node("button","启动轮询");start.type="button";
+      runAction(start,()=>api.marketStart(session!.csrfToken!,interval.value.trim()),
+        "确认启动报价轮询？这会触发云厂商报价请求。");
+      controls.append(start);
+    }
+    const now=node("button","立即刷新");now.type="button";now.className="secondary";
+    runAction(now,()=>api.marketNow(session!.csrfToken!),"确认立即刷新市场报价？这会触发云厂商请求。");
+    controls.append(now);
+    panel.append(intervalLabel,controls,feedback);
+  });
+}
+async function renderSelfTestPanel(main:HTMLElement):Promise<void> {
+  const panel=node("section",undefined,"panel");
+  main.append(panel);
+  if(session?.principal.role!=="admin"){
+    panel.append(node("h2","本地自检"),node("p","自检仅对管理员开放。","muted"));
+    return;
+  }
+  if(!hasWriteSession()){
+    panel.append(node("h2","本地自检"),node("p","需要有效的交互式会话与 CSRF 才能执行自检。","muted"));
+    return;
+  }
+  await requireData<SelfTestFeed>(panel,api.selfTestStatus,feed=>{
+    panel.replaceChildren(node("h2","本地自检"));
+    if(!feed.available){
+      panel.append(node("p","UNKNOWN / unavailable：当前部署未注入本地自检运行时；没有执行任何测试。","error"));
+      return;
+    }
+    panel.append(node("p","在隔离临时环境中执行提交、调度、执行、日志、产物与释放检查；不会自动运行。","muted"));
+    const button=node("button","运行本地自检");button.type="button";
+    const feedback=node("p");feedback.setAttribute("role","status");
+    button.addEventListener("click",()=>{
+      if(!window.confirm("确认在独立临时环境运行本地自检？预计需要 30–60 秒。"))return;
+      button.disabled=true;feedback.className="muted";feedback.textContent="自检运行中…";
+      void api.runSelfTest(session!.csrfToken!).then(result=>{
+        const rows=result.checks.map(check=>[check.name,check.pass?"通过":"失败",check.detail]);
+        panel.replaceChildren(node("h2","本地自检结果"),
+          node("p",result.pass?"全部检查通过":"存在失败检查",result.pass?"status-healthy":"error"),
+          renderTable(["检查项","结果","详情"],rows),button,feedback);
+        button.disabled=false;
+      }).catch(error=>{
+        feedback.className="error";
+        feedback.textContent=error instanceof ApiFailure?
+          `自检失败或未确认（${error.code}）。`:"自检结果未知；请检查服务端后再决定是否重试。";
+        button.disabled=false;
+      });
+    });
+    panel.append(button,feedback);
+  });
+}
+async function integrations(main:HTMLElement,view:"woodpecker"|"mcp"|"reports"|"verification"|"market"|"selftest"="woodpecker"):Promise<void> {
+  if(view==="market"){
+    main.append(node("h1","市场行情"));
+    main.append(node("p","报价轮询状态来自服务端权威 JSON；未注入时保持 UNKNOWN，不伪造健康。","muted"));
+    await renderMarketPanel(main);
+    return;
+  }
+  if(view==="selftest"){
+    main.append(node("h1","本地自检"));
+    await renderSelfTestPanel(main);
+    return;
+  }
   if(view!=="woodpecker"){
     main.append(node("p","只读展示服务端权威状态和证据；UNKNOWN 不等于健康。","muted"));
     const target=node("section",undefined,"panel");
     main.append(target);
     if(view==="mcp")await renderMcpScreen(target);
-    if(view==="reports")await renderReportsScreen(target);
+    if(view==="reports"){
+      await renderReportsScreen(target);
+      const reportName=new URLSearchParams(window.location.search).get("report");
+      if(reportName!==null)await renderReportDetail(target,reportName);
+    }
     if(view==="verification")await renderVerificationScreen(target);
     return;
   }
@@ -973,22 +1471,50 @@ async function identityAccount(main:HTMLElement,host:IdentityScreenHost):Promise
 async function renderRoute():Promise<void> {
   const context=session;
   if(!context){ loginView();return; }
+  // SEP05 cutover: legacy SSR deep links canonicalize into the Admin-Web
+  // route/query model before routing; refresh therefore always lands on the
+  // single Admin-Web shell and never falls back to the removed SSR pages.
+  const legacyPath=window.location.pathname;
+  const mapped=mapLegacyAdminPath(legacyPath);
+  if(mapped!==null&&mapped!==legacyPath){
+    const [targetPath,targetSearch=""]=mapped.split("?",2);
+    const targetQuery=new URLSearchParams(targetSearch);
+    const sourceQuery=new URLSearchParams(window.location.search);
+    if(["/market","/nodes","/selftest"].includes(legacyPath)){
+      for(const key of legacyPath==="/market"?["ok","err","form_mode","form_interval"]:["ok","err"]){
+        const value=sourceQuery.get(key);
+        if(value!==null)targetQuery.set(key,value);
+      }
+    }else if(legacyPath==="/workloads/new"){
+      for(const key of ["cpu","mem","regions"]){
+        const value=sourceQuery.get(key);
+        if(value!==null)targetQuery.set(key,value);
+      }
+    }
+    const suffix=targetQuery.size>0?"?"+targetQuery.toString():"";
+    window.history.replaceState(null,"",targetPath+suffix);
+  }
   const route=window.location.pathname as Route;
-  const safeRoute=(route in ROUTES && (route!=="/capabilities"||context.capabilities.v06Projection) &&
-    (route!=="/audit"||context.principal.role==="admin") &&
-    (route!=="/users"||context.principal.role==="admin") &&
-    (route!=="/tokens"||context.principal.role!=="viewer"))
-    ? route:"/";
+  const knownRoute=Object.hasOwn(ROUTES,route);
+  const denied=(route==="/capabilities"&&!context.capabilities.v06Projection)||
+    (route==="/audit"&&context.principal.role!=="admin")||
+    (route==="/users"&&context.principal.role!=="admin")||
+    (route==="/tokens"&&context.principal.role==="viewer")||
+    (route==="/jobs/new"&&context.principal.role==="viewer");
+  const safeRoute=knownRoute&&!denied?route:null;
   const layout=shell(context);
   root!.replaceChildren(layout);
   // R2 shell computes the active nav item, including ?view= subpages.
   const main=layout.querySelector<HTMLElement>("#main")!;
+  if(!knownRoute){displayError(main,"页面不存在或尚未迁移到 Admin-Web；未回退到旧 SSR 页面。");return;}
+  if(denied){displayError(main,"当前角色无权访问此页面。");return;}
   if(safeRoute==="/search")await searchPage(main);
+  else if(safeRoute==="/jobs/new")await jobCreate(main);
   else if(safeRoute==="/jobs"){
     const query=new URLSearchParams(window.location.search);
     const id=query.get("id");
     if(id!==null) {
-      if(query.size!==1||!/^[A-Za-z0-9_.:-]{1,128}$/.test(id))
+      if(query.size!==1||id==="."||id===".."||!/^[A-Za-z0-9_.:-]{1,128}$/.test(id))
         displayError(main,"任务 ID 无效；请从任务列表进入。");
       else await jobDetail(main,id);
     }else await jobs(main);
@@ -998,9 +1524,14 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/resources"){
     const query=new URLSearchParams(window.location.search);
     const view=query.get("view");
-    if(view!==null&&(query.size!==1||view!=="topology"))
+    const instance=query.get("instance");
+    const validInstance=instance!==null&&instance!=="."&&instance!==".."&&/^[A-Za-z0-9_.:-]{1,128}$/.test(instance);
+    const validTopology=view==="topology"&&query.size===1;
+    const validLeases=(view===null&&instance===null&&query.size===0)||
+      (view===null&&validInstance&&query.size===1);
+    if(!(validTopology||validLeases))
       displayError(main,"资源页面参数无效；请从左侧导航进入。");
-    else await resources(main,view==="topology"?"topology":"leases");
+    else await resources(main,validTopology?"topology":"leases");
   }
   else if(safeRoute==="/pool")await pool(main);
   else if(safeRoute==="/images")await images(main);
@@ -1012,10 +1543,15 @@ async function renderRoute():Promise<void> {
   else if(safeRoute==="/tokens")await tokens(main);
   else if(safeRoute==="/integrations"){
     const query=new URLSearchParams(window.location.search);
-    const view=query.get("view");
-    if(view!==null&&(query.size!==1||!["mcp","reports","verification"].includes(view)))
+    const view=query.get("view")??query.get("panel");
+    const allowed=["mcp","reports","verification","market","selftest"];
+    const unknownView=view!==null&&!allowed.includes(view);
+    const invalidParams=
+      (view==="mcp"||view==="verification")&&query.size!==1||
+      view==="reports"&&(query.size!==1&&!(query.size===2&&query.get("report")!==null));
+    if(unknownView||invalidParams)
       displayError(main,"集成页面参数无效；请从左侧导航进入。");
-    else await integrations(main,view==="mcp"||view==="reports"||view==="verification"?view:"woodpecker");
+    else await integrations(main,view==="mcp"||view==="reports"||view==="verification"||view==="market"||view==="selftest"?view:"woodpecker");
   }
   else if(safeRoute==="/capabilities")await capabilities(main);
   else await overview(main);

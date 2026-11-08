@@ -11,14 +11,14 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
     const {app,store}=createAdminServer({
       dbPath:join(dir,"admin.sqlite"),
       bootstrapPassword:"valid-password-for-test",
-      enableAdminWebJsonRoutes:true,
-      effectiveTenant:"default",
+
+      effectiveTenant:"default"
     },{
       providers: [{name:"aliyun",real:true}],
       v06Projection:()=>({
         deployment_id:"deployment",effective_tenant:"default",public_exposure_enabled:false,
-        capabilities:[{label:"MCP",configured:false,qualification:"NOT_QUALIFIED_DISABLED",health:"UNKNOWN"}],
-      }),
+        capabilities:[{label:"MCP",configured:false,qualification:"NOT_QUALIFIED_DISABLED",health:"UNKNOWN"}]
+      })
     });
     try{
       await app.ready();
@@ -28,7 +28,7 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
       const deniedOrigin=await app.inject({
         method:"POST",url:"/api/v2/admin/login",
         headers:{origin:"https://evil.example",host:"localhost:80"},
-        payload:{username:"admin",password:"valid-password-for-test"},
+        payload:{username:"admin",password:"valid-password-for-test"}
       });
       expect(deniedOrigin.statusCode).toBe(403);
       const missingOrigin=await app.inject({method:"POST",url:"/api/v2/admin/login",
@@ -153,7 +153,7 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
     const dir=mkdtempSync(join(tmpdir(),"runx-admin-web-"));
     const {app,store}=createAdminServer({
       dbPath:join(dir,"global.sqlite"),bootstrapPassword:"global-test-password",
-      enableAdminWebJsonRoutes:true,effectiveTenant:"another-tenant",
+effectiveTenant:"another-tenant"
     },{providers:[{name:"aliyun",real:true}]});
     try{
       const login=await app.inject({method:"POST",url:"/api/v2/admin/login",
@@ -189,7 +189,7 @@ describe("SEP02 Admin-Web JSON-only boundary", () => {
   });
   it("rejects cross-tenant capability projection before emitting any object list", async()=>{
     const dir=mkdtempSync(join(tmpdir(),"runx-admin-web-"));
-    const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",enableAdminWebJsonRoutes:true,effectiveTenant:"default"},
+    const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",effectiveTenant:"default"},
       {v06Projection:()=>({deployment_id:"other",effective_tenant:"foreign",public_exposure_enabled:true,capabilities:[]})});
     try{
       const login=await app.inject({method:"POST",url:"/api/v2/admin/login",headers:{origin:"http://localhost:80"},payload:{username:"admin",password:"test-password"}});

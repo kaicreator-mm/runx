@@ -1,51 +1,47 @@
 /**
  * ECF Admin backend — Fastify server: login/session auth, RBAC
- * (admin/operator/viewer), tenant scoping, server-rendered pages for
- * jobs/leases/pool/woodpecker/users/tokens/verification-reports.
+ * (admin/operator/viewer), tenant scoping and the SINGLE-UI composition.
  *
- * T09 (#612) structural decomposition: this file is now the COMPOSITION ROOT
- * and the preserved public facade only. The former inline regions moved to
- * bounded internal modules without any behavior change:
+ * SEP05 (#732) atomic cutover (R2-preserving repair): the standalone
+ * Admin-Web build is the ONLY browser UI. createAdminServer serves the shell
+ * for every browser GET/HEAD (root/login/all legacy deep links) and registers
+ * exactly the preserved public JSON APIs, the successor /api/v2/admin/**
+ * JSON gateway, the bounded market/nodes/selftest JSON compatibility reads
+ * and every legacy POST compatibility action with its existing
+ * auth/session/RBAC/CSRF/tenant/audit checks. There is no dual mode, no
+ * enableAdminWebShell switch and no legacy SSR GET registration: if the
+ * Admin-Web build directory is missing, browser GETs fail closed with a
+ * typed 503 and JSON APIs keep working. This is the default composition —
+ * the real CLI entry (packages/cli) gets the single UI without flags.
  *
+ * Preserved composition owners (unchanged behavior):
  * - authentication/session/role/CSRF/effective-tenant policy (single owner):
- *   ./auth-policy.ts — closures minted once per server here and injected into
- *   every registrar (T01 #604 + S01 #275 semantics verbatim).
- * - login/logout + T01 login guard/redirect corrections: ./routes/auth-routes.ts.
- * - pure presentation/data helpers (escaping, cost, timeline, sparkline):
- *   ./views.ts.
- * - domain route registrars (legacy mutation/page handlers, verbatim):
- *   ./routes/{workloads,images,nodes,diagnostics,settings,market,woodpecker,iam,v06}-routes.ts.
+ *   ./auth-policy.ts — closures minted once per server here and injected
+ *   into every registrar (T01 #604 + S01 #275 semantics verbatim).
+ * - login/logout + T01 login guard: ./routes/auth-routes.ts.
+ * - domain route registrars (legacy POST handlers, verbatim):
+ *   ./routes/{workloads,images,nodes,diagnostics,settings,market,woodpecker,iam}-routes.ts.
+ * - environment/workload POST compatibility actions: ./ui/compat-post-routes.ts.
  * - neutral leaf types + finite CP ports + composition context:
  *   ./server-context.ts.
- * - CQ05A/B/C read registrars (unchanged): ./routes/read-*.ts.
- *
- * The S01 (#275) RESERVATION over the legacy inline handler ranges is
- * superseded by this split: the moved code keeps its semantics and comments;
- * the facade below owns composition order only.
+ * - CQ05A read-only context: ./routes/read-context.ts.
  *
  * Facade stability: every prior export resolves identically — see the
  * re-export block below and `createAdminServer`'s returned
  * `{ app, store, config, readContext }`.
  */
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import Fastify from "fastify";
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { z } from "zod";
 import { AdminStore } from "./users.ts";
 import { CpClient } from "./cp-client.ts";
-import { layout } from "./pages.ts";
-import { V06_NAV_KEY } from "./v06-product-page.ts";
 import { APPLICATION_ASSERTION_KEY_ID, createApplicationAssertionTransport, registerApplicationApiRoutes } from "./application-api.ts";
 import type { ApplicationApiRouteRegistrar } from "./application-api.ts";
-// UX001 Environment Management UI (S4 second holder, #129): shared registration
-// seam — later UI packs register through packages/admin/src/ui/ with one
-// createUiRouter().use(...) call, never a second inline region here.
-import { createUiRouter } from "./ui/menu.ts";
-import { environmentUiModule } from "./ui/environment-pages.ts";
-// UX002 Execution / History UI (S4 THIRD holder, #130): additive module import
-// for the single use() call below (one registration through the UX001 seam).
-import { executionUiModule } from "./ui/execution-pages.ts";
-import { workloadCreateUiModule } from "./ui/console-workload-create.ts";
 import { ADMIN_JFR_API_PATH, createAdminJobFromRevisionFacade } from "./job-from-revision-api.ts";
+import { registerEnvironmentCompatPostRoutes } from "./ui/compat-post-routes.ts";
 // CQ05A (#566): public type declarations live in ./server-types.ts (single
 // definition site); this facade keeps every legacy re-export identical.
 // The Zod runtime schema values stay below with unchanged identity.
@@ -101,10 +97,7 @@ export type {
 // CP reads, server-minted opaque principal, fail-closed ownership).
 import { createAdminReadContext } from "./routes/read-context.ts";
 import type { AdminReadContext } from "./routes/read-context.ts";
-import { createReadJobsHandler, createReadNewJobHandler, createReadJobDetailHandler, createReadLeasesHandler } from "./routes/read-workloads.ts";
-import type { WorkloadReadContext } from "./routes/read-workloads.ts";
-import { createReadOverviewHandler, createReadSearchHandler } from "./routes/read-overview.ts";
-import { createReadNetworkHandler, createReadStorageHandler, createReadReportsHandler, createReadReportFileHandler, createReadAuditHandler, createReadSummaryHandler, createReadConsoleObservationsHandler } from "./routes/read-operations.ts";
+import { createReadSummaryHandler, createReadConsoleObservationsHandler } from "./routes/read-operations.ts";
 import type { OperationsReadPorts } from "./routes/read-operations.ts";
 export { AuthorizedReadPrincipal, ReadContextError, createAdminReadContext } from "./routes/read-context.ts";
 export type {
@@ -117,7 +110,6 @@ export type {
 // T09 (#612): extracted internal modules. The facade re-exports keep every
 // prior import (including the ones below) resolving identically.
 import { registerAuthRoutes } from "./routes/auth-routes.ts";
-import { registerV06Route } from "./routes/v06-routes.ts";
 import { registerAdminWebJsonRoutes } from "./routes/admin-web-json.ts";
 import { registerAdminWebPoolRoutes } from "./routes/admin-web-pool.ts";
 import { registerAdminWebJobDetailRoutes } from "./routes/admin-web-jobs.ts";
@@ -133,7 +125,6 @@ import { registerImageRoutes } from "./routes/images-routes.ts";
 import { registerNodeRoutes } from "./routes/nodes-routes.ts";
 import { registerDiagnosticsRoutes } from "./routes/diagnostics-routes.ts";
 import { registerSettingsRoutes } from "./routes/settings-routes.ts";
-import { readSubmitDefaults } from "./services/submit-defaults.ts";
 import { registerMarketRoutes } from "./routes/market-routes.ts";
 import { registerWoodpeckerRoutes } from "./routes/woodpecker-routes.ts";
 import { registerIamRoutes } from "./routes/iam-routes.ts";
@@ -141,10 +132,40 @@ import { createAdminAuthPolicy, canOperate } from "./auth-policy.ts";
 import type { AuthCtx } from "./auth-policy.ts";
 import { WoodpeckerSettingsSchema } from "./server-context.ts";
 import type { AdminServerContext, JobLike, LeaseLike } from "./server-context.ts";
-import { errFlash, cpError, estimatedCost, jobSteps, leaseCost, leaseTenant, activeLeaseSection, leaseFeedUnknown } from "./views.ts";
+import { errFlash, cpError, leaseCost, leaseTenant } from "./views.ts";
 export { friendlyError } from "./views.ts";
 export { WoodpeckerSettingsSchema };
 export type { AuthCtx, JobLike, LeaseLike };
+
+const DEFAULT_ADMIN_WEB_DIST_DIR = fileURLToPath(new URL("../../admin-web/dist/", import.meta.url));
+const ADMIN_WEB_CSP = "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const ADMIN_WEB_STATIC_TYPES: Readonly<Record<string, { file: string; contentType: string }>> = Object.freeze({
+  "/main.js": { file: "main.js", contentType: "text/javascript; charset=utf-8" },
+  "/api.js": { file: "api.js", contentType: "text/javascript; charset=utf-8" },
+  "/form.js": { file: "form.js", contentType: "text/javascript; charset=utf-8" },
+  "/environment-projection.js": { file: "environment-projection.js", contentType: "text/javascript; charset=utf-8" },
+  "/search.js": { file: "search.js", contentType: "text/javascript; charset=utf-8" },
+  "/legacy-route-map.js": { file: "legacy-route-map.js", contentType: "text/javascript; charset=utf-8" },
+  "/legacy-route-dispositions.js": { file: "legacy-route-dispositions.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/jobs/create.js": { file: "screens/jobs/create.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/images/candidates.js": { file: "screens/images/candidates.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/resources/screens.js": { file: "screens/resources/screens.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/environments/mod.js": { file: "screens/environments/mod.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/environments/client/mod.js": { file: "screens/environments/client/mod.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/environments/projection/mod.js": { file: "screens/environments/projection/mod.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/environments/plans/mod.js": { file: "screens/environments/plans/mod.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/environments/pages/mod.js": { file: "screens/environments/pages/mod.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/integrations/mcp.js": { file: "screens/integrations/mcp.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/integrations/reports.js": { file: "screens/integrations/reports.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/integrations/verification.js": { file: "screens/integrations/verification.js", contentType: "text/javascript; charset=utf-8" },
+  "/screens/identity/create-user.js": { file: "screens/identity/create-user.js", contentType: "text/javascript; charset=utf-8" },
+  "/app.css": { file: "app.css", contentType: "text/css; charset=utf-8" },
+  "/index.html": { file: "index.html", contentType: "text/html; charset=utf-8" },
+});
+// The three bounded legacy JSON reads the single Admin-Web UI still consumes.
+// Browser navigations to these paths are served the SPA shell before any
+// fetch, so the registered handlers only ever serve authenticated JSON.
+const ADMIN_WEB_JSON_COMPATIBILITY_GETS = new Set(["/market", "/nodes", "/selftest"]);
 
 export const AdminServerConfigSchema = z.object({
   host: z.string().default("127.0.0.1"),
@@ -167,19 +188,10 @@ export const AdminServerConfigSchema = z.object({
   bootstrapPassword: z.string().nullish(),
   autoRefreshSeconds: z.number().int().positive().default(15),
   /**
-   * SEP02-03-BASE (#759): explicit opt-in for the successor Admin-Web JSON
-   * gateway routes (/api/v2/admin/**). Default false keeps the frozen legacy
-   * verb+path inventory byte-identical; the standalone server enables it via
-   * ECF_ADMIN_WEB_JSON=1.
+   * SEP05 (#732): the single-UI composition is unconditional — this is only
+   * the trusted Admin-Web build directory, never derived from a request path.
    */
-  enableAdminWebJsonRoutes: z.boolean().default(false),
-  /**
-   * SEP04-I: mounts the SEP04-B environments v2 registrar. Lane-owned unit
-   * tests self-register it with a mock authority on the app returned by
-   * createAdminServer, so this stays OFF here even under the JSON opt-in and
-   * is enabled only by the standalone composition (main, ECF_ADMIN_WEB_JSON=1).
-   */
-  mountEnvironmentsV2Routes: z.boolean().default(false),
+  adminWebDistDir: z.string().default(DEFAULT_ADMIN_WEB_DIST_DIR),
 });
 
 export function createAdminServer(
@@ -229,11 +241,51 @@ export function createAdminServer(
     const auth = requireRole(minRole)(request, reply);
     return auth === undefined ? undefined : { role: auth.user.role, tenant: auth.user.tenant };
   });
-  const app = Fastify({ logger: false, ...(config.enableAdminWebJsonRoutes ? { trustProxy: ["127.0.0.1", "::1", "::ffff:127.0.0.1"] } : {}) });
-  // 审计页固定在导航里（pages.ts 的 NAV 为只读共享层，经 extraNav 追加到末尾）。
-  const extraNav: { href: string; label: string; key: string }[] = [{ href: "/audit", label: "审计", key: "audit" }];
-  if (runtime.selfTest) extraNav.push({ href: "/selftest", label: "自检", key: "selftest" });
-  if (runtime.v06Projection) extraNav.push({ href: "/v06", label: "v0.6", key: "v06" });
+  const app = Fastify({ logger: false, trustProxy: ["127.0.0.1", "::1", "::ffff:127.0.0.1"] });
+
+  // ---- single-UI static shell (the ONLY browser presentation) ----------------
+  // The SPA shell owns every browser GET and HEAD; JSON/API requests and the
+  // three bounded legacy JSON compatibility reads still reach their existing
+  // authenticated route registrars below. Unknown /api/** requests fall
+  // through to the router and keep the JSON-only 404 (never SPA HTML).
+  app.addHook("onRequest", async (request, reply) => {
+    if (request.method !== "GET" && request.method !== "HEAD") return;
+    let pathname: string;
+    try {
+      pathname = new URL(request.url, "http://localhost").pathname;
+    } catch {
+      return reply.status(400).send({ ok: false, error: { code: "invalid_url" } });
+    }
+    if (pathname === "/api" || pathname.startsWith("/api/")) return;
+    const accept = typeof request.headers.accept === "string" ? request.headers.accept.toLowerCase() : "";
+    if (accept.includes("application/json") && ADMIN_WEB_JSON_COMPATIBILITY_GETS.has(pathname)) return;
+    const asset = ADMIN_WEB_STATIC_TYPES[pathname];
+    const file = asset?.file ?? "index.html";
+    try {
+      const body = await readFile(join(config.adminWebDistDir, file));
+      reply.header("content-type", asset?.contentType ?? "text/html; charset=utf-8");
+      reply.header("cache-control", "no-store");
+      reply.header("x-content-type-options", "nosniff");
+      reply.header("referrer-policy", "same-origin");
+      reply.header("content-security-policy", ADMIN_WEB_CSP);
+      if (request.method === "HEAD") {
+        // HEAD answers with the same status/headers and no body (P2).
+        reply.header("content-length", body.byteLength);
+        return reply.send();
+      }
+      return reply.send(body);
+    } catch {
+      return reply.status(503).header("cache-control", "no-store")
+        .send({ ok: false, error: { code: "admin_web_build_missing" } });
+    }
+  });
+
+  // HEAD on unknown routes answers with status/headers only (no body), the
+  // same JSON-only 404 contract as GET (P2).
+  app.setNotFoundHandler((req, reply) => {
+    if (req.method === "HEAD") return reply.status(404).type("application/json; charset=utf-8").send();
+    return reply.status(404).send({ message: `Route ${req.method}:${req.url} not found`, error: "Not Found", statusCode: 404 });
+  });
 
   // HTML forms post application/x-www-form-urlencoded; Fastify doesn't parse it
   // out of the box (would 415 without this).
@@ -249,12 +301,16 @@ export function createAdminServer(
     },
   );
 
-  /** Shared SSR renderer over layout + extraNav (composition-owned state). */
-  function page(auth: AuthCtx, title: string, active: string, body: string, refresh = false): string {
-    return layout(
-      { title, user: auth.user, active, autoRefreshSeconds: refresh ? config.autoRefreshSeconds : undefined, extraNav },
-      body,
-    );
+  /**
+   * Non-presentational error document for POST actions that previously
+   * rendered an SSR error page. The old page chrome is gone; this minimal
+   * document only carries the escaped error text. Form-based compatibility
+   * posts from the Admin-Web shell receive redirects instead (see
+   * ./ui/compat-post-routes.ts and the images/market registrars).
+   */
+  function page(auth: AuthCtx, title: string, _active: string, body: string, _refresh = false): string {
+    void auth;
+    return `<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>${title}</title></head><body><main>${body}</main></body></html>`;
   }
 
   /** Finite composition context handed to the domain route registrars. */
@@ -275,115 +331,21 @@ export function createAdminServer(
 
   // ---- composition: registrars in the legacy registration order ---------------
   // Fastify's find-my-way router resolves by method+path specificity, not by
-  // registration order; the route-inventory identity test (T09) locks the
-  // observable verb/URL/status surface regardless.
+  // registration order; the route-inventory identity test locks the
+  // observable verb/URL/status surface.
 
-  // auth routes (login/logout + T01 guard/redirect corrections)
-  registerAuthRoutes(app, { store, bootstrapCreated: bootstrap.created, enableAdminWebJsonRoutes: config.enableAdminWebJsonRoutes });
+  // auth routes (login/logout + T01 guard). GET /login is served by the shell;
+  // POST /login/logout remain the compatibility actions.
+  registerAuthRoutes(app, { store, bootstrapCreated: bootstrap.created });
 
-  // v0.6 truthful projection (X01)
-  registerV06Route(app, ctx);
+  // ---- JSON API (token/session authed, for the single Admin-Web UI + integrations)
 
-  // ---- dashboard -------------------------------------------------------------
+  app.get("/api/v1/me", async (req, reply) => {
+    const auth = requireRole("viewer")(req, reply);
+    if (!auth) return reply;
+    return { username: auth.user.username, role: auth.user.role, tenant: auth.user.tenant };
+  });
 
-  // CQ05B: read overview/search are separately registered at original order,
-  // with finite tenant-scoped CP reads and server-owned auth/page renderers.
-  const overviewReads = {
-    requireViewer: (req: FastifyRequest, reply: FastifyReply) => requireRole("viewer")(req, reply),
-    tenantFilter: (auth: AuthCtx) => tenantFilter(auth),
-    canOperate: (auth: AuthCtx) => canOperate(auth),
-    listJobs: (params?: {tenant?: string}) => cp.listJobs(params),
-    listLeases: () => cp.listLeases(),
-    listPoolNodes: () => cp.listPoolNodes(),
-    cpError: (error: unknown) => cpError(error),
-    leaseTenant: (lease: LeaseLike) => leaseTenant(lease),
-    activeLeaseSection: (leases: LeaseLike[]) => activeLeaseSection(leases),
-    leaseFeedUnknown: () => leaseFeedUnknown(),
-    hasWoodpeckerSetting: () => Boolean(store.getSetting("woodpecker")),
-    hasLocalNodes: () => Boolean(runtime.localNodes),
-    hasNodeImages: () => Boolean(runtime.nodeImages),
-    hasSshKeys: () => Boolean(runtime.sshKeys),
-    localNodes: () => runtime.localNodes?.list(),
-    nodeImages: () => runtime.nodeImages?.revisions(),
-    sshKeys: () => runtime.sshKeys?.list(),
-    providers: () => runtime.providers ?? [],
-    embedded: () => Boolean(runtime.embedded),
-    page: (auth: AuthCtx, title: string, active: string, body: string, refresh?: boolean) => page(auth, title, active, body, refresh),
-  };
-  app.get("/", createReadOverviewHandler(overviewReads));
-  app.get("/search", createReadSearchHandler(overviewReads));
-
-  // ---- jobs ------------------------------------------------------------------
-
-  const workloadReads: WorkloadReadContext = {
-    requireViewer: (req, reply) => requireRole("viewer")(req, reply),
-    requireOperator: (req, reply) => requireRole("operator")(req, reply),
-    tenantFilter: (auth) => tenantFilter(auth),
-    canOperate: (auth) => canOperate(auth),
-    page: (auth, title, active, body, refresh) => page(auth, title, active, body, refresh),
-    csrfField: (auth) => csrfField(auth),
-    cpError: (error) => cpError(error),
-    getJob: (id) => cp.getJob(id),
-    // T06 F-G02: signature wiring only — pass the bounded pagination params
-    // through to the cp-client (bounds/clamps live in cp-client.ts + CP).
-    getJobLogs: (id, afterSeq, limit) => cp.getJobLogs(id, afterSeq, limit),
-    getJobEvidence: (id) => cp.getJobEvidence(id),
-    getJobArtifacts: (id) => cp.getJobArtifacts(id),
-    listLeases: () => cp.listLeases(),
-    leaseTenant: (lease) => leaseTenant(lease),
-    leaseCost: (lease) => leaseCost(lease),
-    sshAccessAvailable: () => Boolean(runtime.sshAccess),
-    webSshAvailable: () => Boolean(runtime.webSsh),
-    sshKeys: () => runtime.sshKeys?.list(),
-    providers: () => runtime.providers,
-    submitDefaults: () => readSubmitDefaults(store),
-    errFlash: (error) => errFlash(error),
-    page403: (auth) => page403(auth),
-    estimatedCost: (evidence) => estimatedCost(evidence),
-    jobSteps: (state) => jobSteps(state),
-  };
-  // CQ05B: GET /jobs read logic lives in the bounded workloads registrar.
-  app.get("/jobs", createReadJobsHandler(
-    { listJobs: (params) => cp.listJobs(params) },
-    {
-      requireViewer: (req, reply) => requireRole("viewer")(req, reply),
-      tenantFilter: (auth) => tenantFilter(auth),
-      canOperate: (auth) => canOperate(auth),
-    },
-    {
-      page: (auth, title, active, body, refresh) => page(auth, title, active, body, refresh),
-      csrfField: (auth) => csrfField(auth),
-      cpError: (error) => cpError(error),
-    },
-  ));
-
-  // CQ05B: exact GET-only handler relocated; adjacent POST mutations remain server-owned.
-  app.get("/jobs/new", createReadNewJobHandler(workloadReads));
-
-  // legacy POST /jobs (verbatim, registrar-owned; legacy position preserved)
-  registerJobSubmitRoute(app, ctx);
-
-  // CQ05B: exact GET-only handler relocated; adjacent POST mutations remain server-owned.
-  app.get("/jobs/:id", createReadJobDetailHandler(workloadReads));
-
-  // legacy POST /jobs/:id/cancel (verbatim, registrar-owned; legacy position preserved)
-  registerJobCancelRoute(app, ctx);
-
-  // CQ05B: exact GET-only handler relocated; adjacent POST mutations remain server-owned.
-  app.get("/leases", createReadLeasesHandler(workloadReads));
-
-  // legacy lease operations + instance detail (verbatim, registrar-owned)
-  registerLeaseOperationRoutes(app, ctx);
-
-  // images / nodes / diagnostics domains (verbatim, registrar-owned)
-  registerImageRoutes(app, ctx);
-  registerNodeRoutes(app, ctx);
-  registerDiagnosticsRoutes(app, ctx);
-
-  // ---- 网络页（② 出口与链路）------------------------------------------------------
-
-  // CQ05C: bounded operational GET read ports. Each callback reads live server state;
-  // no raw CP/Store/runtime or mutation handle escapes to the registrar.
   const operationReads: OperationsReadPorts = {
     requireViewer: (req, reply) => requireRole("viewer")(req, reply),
     requireAdmin: (req, reply) => requireRole("admin")(req, reply),
@@ -400,69 +362,44 @@ export function createAdminServer(
     listAudit: () => store.listAudit(),
     page: (auth, title, active, body, refresh) => page(auth, title, active, body, refresh),
   };
-  app.get("/network", createReadNetworkHandler(operationReads));
+  app.get("/api/v1/summary", createReadSummaryHandler(operationReads));
+  // W01 U02 trusted origin: CP I/O occurs inside authenticated Admin,
+  // caller-supplied telemetry provenance labels are never accepted as proof.
+  app.get("/api/v1/console/observations", createReadConsoleObservationsHandler(operationReads));
 
-  // ---- 存储页（⑤）：产物/日志统计 -------------------------------------------------
+  // legacy POST /jobs (verbatim, registrar-owned; legacy position preserved)
+  registerJobSubmitRoute(app, ctx);
 
-  app.get("/storage", createReadStorageHandler(operationReads));
+  // legacy POST /jobs/:id/cancel (verbatim, registrar-owned)
+  registerJobCancelRoute(app, ctx);
 
-  // settings / market / woodpecker / identity domains (verbatim, registrar-owned)
+  // legacy lease operations (verbatim, registrar-owned; the old SSR instance
+  // detail page is gone — deep links are served by the shell)
+  registerLeaseOperationRoutes(app, ctx);
+
+  // images / nodes / diagnostics domains (POST actions verbatim; the bounded
+  // GET reads are JSON-only compatibility endpoints)
+  registerImageRoutes(app, ctx);
+  registerNodeRoutes(app, ctx);
+  registerDiagnosticsRoutes(app, ctx);
+
+  // settings / market / woodpecker / identity domains (POST actions verbatim)
   registerSettingsRoutes(app, ctx);
   registerMarketRoutes(app, ctx);
   registerWoodpeckerRoutes(app, ctx);
   registerIamRoutes(app, ctx);
 
-  // ---- verification reports -----------------------------------------------------
+  // ---- successor Admin-Web JSON gateway (single-UI composition, unconditional)
+  registerAdminWebJsonRoutes(app, ctx);
+  registerAdminWebPoolRoutes(app, ctx);
+  registerAdminWebJobDetailRoutes(app, ctx);
+  registerAdminWebImageRoutes(app, ctx);
+  registerAdminWebSshRoutes(app, ctx);
+  registerAdminWebIdentityRoutes(app, ctx);
+  registerAdminWebResourceRoutes(app, ctx);
+  registerIntegrationsRoutes(app, ctx);
 
-  app.get("/reports", createReadReportsHandler(operationReads));
-
-  app.get("/reports/:file", createReadReportFileHandler(operationReads));
-
-  // ---- 审计日志 -----------------------------------------------------------------
-
-  app.get("/audit", createReadAuditHandler(operationReads));
-
-  // ---- JSON API (token/session authed, for integrations + auto-refresh) ----------
-
-  app.get("/api/v1/me", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    return { username: auth.user.username, role: auth.user.role, tenant: auth.user.tenant };
-  });
-
-  app.get("/api/v1/summary", createReadSummaryHandler(operationReads));
-
-  // SEP02: JSON-only boundary for the standalone Admin-Web frontend.
-  // SEP02-03-BASE (#759) reconciliation: registration is an EXPLICIT opt-in
-  // (`enableAdminWebJsonRoutes`, or ECF_ADMIN_WEB_JSON=1 for the standalone
-  // server). The default composition keeps the frozen legacy route inventory
-  // byte-identical; the successor JSON delta is disclosed by
-  // test/admin-web-route-freeze-delta.test.ts. SSR removal occurs only at the
-  // SEP05 cutover task.
-  if (config.enableAdminWebJsonRoutes) {
-    // The frozen market preview route is registered exactly once by
-    // registerMarketRoutes(app, ctx) above. Keep this opt-in block limited
-    // to the successor JSON API registrars.
-
-    registerAdminWebJsonRoutes(app, ctx);
-    registerAdminWebPoolRoutes(app, ctx);
-    registerAdminWebJobDetailRoutes(app, ctx);
-    registerAdminWebImageRoutes(app, ctx);
-    registerAdminWebSshRoutes(app, ctx);
-    registerAdminWebIdentityRoutes(app, ctx);
-    registerAdminWebResourceRoutes(app, ctx);
-    registerIntegrationsRoutes(app, ctx);
-  }
-
-  // W01 U02 trusted origin: CP I/O occurs inside authenticated Admin,
-  // caller-supplied telemetry provenance labels are never accepted as proof.
-  app.get("/api/v1/console/observations", createReadConsoleObservationsHandler(operationReads));
   // ---- API002 authenticated application API (S4 first holder, #127) ---------
-  // Additive registration only: the existing legacy routes above are
-  // untouched. The application routes resolve principals through the same
-  // authFrom/requireRole machinery and carry a signed request-bound assertion
-  // to the control-plane application gateway (verified BEFORE domain entry).
-
   const applicationTransport = createApplicationAssertionTransport({
     baseUrl: config.controlPlaneUrl,
     channel: {
@@ -470,10 +407,7 @@ export function createAdminServer(
       keyId: config.applicationAssertionKeyId,
     },
   });
-  // SEP04-B: reuse the one signed API002 transport; never mint a second authority.
-  if (config.enableAdminWebJsonRoutes && config.mountEnvironmentsV2Routes) {
-    registerEnvironmentsV2Routes(app, ctx, { authority: applicationTransport });
-  }
+  registerEnvironmentsV2Routes(app, ctx, { authority: applicationTransport });
   registerApplicationApiRoutes(
     app as unknown as ApplicationApiRouteRegistrar,
     {
@@ -519,40 +453,11 @@ export function createAdminServer(
     return reply.status(answer.status).send(answer.body);
   });
 
-  // ---- UX001 Environment Management UI (S4 SECOND holder, #129) -----------
-  // Additive registration only, through the shared ui/ seam: the legacy routes
-  // and the API002 block above are untouched. UX002 (S4 third holder) later
-  // registers with exactly one additional createUiRouter().use(...) call here.
-  // Nav: the registered modules' entries append through the EXISTING extraNav
-  // plumbing (same mechanism as 审计/自检) so every page — legacy and UI —
-  // renders the identical nav; the shared pages.ts NAV_GROUPS stay untouched.
-  // Data path (binding Q1-A): every UI read/mutation goes through the real
-  // API002 route stack via app.inject with the page request's session cookie
-  // (and Authorization) forwarded; forwarded mutations carry the page request's
-  // _csrf. UI code never imports domain services or the CP client.
-  const uiParseJson = (raw: string | Buffer | null): unknown => {
-    if (raw == null) return undefined;
-    try {
-      return JSON.parse(typeof raw === "string" ? raw : raw.toString("utf8"));
-    } catch {
-      return undefined;
-    }
-  };
-  const uiRouter = createUiRouter();
-  uiRouter.use(environmentUiModule());
-  // UX002 (S4 third holder, #130): the ONE additive registration call through
-  // the UX001 ui/ seam — execution form, execution view (escaped + bounded
-  // output), execution history with diagnostics. Legacy routes, the API002
-  // block and the UX001 module above stay untouched.
-  uiRouter.use(executionUiModule());
-  // W01 is the only production mount of the merged U03 leaf. Keep the
-  // legacy /jobs/new and /environments routes unchanged.
-  uiRouter.use(workloadCreateUiModule());
-  uiRouter.registerAll({
-    app,
-    page,
-    requireRole,
-    csrfField,
+  // UX001/UX002/W01 legacy POST compatibility actions (environment lifecycle,
+  // execution, workload create). Their SSR pages are gone; the actions stay
+  // registered with unchanged auth/CSRF/tenant/audit authority and call the
+  // same API002 route stack through app.inject with the request's session.
+  registerEnvironmentCompatPostRoutes(app, ctx, {
     api: (auth, pageRequest) => (method, url, body) => {
       const headers: Record<string, string> = { "content-type": "application/json" };
       const cookieHeader = pageRequest.headers.cookie;
@@ -563,12 +468,20 @@ export function createAdminServer(
         method === "POST" ? JSON.stringify({ ...(body ?? {}), _csrf: auth.via === "session" ? auth.csrf : "" }) : undefined;
       return app
         .inject({ method, url, payload, headers })
-        .then((res) => ({ status: res.statusCode, body: uiParseJson(res.body) }));
+        .then((res) => ({ status: res.statusCode, body: parseJsonSafe(res.body) }));
     },
   });
-  for (const link of uiRouter.navLinks()) extraNav.push(link);
 
   return { app, store, config, readContext };
+}
+
+function parseJsonSafe(raw: string | Buffer | null): unknown {
+  if (raw == null) return undefined;
+  try {
+    return JSON.parse(typeof raw === "string" ? raw : raw.toString("utf8"));
+  } catch {
+    return undefined;
+  }
 }
 
 export async function main(): Promise<void> {
@@ -585,10 +498,7 @@ export async function main(): Promise<void> {
     // trusted effectiveTenant through createAdminServer (CLI composition).
     reportsDir: process.env.ECF_REPORTS_DIR ?? undefined,
     bootstrapPassword: process.env.ECF_ADMIN_BOOTSTRAP_PASSWORD ?? undefined,
-    // SEP02-03-BASE (#759): successor JSON gateway is an explicit operator
-    // opt-in; the default standalone composition stays legacy-frozen.
-    enableAdminWebJsonRoutes: process.env.ECF_ADMIN_WEB_JSON === "1" ? true : undefined,
-    mountEnvironmentsV2Routes: process.env.ECF_ADMIN_WEB_JSON === "1" ? true : undefined,
+    adminWebDistDir: process.env.ECF_ADMIN_WEB_DIST_DIR ?? undefined,
   });
   let app: FastifyInstance;
   let store: AdminStore;

@@ -47,7 +47,7 @@ describe("CQ09-P1 user-visible uncertain mutation", () => {
     const { stub, calls } = makeFetch();
     vi.stubGlobal("fetch", stub);
     const { app, store } = createAdminServer({
-      dbPath: join(dir, "admin.sqlite"), bootstrapPassword: BOOTSTRAP_PW, controlPlaneUrl: "http://cp-stub",
+      dbPath: join(dir, "admin.sqlite"), bootstrapPassword: BOOTSTRAP_PW, controlPlaneUrl: "http://cp-stub"
     });
     try {
       const login = await app.inject({ method: "POST", url: "/login",
@@ -59,7 +59,7 @@ describe("CQ09-P1 user-visible uncertain mutation", () => {
       expect(csrf).toBeTruthy();
       const beforeAudit = store.listAudit().length;
       const result = await app.inject({ method: "POST", url: path, headers: {
-        cookie, "content-type": "application/json",
+        cookie, "content-type": "application/json"
       }, payload: JSON.stringify({ _csrf: csrf, reason: "manual release" }) });
       expect(result.statusCode).toBe(302);
       const location = String(result.headers.location);
@@ -69,16 +69,16 @@ describe("CQ09-P1 user-visible uncertain mutation", () => {
       expect(calls.filter(c => c.method === "POST" && c.path === mutation)).toHaveLength(1);
       expect(store.listAudit().length).toBe(beforeAudit);
 
-      // Landing list is the existing escaped error surface, not a silent success page.
+      // SEP05: the landing page is the Admin-Web shell; the typed error
+      // rides the redirect query and is surfaced by the SPA via textContent
+      // (never rendered server-side, never the raw CP message).
       const rendered = await app.inject({ method: "GET", url: location, headers: { cookie } });
       expect(rendered.statusCode).toBe(200);
-      expect(rendered.body).toContain("OUTCOME_UNKNOWN");
-      expect(rendered.body).toContain("操作结果未知");
       expect(rendered.body).not.toContain("remote effect may have committed");
 
       // Missing/invalid CSRF is refused before any second CP mutation.
       const denied = await app.inject({ method: "POST", url: path, headers: {
-        cookie, "content-type": "application/json",
+        cookie, "content-type": "application/json"
       }, payload: JSON.stringify({ _csrf: "invalid" }) });
       expect([302,403]).toContain(denied.statusCode);
       expect(calls.filter(c => c.method === "POST" && c.path === mutation)).toHaveLength(1);

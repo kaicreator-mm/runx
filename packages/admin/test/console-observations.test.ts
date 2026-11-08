@@ -78,7 +78,7 @@ import {
   type LocalStorageWalkResult,
   type NetworkProbeResult,
   type ReadOutcome,
-  type ReuseTelemetryFixture,
+  type ReuseTelemetryFixture
 } from "../src/ui/console-observations.ts";
 
 const NOW = new Date("2026-10-10T12:00:00.000Z");
@@ -98,7 +98,7 @@ describe("U02 six-state read projection matrix", () => {
     const outcome: ReadOutcome<{ jobs: { job_id: string; state: string }[] }> = {
       kind: "ok",
       value: { jobs: [{ job_id: "j1", state: "Succeeded" }] },
-      observedAt: iso(-60_000),
+      observedAt: iso(-60_000)
     };
     const obs = projectReadOutcome({
       objectId: "overview/jobs",
@@ -106,7 +106,7 @@ describe("U02 six-state read projection matrix", () => {
       source: "control-plane:/v1/jobs",
       tenant: "default",
       outcome,
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("known");
     expect(obs.value).not.toBeNull();
@@ -114,7 +114,7 @@ describe("U02 six-state read projection matrix", () => {
       source: "control-plane:/v1/jobs",
       tenant: "default",
       observed_at: iso(-60_000),
-      source_reliability: "owner_api",
+      source_reliability: "owner_api"
     });
   });
 
@@ -125,7 +125,7 @@ describe("U02 six-state read projection matrix", () => {
       source: "control-plane:/v1/jobs",
       tenant: "default",
       outcome: { kind: "ok", value: [], observedAt: iso(-5_000) },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("empty");
     expect(obs.value).toEqual([]);
@@ -139,7 +139,7 @@ describe("U02 six-state read projection matrix", () => {
       source: "control-plane:/v1/jobs",
       tenant: "default",
       outcome: { kind: "transport_error", message: "connect ECONNREFUSED 127.0.0.1:9200" },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("unavailable");
     expect(obs.value).toBe(null);
@@ -153,7 +153,7 @@ describe("U02 six-state read projection matrix", () => {
       source: "control-plane:/v1/jobs",
       tenant: "default",
       outcome: { kind: "http_error", status: 503 },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("unavailable");
     expect(obs.value).toBe(null);
@@ -167,7 +167,7 @@ describe("U02 six-state read projection matrix", () => {
       source: "control-plane:/v1/jobs",
       tenant: "default",
       outcome: { kind: "http_error", status: 401 },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("denied");
     expect(obs.value).toBe(null);
@@ -181,7 +181,7 @@ describe("U02 six-state read projection matrix", () => {
       source: "control-plane:/v1/jobs",
       tenant: "default",
       outcome: { kind: "http_error", status: 403 },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("denied");
   });
@@ -192,15 +192,15 @@ describe("U02 six-state read projection matrix", () => {
       ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
       source: "control-plane:/v1/jobs",
       tenant: "default",
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     };
     const fresh = projectReadOutcome<{ jobs: unknown[] }>({
       ...input,
-      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: iso(-60_000) },
+      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: iso(-60_000) }
     });
     const stale = projectReadOutcome<{ jobs: unknown[] }>({
       ...input,
-      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: iso(-3 * 3600_000) },
+      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: iso(-3 * 3600_000) }
     });
     expect(fresh.state).toBe("known");
     expect(stale.state).toBe("stale");
@@ -215,7 +215,7 @@ describe("U02 six-state read projection matrix", () => {
       source: "reuse-telemetry:unscoped",
       tenant: "default",
       outcome: { kind: "ok", value: null, observedAt: iso(-1_000) },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -237,10 +237,10 @@ describe("U02 job summary projection (absence != zero)", () => {
           { job_id: "j2", state: "Completed" },
           { job_id: "j3", state: "Queued" },
         ],
-        observedAt: iso(-30_000),
+        observedAt: iso(-30_000)
       },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("known");
     expect(obs.value).toEqual({ jobs_total: 3, by_state: { Completed: 2, Queued: 1 } });
@@ -251,7 +251,7 @@ describe("U02 job summary projection (absence != zero)", () => {
       tenant: "default",
       outcome: { kind: "http_error", status: 503 },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unavailable");
     expect(obs.value).toBe(null);
@@ -263,7 +263,7 @@ describe("U02 job summary projection (absence != zero)", () => {
       tenant: "default",
       outcome: { kind: "http_error", status: 401 },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("denied");
     expect(obs.value).toBe(null);
@@ -282,7 +282,7 @@ describe("U02 local storage walk projection", () => {
     total_bytes: 4096,
     by_kind: { artifacts: { bytes: 2048, files: 2 }, logs: { bytes: 2048, files: 1 } },
     job_dirs: 3,
-    observedAt: iso(-120_000),
+    observedAt: iso(-120_000)
   };
 
   it("U02-K: complete local walk is KNOWN and explicitly labeled local-path scope", () => {
@@ -308,8 +308,8 @@ describe("U02 local storage walk projection", () => {
     const obs = projectLocalStorageWalk({
       outcome: {
         kind: "ok",
-        value: { ...COMPLETE_WALK, walk_completed: false, total_bytes: 512 },
-      },
+        value: { ...COMPLETE_WALK, walk_completed: false, total_bytes: 512 }
+      }
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -322,8 +322,8 @@ describe("U02 local storage walk projection", () => {
     const obs = projectLocalStorageWalk({
       outcome: {
         kind: "ok",
-        value: { root: "/var/lib/ecf/storage", exists: false, walk_completed: true, total_bytes: 0, by_kind: {}, job_dirs: 0 },
-      },
+        value: { root: "/var/lib/ecf/storage", exists: false, walk_completed: true, total_bytes: 0, by_kind: {}, job_dirs: 0 }
+      }
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -341,7 +341,7 @@ describe("U02 network gateway probe projection", () => {
     const obs = projectNetworkProbe({
       outcome: { kind: "ok", value: result, observedAt: iso(-2_000) },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("known");
     expect(obs.value?.listener_observed).toBe(true);
@@ -352,7 +352,7 @@ describe("U02 network gateway probe projection", () => {
     const obs = projectNetworkProbe({
       outcome: { kind: "transport_error", message: "fetch failed" },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unavailable");
     expect(obs.detail).toMatch(/unreachable/i);
@@ -370,10 +370,10 @@ describe("U02 network gateway probe projection", () => {
       outcome: {
         kind: "ok",
         value: { listener_observed: false, latency_ms: 30 },
-        observedAt: iso(-1_000),
+        observedAt: iso(-1_000)
       },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unknown");
     expect(JSON.stringify(obs).toLowerCase()).not.toContain("healthy");
@@ -390,7 +390,7 @@ describe("U02 reuse source projection (never invented hits/GB savings)", () => {
       ecosystem: "oci",
       configured: false,
       supported: true,
-      telemetry: null,
+      telemetry: null
     });
     expect(obs.state).toBe("unknown");
     expect(obs.detail).toContain("NOT_CONFIGURED");
@@ -402,7 +402,7 @@ describe("U02 reuse source projection (never invented hits/GB savings)", () => {
       ecosystem: "npm",
       configured: true,
       supported: false,
-      telemetry: null,
+      telemetry: null
     });
     expect(obs.state).toBe("unknown");
     expect(obs.detail).toContain("NOT_SUPPORTED");
@@ -415,7 +415,7 @@ describe("U02 reuse source projection (never invented hits/GB savings)", () => {
       configured: true,
       supported: true,
       tenant: "default",
-      telemetry: null,
+      telemetry: null
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -429,7 +429,7 @@ describe("U02 reuse source projection (never invented hits/GB savings)", () => {
       hits: 7,
       saved_bytes: 1_048_576,
       measurement_quality: "observed",
-      observedAt: iso(-60_000),
+      observedAt: iso(-60_000)
     };
     const obs = projectReuseSource({
       ecosystem: "oci",
@@ -438,13 +438,13 @@ describe("U02 reuse source projection (never invented hits/GB savings)", () => {
       tenant: "default",
       telemetry_tenant: "default",
       telemetry_authority: "owner_api",
-      telemetry,
+      telemetry
     });
     expect(obs.state).toBe("known");
     expect(obs.value).toEqual({
       hits: 7,
       saved_bytes: 1_048_576,
-      measurement_quality: "observed",
+      measurement_quality: "observed"
     });
     expect(obs.provenance.tenant).toBe("default");
   });
@@ -455,7 +455,7 @@ describe("U02 reuse source projection (never invented hits/GB savings)", () => {
       configured: true,
       supported: true,
       tenant: "default",
-      telemetry: { hits: 0, saved_bytes: 0, measurement_quality: "not_measured", observedAt: iso(-60_000) },
+      telemetry: { hits: 0, saved_bytes: 0, measurement_quality: "not_measured", observedAt: iso(-60_000) }
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -476,12 +476,12 @@ describe("U02 compute cost projection (offered price != real spent cost)", () =>
         value: {
           lease_id: "l-1",
           offer: { instance_type: "ecs.c6.large", price_per_hour: 0.17, currency: "CNY" },
-          usage: null,
+          usage: null
         },
-        observedAt: iso(-30_000),
+        observedAt: iso(-30_000)
       },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("known");
     expect(obs.value?.offered_price_per_hour).toBe(0.17);
@@ -498,12 +498,12 @@ describe("U02 compute cost projection (offered price != real spent cost)", () =>
         value: {
           lease_id: "l-1",
           offer: { instance_type: "ecs.c6.large", price_per_hour: 0.17, currency: "CNY" },
-          usage: { measured_hours: 2.5, amount: 0.42, currency: "CNY" },
+          usage: { measured_hours: 2.5, amount: 0.42, currency: "CNY" }
         },
-        observedAt: iso(-30_000),
+        observedAt: iso(-30_000)
       },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("known");
     expect(obs.value?.spent_cost).toEqual({ amount: 0.42, currency: "CNY", measured_hours: 2.5 });
@@ -516,7 +516,7 @@ describe("U02 compute cost projection (offered price != real spent cost)", () =>
       tenant: "default",
       outcome: { kind: "transport_error", message: "socket hang up" },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unavailable");
     expect(obs.value).toBe(null);
@@ -530,7 +530,7 @@ describe("U02 provider status projection (configured != live)", () => {
       code_installed: true,
       configured: true,
       live_verified: false,
-      verified_at: null,
+      verified_at: null
     });
     expect(obs.state).toBe("unknown");
     expect(obs.detail).toContain("CONFIGURED_NOT_LIVE_VERIFIED");
@@ -546,7 +546,7 @@ describe("U02 provider status projection (configured != live)", () => {
       code_installed: true,
       configured: false,
       live_verified: false,
-      verified_at: null,
+      verified_at: null
     });
     expect(obs.state).toBe("unknown");
     expect(obs.detail).toContain("CODE_ONLY");
@@ -558,7 +558,7 @@ describe("U02 provider status projection (configured != live)", () => {
       code_installed: true,
       configured: true,
       live_verified: true,
-      verified_at: iso(-120_000),
+      verified_at: iso(-120_000)
     });
     expect(obs.state).toBe("known");
     expect(obs.value?.live_verified).toBe(true);
@@ -577,12 +577,12 @@ describe("U02 node image vs runtime revision identity separation", () => {
         kind: "ok",
         value: {
           revisions: [{ revision_id: "nir-1", created_at: iso(-86400_000), images: [{ provider: "aliyun", region: "cn-beijing", image_id: "m-1" }] }],
-          active_revision_id: "nir-1",
+          active_revision_id: "nir-1"
         },
-        observedAt: iso(-60_000),
+        observedAt: iso(-60_000)
       },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.owner_domain).toBe(OWNER_DOMAIN_NODE_IMAGE);
     expect(obs.owner_domain).not.toBe(OWNER_DOMAIN_RUNTIME_REVISION);
@@ -594,7 +594,7 @@ describe("U02 node image vs runtime revision identity separation", () => {
       revisionId: "rr-9",
       outcome: { kind: "ok", value: { revision_id: "rr-9", repository: "registry/app", digest: "sha256:" + "a".repeat(64) }, observedAt: iso(-60_000) },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(byKnownId.owner_domain).toBe(OWNER_DOMAIN_RUNTIME_REVISION);
     expect(byKnownId.owner_domain).not.toBe(OWNER_DOMAIN_NODE_IMAGE);
@@ -605,7 +605,7 @@ describe("U02 node image vs runtime revision identity separation", () => {
       revisionId: "nir-1",
       outcome: { kind: "http_error", status: 404 },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(crossKind.owner_domain).toBe(OWNER_DOMAIN_RUNTIME_REVISION);
     expect(["unknown", "unavailable"]).toContain(crossKind.state);
@@ -616,7 +616,7 @@ describe("U02 node image vs runtime revision identity separation", () => {
       revisionId: null,
       outcome: { kind: "ok", value: null },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unknown");
     expect(obs.detail).toMatch(/known id|list not available/i);
@@ -634,7 +634,7 @@ describe("U02 sensitive tenant join", () => {
       tenant: "default",
       outcome: { kind: "ok", value: [{ job_id: "j1", state: "Completed" }], observedAt: iso(-30_000) },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
   const leaseObs = (tenant: string | null) =>
     projectComputeCostObservation({
@@ -642,7 +642,7 @@ describe("U02 sensitive tenant join", () => {
       tenant,
       outcome: { kind: "ok", value: { lease_id: "l-1", offer: { price_per_hour: 0.2, currency: "CNY" }, usage: null }, observedAt: iso(-30_000) },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
 
   it("U02-NEG-TENANT: same non-null tenant on both sides may join", () => {
@@ -676,7 +676,7 @@ describe("U02 secret-material hygiene", () => {
       apiToken: "wp_live_secret_value",
       preProvisionedTokens: ["agent_secret_1", "agent_secret_2"],
       ssh_private_key: "-----BEGIN OPENSSH PRIVATE KEY-----",
-      nested: { authorization: "Bearer abc", cookie: "sid=xyz", safe_field: "keep me" },
+      nested: { authorization: "Bearer abc", cookie: "sid=xyz", safe_field: "keep me" }
     });
     const serialized = JSON.stringify(projected);
     expect(serialized).not.toContain("wp_live_secret_value");
@@ -697,9 +697,9 @@ describe("U02 secret-material hygiene", () => {
       outcome: {
         kind: "ok",
         value: { configured: true, apiToken: "super_secret_token", endpoint: "https://ci.example.test" },
-        observedAt: iso(-10_000),
+        observedAt: iso(-10_000)
       },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("known");
     const serialized = JSON.stringify(obs);
@@ -739,7 +739,7 @@ describe("F273-01: failure details use a bounded sanitized taxonomy (no credenti
       source: "control-plane:/v1/jobs",
       tenant: "default",
       outcome: { kind: "transport_error", message: "upstream failed; Authorization: Bearer U02_CANARY_BEARER" },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("unavailable");
     expect(obs.value).toBe(null);
@@ -753,7 +753,7 @@ describe("F273-01: failure details use a bounded sanitized taxonomy (no credenti
       ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
       source: "control-plane:/v1/jobs",
       tenant: "default",
-      outcome: { kind: "transport_error", message: "upstream exploded; secret=U02_CANARY_S and token=U02_CANARY_TOK" },
+      outcome: { kind: "transport_error", message: "upstream exploded; secret=U02_CANARY_S and token=U02_CANARY_TOK" }
     });
     expect(obs.state).toBe("unavailable");
     assertNoCanary(obs);
@@ -763,10 +763,10 @@ describe("F273-01: failure details use a bounded sanitized taxonomy (no credenti
     const obs = projectNetworkProbe({
       outcome: {
         kind: "transport_error",
-        message: "connect ETIMEDOUT via https://agent:U02_CANARY_PW@gw.example.test/v1?token=U02_CANARY_TOK",
+        message: "connect ETIMEDOUT via https://agent:U02_CANARY_PW@gw.example.test/v1?token=U02_CANARY_TOK"
       },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unavailable");
     expect(obs.detail).toMatch(/unreachable/i);
@@ -783,7 +783,7 @@ describe("F273-01: failure details use a bounded sanitized taxonomy (no credenti
       ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
       source: "control-plane:/v1/jobs",
       tenant: "default",
-      outcome: { kind: "transport_error", message: "connect ECONNREFUSED 10.9.8.7:9200; Password: U02_CANARY_X" },
+      outcome: { kind: "transport_error", message: "connect ECONNREFUSED 10.9.8.7:9200; Password: U02_CANARY_X" }
     });
     expect(obs.state).toBe("unavailable");
     expect(obs.detail).toContain("ECONNREFUSED");
@@ -796,7 +796,7 @@ describe("F273-01: failure details use a bounded sanitized taxonomy (no credenti
       ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
       source: "control-plane:/v1/jobs?token=U02_CANARY_Q",
       tenant: "default",
-      outcome: { kind: "http_error", status: 503 },
+      outcome: { kind: "http_error", status: 503 }
     });
     expect(obs.state).toBe("unavailable");
     assertNoCanary(obs);
@@ -808,7 +808,7 @@ describe("F273-01: failure details use a bounded sanitized taxonomy (no credenti
       ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
       source: "control-plane:/v1/jobs",
       tenant: "default",
-      outcome: { kind: "http_error", status: 401 },
+      outcome: { kind: "http_error", status: 401 }
     });
     expect(denied.state).toBe("denied");
     expect(denied.detail).toContain("401");
@@ -817,7 +817,7 @@ describe("F273-01: failure details use a bounded sanitized taxonomy (no credenti
       ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
       source: "control-plane:/v1/jobs",
       tenant: "default",
-      outcome: { kind: "http_error", status: 503 },
+      outcome: { kind: "http_error", status: 503 }
     });
     expect(down.state).toBe("unavailable");
     expect(down.detail).toContain("503");
@@ -833,7 +833,7 @@ describe("F273-02: probe KNOWN requires a current observed timestamp within max-
     const obs = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 12 }, observedAt: "2026-10-09T12:00:00.000Z" },
       now: "2026-10-10T12:00:00.000Z",
-      maxAgeSeconds: 60,
+      maxAgeSeconds: 60
     });
     expect(obs.state).toBe("stale");
     expect(obs.state).not.toBe("known");
@@ -846,7 +846,7 @@ describe("F273-02: probe KNOWN requires a current observed timestamp within max-
     const obs = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 9 } },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -857,13 +857,13 @@ describe("F273-02: probe KNOWN requires a current observed timestamp within max-
     const atBoundary = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: iso(-FRESH_WINDOW_SECONDS * 1000) },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(atBoundary.state).toBe("known");
     const past = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: iso(-FRESH_WINDOW_SECONDS * 1000 - 1) },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(past.state).toBe("stale");
   });
@@ -872,13 +872,13 @@ describe("F273-02: probe KNOWN requires a current observed timestamp within max-
     const degraded = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: false, latency_ms: 1 }, observedAt: "2026-10-09T12:00:00.000Z" },
       now: "2026-10-10T12:00:00.000Z",
-      maxAgeSeconds: 60,
+      maxAgeSeconds: 60
     });
     expect(degraded.state).toBe("unknown");
     const noStamp = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: false, latency_ms: 1 } },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(noStamp.state).toBe("unknown");
   });
@@ -887,7 +887,7 @@ describe("F273-02: probe KNOWN requires a current observed timestamp within max-
     const obs = projectNetworkProbe({
       outcome: { kind: "http_error", status: 401 },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("denied");
     expect(obs.detail).toContain("401");
@@ -898,7 +898,7 @@ describe("F273-02: probe KNOWN requires a current observed timestamp within max-
     const obs = projectNetworkProbe({
       outcome: { kind: "http_error", status: 503 },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unavailable");
     expect(JSON.stringify(obs).toLowerCase()).not.toContain("healthy");
@@ -908,7 +908,7 @@ describe("F273-02: probe KNOWN requires a current observed timestamp within max-
     const obs = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: iso(-1_000) },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("known");
   });
@@ -923,7 +923,7 @@ describe("F273-03: reuse KNOWN requires non-null aligned tenant + owner authorit
     hits: 7,
     saved_bytes: 424_242,
     measurement_quality: "observed",
-    observedAt: iso(-60_000),
+    observedAt: iso(-60_000)
   };
 
   function assertNoMetricLeak(obs: unknown): void {
@@ -941,7 +941,7 @@ describe("F273-03: reuse KNOWN requires non-null aligned tenant + owner authorit
       tenant: null,
       telemetry_tenant: "default",
       telemetry_authority: "owner_api",
-      telemetry: LEAKY_TELEMETRY,
+      telemetry: LEAKY_TELEMETRY
     });
     expect(obs.state).not.toBe("known");
     expect(obs.value).toBe(null);
@@ -956,7 +956,7 @@ describe("F273-03: reuse KNOWN requires non-null aligned tenant + owner authorit
       tenant: "tenant-a",
       telemetry_tenant: "tenant-b",
       telemetry_authority: "owner_api",
-      telemetry: LEAKY_TELEMETRY,
+      telemetry: LEAKY_TELEMETRY
     });
     expect(obs.state).toBe("denied");
     expect(obs.value).toBe(null);
@@ -972,7 +972,7 @@ describe("F273-03: reuse KNOWN requires non-null aligned tenant + owner authorit
       tenant: "default",
       telemetry_tenant: "default",
       telemetry_authority: "untrusted",
-      telemetry: LEAKY_TELEMETRY,
+      telemetry: LEAKY_TELEMETRY
     });
     expect(obs.state).not.toBe("known");
     expect(obs.value).toBe(null);
@@ -987,7 +987,7 @@ describe("F273-03: reuse KNOWN requires non-null aligned tenant + owner authorit
       tenant: "default",
       telemetry_tenant: null,
       telemetry_authority: "owner_api",
-      telemetry: LEAKY_TELEMETRY,
+      telemetry: LEAKY_TELEMETRY
     });
     expect(obs.state).not.toBe("known");
     expect(obs.value).toBe(null);
@@ -1002,7 +1002,7 @@ describe("F273-03: reuse KNOWN requires non-null aligned tenant + owner authorit
       tenant: "default",
       telemetry_tenant: "default",
       telemetry_authority: "owner_api",
-      telemetry: LEAKY_TELEMETRY,
+      telemetry: LEAKY_TELEMETRY
     });
     expect(obs.state).toBe("known");
     expect(obs.value).toEqual({ hits: 7, saved_bytes: 424_242, measurement_quality: "observed" });
@@ -1020,7 +1020,7 @@ describe("F273-04: verified zero jobs project EMPTY with a legitimate zero count
       tenant: "default",
       outcome: { kind: "ok", value: [], observedAt: iso(-5_000) },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("empty");
     expect(obs.value).toEqual({ jobs_total: 0, by_state: {} });
@@ -1032,7 +1032,7 @@ describe("F273-04: verified zero jobs project EMPTY with a legitimate zero count
       tenant: "default",
       outcome: { kind: "ok", value: [], observedAt: iso(-3 * 3600_000) },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("stale");
   });
@@ -1049,7 +1049,7 @@ describe("F273-05: provider live_verified without a current non-null timestamp i
       code_installed: true,
       configured: true,
       live_verified: true,
-      verified_at: null,
+      verified_at: null
     });
     expect(obs.state).not.toBe("known");
     expect(obs.state).toBe("unknown");
@@ -1065,7 +1065,7 @@ describe("F273-05: provider live_verified without a current non-null timestamp i
       live_verified: true,
       verified_at: iso(-3 * 3600_000),
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("stale");
     expect(obs.provenance.observed_at).toBe(iso(-3 * 3600_000));
@@ -1079,7 +1079,7 @@ describe("F273-05: provider live_verified without a current non-null timestamp i
       live_verified: true,
       verified_at: iso(-120_000),
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("known");
     expect(obs.value?.live_verified).toBe(true);
@@ -1116,7 +1116,7 @@ describe("F284-01: finite taxonomy + single-boundary credential scrubbing (all f
       source: "control-plane:/v1/jobs",
       tenant: "default",
       outcome: { kind: "transport_error", message: "connection failed: ERR_U02_CANARY_ERR_R3 (upstream closed)" },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("unavailable");
     expect(obs.value).toBe(null);
@@ -1131,7 +1131,7 @@ describe("F284-01: finite taxonomy + single-boundary credential scrubbing (all f
       source: "control-plane:Bearer U02_CANARY_BEARER_R3",
       tenant: "default",
       outcome: { kind: "ok", value: { jobs: [{ job_id: "j1", state: "Succeeded" }] }, observedAt: iso(-60_000) },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("known");
     expect(obs.provenance.source).toContain("[REDACTED]");
@@ -1149,11 +1149,11 @@ describe("F284-01: finite taxonomy + single-boundary credential scrubbing (all f
         kind: "ok",
         value: {
           description: "Authorization: Bearer U02_CANARY_BEARER_R3",
-          note: "token U02_CANARY_TOK_R3 rejected by upstream",
+          note: "token U02_CANARY_TOK_R3 rejected by upstream"
         },
-        observedAt: iso(-60_000),
+        observedAt: iso(-60_000)
       },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("known");
     expect(obs.value?.description).toContain("[REDACTED]");
@@ -1170,9 +1170,9 @@ describe("F284-01: finite taxonomy + single-boundary credential scrubbing (all f
       outcome: {
         kind: "ok",
         value: { endpoint: "https://ci.example.test", hint: "apikey U02_CANARY_APIKEY_R3 quota exceeded" },
-        observedAt: iso(-60_000),
+        observedAt: iso(-60_000)
       },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("known");
     expect(obs.provenance.tenant).toContain("[REDACTED]");
@@ -1187,7 +1187,7 @@ describe("F284-01: finite taxonomy + single-boundary credential scrubbing (all f
       code_installed: true,
       configured: true,
       live_verified: false,
-      verified_at: null,
+      verified_at: null
     });
     expect(obs.state).toBe("unknown");
     expect(obs.object_id).toContain("[REDACTED]");
@@ -1204,11 +1204,11 @@ describe("F284-01: finite taxonomy + single-boundary credential scrubbing (all f
         kind: "ok",
         value: {
           mirror: "https://agent:U02_CANARY_FREE_R3@gw.example.test/v1",
-          env: "DB_PASSWORD=U02_CANARY_FREE_R3",
+          env: "DB_PASSWORD=U02_CANARY_FREE_R3"
         },
-        observedAt: iso(-60_000),
+        observedAt: iso(-60_000)
       },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("known");
     expect(obs.value?.mirror).toContain("[REDACTED]");
@@ -1227,7 +1227,7 @@ describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () =
     const obs = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 12 }, observedAt: "invalid-at" },
       now: "2026-10-10T12:00:00.000Z",
-      maxAgeSeconds: 60,
+      maxAgeSeconds: 60
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1238,7 +1238,7 @@ describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () =
     const obs = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 12 }, observedAt: "2026-10-11T12:00:00.000Z" },
       now: "2026-10-10T12:00:00.000Z",
-      maxAgeSeconds: 60,
+      maxAgeSeconds: 60
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1252,7 +1252,7 @@ describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () =
       live_verified: true,
       verified_at: "invalid-at",
       now: "2026-10-10T12:00:00.000Z",
-      maxAgeSeconds: 60,
+      maxAgeSeconds: 60
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1264,7 +1264,7 @@ describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () =
       code_installed: true,
       configured: true,
       live_verified: true,
-      verified_at: "not-a-timestamp",
+      verified_at: "not-a-timestamp"
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1280,7 +1280,7 @@ describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () =
       live_verified: true,
       verified_at: "2026-10-11T12:00:00.000Z",
       now: "2026-10-10T12:00:00.000Z",
-      maxAgeSeconds: 60,
+      maxAgeSeconds: 60
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1293,7 +1293,7 @@ describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () =
       source: "control-plane:/v1/jobs",
       tenant: "default",
       outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: "garbage-stamp" },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1306,7 +1306,7 @@ describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () =
       source: "control-plane:/v1/jobs",
       tenant: "default",
       outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: iso(+86_400_000) },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1317,7 +1317,7 @@ describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () =
       tenant: "default",
       outcome: { kind: "ok", value: [], observedAt: "invalid-at" },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1327,7 +1327,7 @@ describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () =
     const obs = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: iso(-1_000) },
       now: NOW,
-      maxAgeSeconds: -1,
+      maxAgeSeconds: -1
     });
     expect(obs.state).toBe("unknown");
   });
@@ -1336,7 +1336,7 @@ describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () =
     const obs = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: iso(-1_000) },
       now: NOW,
-      maxAgeSeconds: Number.POSITIVE_INFINITY,
+      maxAgeSeconds: Number.POSITIVE_INFINITY
     });
     expect(obs.state).toBe("unknown");
   });
@@ -1345,7 +1345,7 @@ describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () =
     const probe = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: iso(-1_000) },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(probe.state).toBe("known");
     const provider = projectProviderStatus({
@@ -1355,7 +1355,7 @@ describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () =
       live_verified: true,
       verified_at: iso(-120_000),
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(provider.state).toBe("known");
     const generic = projectReadOutcome<{ jobs: unknown[] }>({
@@ -1364,7 +1364,7 @@ describe("F284-02: untrustworthy observation timestamps never yield KNOWN", () =
       source: "control-plane:/v1/jobs",
       tenant: "default",
       outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: iso(-60_000) },
-      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS },
+      freshness: { now: NOW, maxAgeSeconds: FRESH_WINDOW_SECONDS }
     });
     expect(generic.state).toBe("known");
   });
@@ -1381,7 +1381,7 @@ describe("F284-04: ownerless telemetry cannot back KNOWN; the W01 gate is contra
     hits: 7,
     saved_bytes: 999_999,
     measurement_quality: "observed",
-    observedAt: iso(-60_000),
+    observedAt: iso(-60_000)
   };
 
   function assertNoMetricLeak(obs: unknown): void {
@@ -1408,7 +1408,7 @@ describe("F284-04: ownerless telemetry cannot back KNOWN; the W01 gate is contra
       configured: true,
       supported: true,
       tenant: "default",
-      telemetry: LEAKY_TELEMETRY,
+      telemetry: LEAKY_TELEMETRY
     });
     expect(obs.state).not.toBe("known");
     expect(obs.value).toBe(null);
@@ -1423,7 +1423,7 @@ describe("F284-04: ownerless telemetry cannot back KNOWN; the W01 gate is contra
       tenant: "default",
       telemetry_tenant: "default",
       telemetry_authority: null,
-      telemetry: LEAKY_TELEMETRY,
+      telemetry: LEAKY_TELEMETRY
     });
     expect(obs.state).not.toBe("known");
     expect(obs.value).toBe(null);
@@ -1438,7 +1438,7 @@ describe("F284-04: ownerless telemetry cannot back KNOWN; the W01 gate is contra
       tenant: "default",
       telemetry_tenant: "default",
       telemetry_authority: "owner_api",
-      telemetry: LEAKY_TELEMETRY,
+      telemetry: LEAKY_TELEMETRY
     });
     // r2 behavior intentionally retained as the leaf-level weak criterion.
     expect(obs.state).toBe("known");
@@ -1463,7 +1463,7 @@ describe("F284-04: ownerless telemetry cannot back KNOWN; the W01 gate is contra
 describe("F289-01: future observation timestamps fail closed even without a freshness window", () => {
   it("F289-01 (review oracle): probe with a future observed_at and NO window is UNKNOWN, never KNOWN/healthy", () => {
     const obs = projectNetworkProbe({
-      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 12 }, observedAt: "9999-01-01T00:00:00.000Z" },
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 12 }, observedAt: "9999-01-01T00:00:00.000Z" }
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1476,7 +1476,7 @@ describe("F289-01: future observation timestamps fail closed even without a fres
       code_installed: true,
       configured: true,
       live_verified: true,
-      verified_at: "9999-01-01T00:00:00.000Z",
+      verified_at: "9999-01-01T00:00:00.000Z"
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1490,7 +1490,7 @@ describe("F289-01: future observation timestamps fail closed even without a fres
       ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
       source: "control-plane:/v1/jobs",
       tenant: "default",
-      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: "9999-01-01T00:00:00.000Z" },
+      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: "9999-01-01T00:00:00.000Z" }
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1499,7 +1499,7 @@ describe("F289-01: future observation timestamps fail closed even without a fres
   it("F289-01: job summary ok read with a future observed_at and NO window is UNKNOWN, not KNOWN", () => {
     const obs = projectJobSummary({
       tenant: "default",
-      outcome: { kind: "ok", value: [{ job_id: "j1", state: "Completed" }], observedAt: "9999-01-01T00:00:00.000Z" },
+      outcome: { kind: "ok", value: [{ job_id: "j1", state: "Completed" }], observedAt: "9999-01-01T00:00:00.000Z" }
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1507,12 +1507,12 @@ describe("F289-01: future observation timestamps fail closed even without a fres
 
   it("F289-01 no-window boundary (relative to the real clock): observedAt = now+60s is UNKNOWN, now-60s stays KNOWN", () => {
     const future = projectNetworkProbe({
-      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: new Date(Date.now() + 60_000).toISOString() },
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: new Date(Date.now() + 60_000).toISOString() }
     });
     expect(future.state).toBe("unknown");
     expect(future.value).toBe(null);
     const current = projectNetworkProbe({
-      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: new Date(Date.now() - 60_000).toISOString() },
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: new Date(Date.now() - 60_000).toISOString() }
     });
     // Authorized no-window CURRENT observation keeps the fresh/KNOWN semantics.
     expect(current.state).toBe("known");
@@ -1520,7 +1520,7 @@ describe("F289-01: future observation timestamps fail closed even without a fres
 
   it("F289-01 no-window boundary (fixed stamps): a far-past observed_at without a window keeps KNOWN", () => {
     const obs = projectNetworkProbe({
-      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: "2020-01-01T00:00:00.000Z" },
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: "2020-01-01T00:00:00.000Z" }
     });
     expect(obs.state).toBe("known");
   });
@@ -1531,7 +1531,7 @@ describe("F289-01: future observation timestamps fail closed even without a fres
       ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
       source: "control-plane:/v1/jobs",
       tenant: "default",
-      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: "not-a-timestamp" },
+      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: "not-a-timestamp" }
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1540,7 +1540,7 @@ describe("F289-01: future observation timestamps fail closed even without a fres
   it("F289-01: a malformed observed_at with NO window fails the job summary empty path closed as well", () => {
     const obs = projectJobSummary({
       tenant: "default",
-      outcome: { kind: "ok", value: [], observedAt: "not-a-timestamp" },
+      outcome: { kind: "ok", value: [], observedAt: "not-a-timestamp" }
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1548,7 +1548,7 @@ describe("F289-01: future observation timestamps fail closed even without a fres
 
   it("F289-01 positive control: parseable current stamps with NO window still project KNOWN on all three paths", () => {
     const probe = projectNetworkProbe({
-      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: "2020-01-01T00:00:00.000Z" },
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: "2020-01-01T00:00:00.000Z" }
     });
     expect(probe.state).toBe("known");
     const provider = projectProviderStatus({
@@ -1556,7 +1556,7 @@ describe("F289-01: future observation timestamps fail closed even without a fres
       code_installed: true,
       configured: true,
       live_verified: true,
-      verified_at: "2020-01-01T00:00:00.000Z",
+      verified_at: "2020-01-01T00:00:00.000Z"
     });
     expect(provider.state).toBe("known");
     const generic = projectReadOutcome<{ jobs: unknown[] }>({
@@ -1564,7 +1564,7 @@ describe("F289-01: future observation timestamps fail closed even without a fres
       ownerDomain: OWNER_DOMAIN_JOB_SUMMARY,
       source: "control-plane:/v1/jobs",
       tenant: "default",
-      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: "2020-01-01T00:00:00.000Z" },
+      outcome: { kind: "ok", value: { jobs: [{}] }, observedAt: "2020-01-01T00:00:00.000Z" }
     });
     expect(generic.state).toBe("known");
   });
@@ -1592,10 +1592,10 @@ describe("F289-02: projected map keys can never echo secret material", () => {
           { job_id: "j1", state: "token=U02_CANARY_key" },
           { job_id: "j2", state: "Completed" },
         ],
-        observedAt: iso(-30_000),
+        observedAt: iso(-30_000)
       },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("known");
     // The row count stays truthful; only the attacker-shaped key is gone.
@@ -1612,10 +1612,10 @@ describe("F289-02: projected map keys can never echo secret material", () => {
       outcome: {
         kind: "ok",
         value: [{ job_id: "j1" }, { job_id: "j2", state: "Failed" }],
-        observedAt: iso(-30_000),
+        observedAt: iso(-30_000)
       },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("known");
     expect(obs.value?.jobs_total).toBe(2);
@@ -1631,9 +1631,9 @@ describe("F289-02: projected map keys can never echo secret material", () => {
           exists: true,
           walk_completed: true,
           total_bytes: 100,
-          by_kind: { artifacts: { bytes: 50, files: 1 }, "token=U02_CANARY_key": { bytes: 50, files: 1 } },
-        },
-      },
+          by_kind: { artifacts: { bytes: 50, files: 1 }, "token=U02_CANARY_key": { bytes: 50, files: 1 } }
+        }
+      }
     });
     expect(obs.state).toBe("known");
     const serialized = JSON.stringify(obs);
@@ -1658,10 +1658,10 @@ describe("F289-02: projected map keys can never echo secret material", () => {
       outcome: {
         kind: "ok",
         value: states.map((state, i) => ({ job_id: `j${i}`, state })),
-        observedAt: iso(-30_000),
+        observedAt: iso(-30_000)
       },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("known");
     expect(obs.value?.jobs_total).toBe(states.length);
@@ -1688,7 +1688,7 @@ describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now
   it("F296-P2-2 (review oracle): probe with a far-past observed_at and maxAgeSeconds but NO now is UNKNOWN, never KNOWN", () => {
     const obs = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 12 }, observedAt: "2020-01-01T00:00:00.000Z" },
-      maxAgeSeconds: 60,
+      maxAgeSeconds: 60
     });
     expect(obs.state).toBe("unknown");
     expect(obs.state).not.toBe("known");
@@ -1699,7 +1699,7 @@ describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now
   it("F296-P2-2: probe relative to the real clock — maxAgeSeconds=60 without now renders an old probe UNKNOWN, not KNOWN and not STALE (no trusted reference to judge staleness)", () => {
     const obs = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: new Date(Date.now() - 3 * 3600_000).toISOString() },
-      maxAgeSeconds: 60,
+      maxAgeSeconds: 60
     });
     expect(obs.state).toBe("unknown");
     expect(["known", "stale"]).not.toContain(obs.state);
@@ -1714,9 +1714,9 @@ describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now
           { job_id: "j1", state: "Completed" },
           { job_id: "j2", state: "Failed" },
         ],
-        observedAt: iso(-3 * 3600_000),
+        observedAt: iso(-3 * 3600_000)
       },
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1728,7 +1728,7 @@ describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now
     const obs = projectJobSummary({
       tenant: "default",
       outcome: { kind: "ok", value: [], observedAt: iso(-5_000) },
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unknown");
     expect(obs.state).not.toBe("empty");
@@ -1742,7 +1742,7 @@ describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now
       configured: true,
       live_verified: true,
       verified_at: iso(-3 * 3600_000),
-      maxAgeSeconds: 60,
+      maxAgeSeconds: 60
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1755,9 +1755,9 @@ describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now
       outcome: {
         kind: "ok",
         value: { lease_id: "l-1", offer: { price_per_hour: 0.17, currency: "CNY" }, usage: null },
-        observedAt: iso(-30_000),
+        observedAt: iso(-30_000)
       },
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1769,9 +1769,9 @@ describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now
       outcome: {
         kind: "ok",
         value: { revisions: [{ revision_id: "nir-1" }], active_revision_id: "nir-1" },
-        observedAt: iso(-60_000),
+        observedAt: iso(-60_000)
       },
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1782,7 +1782,7 @@ describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now
     const obs = projectRuntimeRevisionDetail({
       revisionId: "rr-9",
       outcome: { kind: "ok", value: { revision_id: "rr-9", repository: "registry/app", digest: "sha256:" + "a".repeat(64) }, observedAt: iso(-60_000) },
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(obs.state).toBe("unknown");
     expect(obs.value).toBe(null);
@@ -1792,13 +1792,13 @@ describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now
   it("F296-P2-2: symmetric — `now` without maxAgeSeconds is equally an incomplete window (both-or-neither)", () => {
     const probe = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 5 }, observedAt: "2020-01-01T00:00:00.000Z" },
-      now: NOW,
+      now: NOW
     });
     expect(probe.state).toBe("unknown");
     const jobs = projectJobSummary({
       tenant: "default",
       outcome: { kind: "ok", value: [{ job_id: "j1", state: "Completed" }], observedAt: iso(-30_000) },
-      now: NOW,
+      now: NOW
     });
     expect(jobs.state).toBe("unknown");
   });
@@ -1806,7 +1806,7 @@ describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now
   it("F296-P2-2: the caller-requested expiry is never silently discarded — the verdict names the incomplete window and the observation stays in provenance", () => {
     const obs = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 12 }, observedAt: "2020-01-01T00:00:00.000Z" },
-      maxAgeSeconds: 60,
+      maxAgeSeconds: 60
     });
     expect(obs.state).toBe("unknown");
     expect(obs.detail).toMatch(/FRESHNESS_WINDOW_INCOMPLETE|incomplete/i);
@@ -1816,12 +1816,12 @@ describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now
 
   it("F296-P2-2 positive control: NO window at all (both absent) keeps the authorized no-window KNOWN semantics", () => {
     const probe = projectNetworkProbe({
-      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: iso(-1_000) },
+      outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: iso(-1_000) }
     });
     expect(probe.state).toBe("known");
     const jobs = projectJobSummary({
       tenant: "default",
-      outcome: { kind: "ok", value: [{ job_id: "j1", state: "Completed" }], observedAt: iso(-1_000) },
+      outcome: { kind: "ok", value: [{ job_id: "j1", state: "Completed" }], observedAt: iso(-1_000) }
     });
     expect(jobs.state).toBe("known");
   });
@@ -1830,13 +1830,13 @@ describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now
     const fresh = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: iso(-1_000) },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(fresh.state).toBe("known");
     const stale = projectNetworkProbe({
       outcome: { kind: "ok", value: { listener_observed: true, latency_ms: 7 }, observedAt: iso(-3 * 3600_000) },
       now: NOW,
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(stale.state).toBe("stale");
   });
@@ -1845,12 +1845,12 @@ describe("F296-P2-2: a half-declared freshness window (maxAgeSeconds without now
     const down = projectJobSummary({
       tenant: "default",
       outcome: { kind: "http_error", status: 503 },
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(down.state).toBe("unavailable");
     const denied = projectNetworkProbe({
       outcome: { kind: "http_error", status: 401 },
-      maxAgeSeconds: FRESH_WINDOW_SECONDS,
+      maxAgeSeconds: FRESH_WINDOW_SECONDS
     });
     expect(denied.state).toBe("denied");
   });

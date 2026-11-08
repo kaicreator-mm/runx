@@ -43,7 +43,7 @@ function start() {
   const server = createAdminServer({
     dbPath: join(dir, "admin.sqlite"),
     bootstrapPassword: BOOT_PASSWORD,
-    enableAdminWebJsonRoutes: true,
+
   });
   return { dir, ...server };
 }
@@ -53,7 +53,7 @@ async function login(app: FastifyInstance, username: string, password: string): 
     method: "POST",
     url: "/api/v2/admin/login",
     headers: { origin: "http://localhost:80" },
-    payload: { username, password },
+    payload: { username, password }
   });
   expect(res.statusCode, `login ${username}`).toBe(200);
   const cookie = String(res.headers["set-cookie"]).split(";")[0]!;
@@ -317,7 +317,7 @@ describe("SEP04-C user-create parity follow-up (#784)", () => {
     try {
       const admin = await login(app, "admin", BOOT_PASSWORD);
       const adminForms = await app.inject({
-        method: "GET", url: "/api/v2/admin/identity/forms", headers: { cookie: admin.cookie },
+        method: "GET", url: "/api/v2/admin/identity/forms", headers: { cookie: admin.cookie }
       });
       expect(adminForms.statusCode).toBe(200);
       expect(adminForms.json().create?.revision).toBe("user-create-json-v1");
@@ -327,12 +327,12 @@ describe("SEP04-C user-create parity follow-up (#784)", () => {
 
       const created = await post(app, "/api/v2/admin/users", admin, {
         _csrf: admin.csrf, revision: "user-create-json-v1",
-        username: "new-user", password: "new-user-password", role: "operator",
+        username: "new-user", password: "new-user-password", role: "operator"
       });
       expect(created.statusCode).toBe(201);
       expect(created.json()).toMatchObject({
         ok: true,
-        user: { username: "new-user", role: "operator", tenant: "default", disabled: false },
+        user: { username: "new-user", role: "operator", tenant: "default", disabled: false }
       });
       expect(created.body).not.toContain("new-user-password");
       expect(created.body).not.toContain("pass_hash");
@@ -344,34 +344,34 @@ describe("SEP04-C user-create parity follow-up (#784)", () => {
       const usersBeforeDenied = store.listUsers().length;
       const duplicate = await post(app, "/api/v2/admin/users", admin, {
         _csrf: admin.csrf, revision: "user-create-json-v1",
-        username: "new-user", password: "new-user-password", role: "viewer",
+        username: "new-user", password: "new-user-password", role: "viewer"
       });
       expect(duplicate.statusCode).toBe(409);
       expect(duplicate.json().error.code).toBe("user_exists");
 
       const badCsrf = await post(app, "/api/v2/admin/users", admin, {
         _csrf: "bad", revision: "user-create-json-v1",
-        username: "another-user", password: "another-password", role: "viewer",
+        username: "another-user", password: "another-password", role: "viewer"
       });
       expect(badCsrf.statusCode).toBe(403);
       const extraTenant = await post(app, "/api/v2/admin/users", admin, {
         _csrf: admin.csrf, revision: "user-create-json-v1",
-        username: "another-user", password: "another-password", role: "viewer", tenant: "other",
+        username: "another-user", password: "another-password", role: "viewer", tenant: "other"
       });
       expect(extraTenant.statusCode).toBe(400);
       const invalidUsername = await post(app, "/api/v2/admin/users", admin, {
         _csrf: admin.csrf, revision: "user-create-json-v1",
-        username: "x", password: "another-password", role: "viewer",
+        username: "x", password: "another-password", role: "viewer"
       });
       expect(invalidUsername.statusCode).toBe(400);
       const invalidPassword = await post(app, "/api/v2/admin/users", admin, {
         _csrf: admin.csrf, revision: "user-create-json-v1",
-        username: "another-user", password: "short", role: "viewer",
+        username: "another-user", password: "short", role: "viewer"
       });
       expect(invalidPassword.statusCode).toBe(400);
       const invalidRole = await post(app, "/api/v2/admin/users", admin, {
         _csrf: admin.csrf, revision: "user-create-json-v1",
-        username: "another-user", password: "another-password", role: "root",
+        username: "another-user", password: "another-password", role: "root"
       });
       expect(invalidRole.statusCode).toBe(400);
       expect(store.listUsers()).toHaveLength(usersBeforeDenied);
@@ -381,7 +381,7 @@ describe("SEP04-C user-create parity follow-up (#784)", () => {
       const tenantAdmin = await login(app, "tenant-admin", "tenant-admin-password");
       const tenantCreated = await post(app, "/api/v2/admin/users", tenantAdmin, {
         _csrf: tenantAdmin.csrf, revision: "user-create-json-v1",
-        username: "tenant-user", password: "tenant-user-password", role: "viewer",
+        username: "tenant-user", password: "tenant-user-password", role: "viewer"
       });
       expect(tenantCreated.statusCode).toBe(201);
       expect(tenantCreated.json().user.tenant).toBe("tenant-x");
@@ -391,13 +391,13 @@ describe("SEP04-C user-create parity follow-up (#784)", () => {
       const operator = await login(app, "operator1", "operator-password");
       const deniedRole = await post(app, "/api/v2/admin/users", operator, {
         _csrf: operator.csrf, revision: "user-create-json-v1",
-        username: "operator-created", password: "operator-created-password", role: "viewer",
+        username: "operator-created", password: "operator-created-password", role: "viewer"
       });
       expect(deniedRole.statusCode).toBe(403);
       expect(store.findUser("operator-created")).toBeUndefined();
 
       const viewerForms = await app.inject({
-        method: "GET", url: "/api/v2/admin/identity/forms", headers: { cookie: operator.cookie },
+        method: "GET", url: "/api/v2/admin/identity/forms", headers: { cookie: operator.cookie }
       });
       expect(viewerForms.statusCode).toBe(200);
       expect(viewerForms.json().create).toBeUndefined();

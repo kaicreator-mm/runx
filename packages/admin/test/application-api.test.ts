@@ -37,7 +37,7 @@ import {
   RUNTIME_REVISION_CONTRACT_VERSION,
   RuntimeOwnerSchema,
   RuntimeRevisionRecordSchema,
-  sha256Hex,
+  sha256Hex
 } from "@ecf/contracts";
 import type { BuildBackendCapability, BuildRequest, RuntimeOwner, RuntimeRevisionRecord } from "@ecf/contracts";
 import { createAdminServer } from "../src/server.ts";
@@ -50,7 +50,7 @@ import { CheckpointSaveService } from "../../control-plane/src/checkpoint-save.t
 import {
   createApplicationGateway,
   createHmacApplicationAssertionVerifier,
-  registerApplicationRoutes,
+  registerApplicationRoutes
 } from "../../control-plane/src/application-gateway.ts";
 import { EnvironmentAgentRegistry } from "../../control-plane/src/environment-agent-registry.ts";
 import { EnvironmentService } from "../../control-plane/src/environments.ts";
@@ -73,7 +73,7 @@ const GATE = {
   metadataEndpoints: [],
   enforcerId: "env003-enforcer",
   enforcerRevision: "n001-r1",
-  heartbeatTimeoutMs: 3000,
+  heartbeatTimeoutMs: 3000
 };
 const API_VERSION = "0.4.0-api001-r1";
 const DIGEST = ManifestDigestSchema.parse(`sha256:${"d".repeat(64)}`);
@@ -83,7 +83,7 @@ const CAPABILITY: BuildBackendCapability = {
   backend_version: "0.26.0",
   frontend: "dockerfile.v1",
   secret_references: true,
-  supported_platforms: ["linux/amd64"],
+  supported_platforms: ["linux/amd64"]
 };
 
 let seq = 0;
@@ -122,7 +122,7 @@ class FakeAllocator {
       release_outcome: null,
       last_error: null,
       created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
     });
     const record = this.store.getAllocation(allocationId);
     if (record == null) throw new Error("fixture allocation missing after claim");
@@ -134,7 +134,7 @@ class FakeAllocator {
     const updated = this.store.updateAllocation(
       input.allocationId,
       { state: "released", release_effect_key: input.effectKey, release_outcome: "RELEASED" },
-      new Date().toISOString(),
+      new Date().toISOString()
     );
     if (updated == null) throw new Error("fixture allocation missing after release");
     return { status: "RELEASED", allocation: updated };
@@ -175,9 +175,9 @@ const fakeVerifier: RuntimeManifestVerifier = {
       manifest_digest: DIGEST,
       manifest_media_type: MEDIA,
       platform: "linux/amd64",
-      evidence_ref: "evidence/api002-verify.json",
+      evidence_ref: "evidence/api002-verify.json"
     };
-  },
+  }
 };
 
 class FakeBuildBackend {
@@ -190,7 +190,7 @@ class FakeBuildBackend {
       platform: request.platform,
       input_fingerprint: `sha256:${request.source.context_hash}`,
       provenance_ref: "evidence/api002-provenance.json",
-      log_ref: "evidence/api002-build.log",
+      log_ref: "evidence/api002-build.log"
     };
   }
 }
@@ -224,7 +224,7 @@ function makeRevision(tenant: string): RuntimeRevisionRecord {
     manifest_media_type: MEDIA,
     state: "READY",
     publication: { complete: true, platform_verified: true, verified_at: new Date().toISOString() },
-    created_at: new Date().toISOString(),
+    created_at: new Date().toISOString()
   });
 }
 
@@ -241,7 +241,7 @@ function makeOwner(envId: string, generation: number, ownerId = nextId("own"), a
     workspace_instance: `ws-${ownerId}`,
     capability_id: "env-cap-api002",
     enforcer_id: "enforcer-api002",
-    ended_at: null,
+    ended_at: null
   });
 }
 
@@ -267,8 +267,8 @@ function installResumeSeams(registry: EnvironmentAgentRegistry): void {
         actual_digest: command.revision.manifest_digest,
         workspace_instance: `ws-${command.owner_id}`,
         capability_id: "env-cap-api002",
-        enforcer_id: command.enforcer_id,
-      },
+        enforcer_id: command.enforcer_id
+      }
     };
   });
   registry.registerCheckpointRestoreInstallHandler({ agent_incarnation_id: INC }, async (command) => {
@@ -315,8 +315,8 @@ async function buildStack(options: { secret?: string } = {}): Promise<Stack> {
         expected_manifest_sha256: manifestSha,
         observed_manifest_sha256: manifestSha,
         expected_manifest_size_bytes: 64,
-        observed_manifest_size_bytes: 64,
-      },
+        observed_manifest_size_bytes: 64
+      }
     };
   });
   const storage = new MapStorage();
@@ -332,7 +332,7 @@ async function buildStack(options: { secret?: string } = {}): Promise<Stack> {
     resumeWorker: () => ({ agent_incarnation_id: INC }),
     ownerProjection: (input) => owners.get(`${input.env_id}:${input.owner_id}`),
     storage,
-    buildCapability: CAPABILITY,
+    buildCapability: CAPABILITY
   });
   const gatewayCalls = new Map<string, number>();
   const countedGateway = new Proxy(gateway, {
@@ -344,7 +344,7 @@ async function buildStack(options: { secret?: string } = {}): Promise<Stack> {
         };
       }
       return Reflect.get(target, property, receiver);
-    },
+    }
   });
   const cpApp = Fastify({ logger: false });
   registerApplicationRoutes(cpApp, countedGateway);
@@ -355,7 +355,7 @@ async function buildStack(options: { secret?: string } = {}): Promise<Stack> {
   const config: Record<string, unknown> = {
     dbPath: ":memory:",
     controlPlaneUrl: cpUrl,
-    bootstrapPassword: BOOTSTRAP_PW,
+    bootstrapPassword: BOOTSTRAP_PW
   };
   if (options.secret !== undefined) config.applicationAssertionSecret = options.secret;
   const admin = createAdminServer(config as AdminServerConfig);
@@ -376,7 +376,7 @@ async function buildStack(options: { secret?: string } = {}): Promise<Stack> {
       admin.store.close();
       await admin.app.close();
       cpStore.close();
-    },
+    }
   };
 }
 
@@ -401,7 +401,7 @@ async function injectJson(
   method: "GET" | "POST",
   url: string,
   payload?: Record<string, unknown>,
-  extraHeaders: Record<string, string> = {},
+  extraHeaders: Record<string, string> = {}
 ): Promise<{ statusCode: number; body: string; json: () => any }> {
   const headers: Record<string, string> = { ...extraHeaders };
   if (actor.bearer != null) headers.authorization = `Bearer ${actor.bearer}`;
@@ -414,7 +414,7 @@ async function injectJson(
     method,
     url,
     payload: finalPayload == null ? undefined : JSON.stringify(finalPayload),
-    headers: { ...headers, "content-type": "application/json" },
+    headers: { ...headers, "content-type": "application/json" }
   });
   return { statusCode: response.statusCode, body: response.body, json: () => response.json() };
 }
@@ -423,7 +423,7 @@ async function seedReadyEnvironmentViaApi(
   stack: Stack,
   actor: Actor,
   tenant: string,
-  keyPrefix: string,
+  keyPrefix: string
 ): Promise<{ envId: string; opId: string; owner: RuntimeOwner; revisionId: string; allocationId: string }> {
   const revision = makeRevision(tenant);
   stack.cpStore.insertPrebuiltReady(revision);
@@ -433,10 +433,10 @@ async function seedReadyEnvironmentViaApi(
     revision_id: revision.revision_id,
     workspace: {
       root: "/workspace",
-      excluded_metadata: ["uid", "gid", "acl", "xattr", "timestamps", "hard_link_identity", "outside_root", "rootfs", "memory", "process", "foreign_mounts"],
+      excluded_metadata: ["uid", "gid", "acl", "xattr", "timestamps", "hard_link_identity", "outside_root", "rootfs", "memory", "process", "foreign_mounts"]
     },
     compute: { cpu: 1, memory_gib: 2, max_seconds: 600 },
-    network: {},
+    network: {}
   });
   expect(created.statusCode, JSON.stringify(created.json())).toBe(200);
   const createdBody = created.json() as { operation: { op_id: string; env_id: string } };
@@ -461,8 +461,8 @@ async function seedReadyEnvironmentViaApi(
       revisionId: revision.revision_id,
       actualDigest: DIGEST,
       rootMaterialized: true,
-      enforcerReady: true,
-    },
+      enforcerReady: true
+    }
   );
   if (ready.state !== "READY") throw new Error(`fixture environment did not become READY: ${ready.state}`);
   return { envId, opId, owner, revisionId: revision.revision_id, allocationId };
@@ -470,7 +470,7 @@ async function seedReadyEnvironmentViaApi(
 
 const WORKSPACE = {
   root: "/workspace" as const,
-  excluded_metadata: ["uid", "gid", "acl", "xattr", "timestamps", "hard_link_identity", "outside_root", "rootfs", "memory", "process", "foreign_mounts"] as string[],
+  excluded_metadata: ["uid", "gid", "acl", "xattr", "timestamps", "hard_link_identity", "outside_root", "rootfs", "memory", "process", "foreign_mounts"] as string[]
 };
 
 function createBodyFor(stack: Stack, key: string): Record<string, unknown> {
@@ -482,7 +482,7 @@ function createBodyFor(stack: Stack, key: string): Record<string, unknown> {
     revision_id: revision.revision_id,
     workspace: WORKSPACE,
     compute: { cpu: 1, memory_gib: 2, max_seconds: 600 },
-    network: {},
+    network: {}
   };
 }
 
@@ -555,7 +555,7 @@ describe("API002-P1 operator_lifecycle", () => {
       idempotency_key: "p1-execute",
       expected_generation: 1,
       expected_state_version: detailBody.environment.environment.state_version,
-      spec: { command: ["echo", "hi"], timeout_seconds: 60 },
+      spec: { command: ["echo", "hi"], timeout_seconds: 60 }
     });
     expect(execute.statusCode).toBe(200);
     const executed = execute.json() as { operation: { op_id: string; kind: string } };
@@ -572,17 +572,17 @@ describe("API002-P1 operator_lifecycle", () => {
       operationToken: executeToken,
       generation: 1,
       ownerId: envA.owner.owner_id,
-      stateVersion: envAfterExecute.state_version,
+      stateVersion: envAfterExecute.state_version
     };
     const execution = stack.environments.admitExecution({ tenant: TENANT_A, isAdmin: false }, fence, {
       agentIncarnationId: INC,
-      spec: { command: ["echo", "hi"], timeout_seconds: 60, side_effects: "none", env: {} },
+      spec: { command: ["echo", "hi"], timeout_seconds: 60, side_effects: "none", env: {} }
     });
     stack.environments.recordExecutionOutcome({ tenant: TENANT_A, isAdmin: false }, fence, execution.execution_id, {
       status: "TERMINAL",
       stdoutRef: "evidence/api002-stdout.log",
       stderrRef: "evidence/api002-stderr.log",
-      result: { exitCode: 0 },
+      result: { exitCode: 0 }
     });
     await stack.storage.put("evidence/api002-stdout.log", new TextEncoder().encode("hello from api002\n"));
     stack.environments.completeOperation({ tenant: TENANT_A, isAdmin: false }, fence, "COMPLETED", { executionId: execution.execution_id });
@@ -611,7 +611,7 @@ describe("API002-P1 operator_lifecycle", () => {
       env_id: envA.envId,
       idempotency_key: "p1-save",
       expected_generation: 1,
-      expected_state_version: stack.cpStore.getEnvironment(envA.envId)?.state_version ?? 0,
+      expected_state_version: stack.cpStore.getEnvironment(envA.envId)?.state_version ?? 0
     });
     expect(save.statusCode).toBe(200);
     const saveBody = save.json() as { operation: { op_id: string; phase: string }; outcome: { terminal: boolean } };
@@ -624,7 +624,7 @@ describe("API002-P1 operator_lifecycle", () => {
       operation_token: saveToken,
       generation: 1,
       state_version: stack.cpStore.getEnvironment(envA.envId)?.state_version ?? 0,
-      error_text: "capture failed at the node seam",
+      error_text: "capture failed at the node seam"
     });
     const savePoll = await injectJson(stack, operator, "GET", `/api/v1/environments/${envA.envId}/operations/${saveBody.operation.op_id}`);
     expect(savePoll.statusCode).toBe(200);
@@ -642,7 +642,7 @@ describe("API002-P1 operator_lifecycle", () => {
       env_id: envA.envId,
       idempotency_key: "p1-release",
       expected_generation: 1,
-      expected_state_version: stack.cpStore.getEnvironment(envA.envId)?.state_version ?? 0,
+      expected_state_version: stack.cpStore.getEnvironment(envA.envId)?.state_version ?? 0
     });
     expect(release.statusCode).toBe(200);
     const releaseBody = release.json() as { operation: { op_id: string; phase: string }; outcome: { state: string; terminal: boolean }; environment_state: string };
@@ -671,7 +671,7 @@ describe("API002-P1 operator_lifecycle", () => {
       env_id: envA.envId,
       idempotency_key: "p1-resume",
       expected_generation: 1,
-      expected_state_version: stack.cpStore.getEnvironment(envA.envId)?.state_version ?? 0,
+      expected_state_version: stack.cpStore.getEnvironment(envA.envId)?.state_version ?? 0
     });
     expect(resume.statusCode, resume.body).toBe(200);
     const resumeBody = resume.json() as { operation: { op_id: string; kind: string; phase: string }; outcome: { state: string; terminal: boolean }; environment_state: string };
@@ -693,7 +693,7 @@ describe("API002-P1 operator_lifecycle", () => {
       env_id: envA.envId,
       idempotency_key: "p1-delete",
       expected_generation: envBeforeDelete.generation,
-      expected_state_version: envBeforeDelete.state_version,
+      expected_state_version: envBeforeDelete.state_version
     });
     expect(del.statusCode, del.body).toBe(200);
     const delBody = del.json() as { operation: { op_id: string; phase: string }; outcome: { terminal: boolean } };
@@ -714,10 +714,10 @@ describe("API002-P1 operator_lifecycle", () => {
         operationToken: deleteToken,
         generation: envNow.generation,
         ownerId: envNow.current_owner_id ?? null,
-        stateVersion: envNow.state_version,
+        stateVersion: envNow.state_version
       },
       { kind: "allocation_released", allocationId: liveForDelete.allocation_id },
-      "PENDING",
+      "PENDING"
     );
     const listAfter = await injectJson(stack, operator, "GET", "/api/v1/environments");
     expect(listAfter.statusCode).toBe(200);
@@ -747,7 +747,7 @@ describe("API002-P2 machine_bearer_equivalence", () => {
     // machine principal resolution inherits role+tenant (PRD §3.2)
     const principal = resolveApplicationPrincipal({
       user: { id: -1, username: "token:ci-bot", role: "operator", tenant: TENANT_A },
-      via: "token",
+      via: "token"
     });
     expect(principal.subject.kind).toBe("machine");
     expect(principal.role).toBe("operator");
@@ -770,7 +770,7 @@ describe("API002-P3 admin_audited_cross_tenant", () => {
       { root: "/workspace", contract_version: "0.4.0-workspace-r1" },
       ComputeRequirementSchema.parse({ cpu: 1, memory_gib: 2, max_seconds: 600 }),
       NetworkSpecSchema.parse({}),
-      `envb-${nextId("idem")}`,
+      `envb-${nextId("idem")}`
     );
     const liveB = stack.cpStore.findLiveAllocation("environment", createdB.environment.env_id, 1);
     if (liveB == null) throw new Error("fixture tenant-beta live allocation missing");
@@ -788,15 +788,15 @@ describe("API002-P3 admin_audited_cross_tenant", () => {
         operationToken: opTokenB,
         generation: 1,
         ownerId: null,
-        stateVersion: envBNow.state_version,
+        stateVersion: envBNow.state_version
       },
       {
         owner: ownerB,
         revisionId: revisionB.revision_id,
         actualDigest: DIGEST,
         rootMaterialized: true,
-        enforcerReady: true,
-      },
+        enforcerReady: true
+      }
     );
     if (readyB.state !== "READY") throw new Error(`fixture tenant-beta env not READY: ${readyB.state}`);
 
@@ -891,7 +891,7 @@ describe("API002-N4 forged_scope_inputs", () => {
   it("ignores X-Tenant / X-Role headers; effective tenant stays the principal tenant (headers_never_read_by_api002_code)", async () => {
     const response = await injectJson(stack, operator, "GET", "/api/v1/environments", undefined, {
       "x-tenant": TENANT_B,
-      "x-role": "admin",
+      "x-role": "admin"
     });
     expect(response.statusCode).toBe(200);
     const listBody = ApplicationEnvironmentListResponseSchema.parse(response.json());
@@ -903,7 +903,7 @@ describe("API002-N4 forged_scope_inputs", () => {
   it("rejects a body tenant divergence for non-admins at the S0 strict schema (divergent_body_tenant_forbidden_non_admin)", async () => {
     const response = await injectJson(stack, operator, "POST", "/api/v1/environments", {
       ...createBodyFor(stack, "n4-body-tenant"),
-      tenant: TENANT_B,
+      tenant: TENANT_B
     });
     expect(response.statusCode).toBe(400);
     expect((response.json() as { error: { code: string } }).error.code).toBe("invalid");
@@ -951,7 +951,7 @@ describe("API002-N7 csrf_session_mutations", () => {
       method: "POST",
       url: `/api/v1/environments/${envA.envId}/save`,
       payload: JSON.stringify({ api_version: API_VERSION, action: "save", env_id: envA.envId, idempotency_key: "n7-save", expected_generation: 1, expected_state_version: 0 }),
-      headers: { cookie: operator.session?.cookie ?? "", "content-type": "application/json" },
+      headers: { cookie: operator.session?.cookie ?? "", "content-type": "application/json" }
     });
     expect(missing.statusCode).toBe(403);
     expect((missing.json() as { error: { message: string } }).error.message).toBe("bad csrf token");
@@ -967,9 +967,9 @@ describe("API002-N7 csrf_session_mutations", () => {
         idempotency_key: "n7-save-wrong",
         expected_generation: 1,
         expected_state_version: 0,
-        _csrf: "not-the-session-token",
+        _csrf: "not-the-session-token"
       }),
-      headers: { cookie: operator.session?.cookie ?? "", "content-type": "application/json" },
+      headers: { cookie: operator.session?.cookie ?? "", "content-type": "application/json" }
     });
     expect(wrong.statusCode).toBe(403);
     expect((stack.gatewayCalls.get("handle") ?? 0) - before).toBe(0);
@@ -993,13 +993,13 @@ describe("API002-N8 error_safety", () => {
       { root: "/workspace", contract_version: "0.4.0-workspace-r1" },
       ComputeRequirementSchema.parse({ cpu: 1, memory_gib: 2, max_seconds: 600 }),
       NetworkSpecSchema.parse({}),
-      `n8-foreign-${nextId("idem")}`,
+      `n8-foreign-${nextId("idem")}`
     );
     const probe = async (
       actor: Actor,
       method: "GET" | "POST",
       url: string,
-      payload?: Record<string, unknown>,
+      payload?: Record<string, unknown>
     ): Promise<{ statusCode: number; body: string }> => {
       const headers: Record<string, string> = { "content-type": "application/json" };
       if (actor.bearer != null) headers.authorization = `Bearer ${actor.bearer}`;
@@ -1009,7 +1009,7 @@ describe("API002-N8 error_safety", () => {
         method,
         url,
         payload: finalPayload == null ? undefined : JSON.stringify(finalPayload),
-        headers,
+        headers
       });
       return { statusCode: response.statusCode, body: response.body };
     };
@@ -1048,7 +1048,7 @@ describe("API002-F2 idempotency", () => {
     expect(retryOp).toBe(firstOp);
     const conflicting = await injectJson(stack, operator, "POST", "/api/v1/environments", {
       ...body,
-      compute: { cpu: 4, memory_gib: 8, max_seconds: 600 },
+      compute: { cpu: 4, memory_gib: 8, max_seconds: 600 }
     });
     expect(conflicting.statusCode).toBe(409);
     expect((conflicting.json() as { error: { code: string } }).error.code).toBe("conflict");
@@ -1088,12 +1088,12 @@ describe("API002-DC-MN-no-new-iam", () => {
   it("machine identity derives only from resolveApiToken; no third identity source exists", () => {
     const sessionPrincipal = resolveApplicationPrincipal({
       user: { id: 7, username: "operator-a", role: "operator", tenant: TENANT_A },
-      via: "session",
+      via: "session"
     });
     expect(sessionPrincipal.subject).toEqual({ kind: "user", subject_id: "7", username: "operator-a" });
     const machinePrincipal = resolveApplicationPrincipal({
       user: { id: -1, username: "token:ci-bot", role: "operator", tenant: TENANT_A },
-      via: "token",
+      via: "token"
     });
     expect(machinePrincipal.subject).toEqual({ kind: "machine", subject_id: "token:ci-bot", credential_name: "ci-bot" });
     expect(APPLICATION_ASSERTION_KEY_ID).toBe("application-assertion-v1");
@@ -1109,7 +1109,7 @@ describe("API002-DC-MN-signed-url-not-persistable", () => {
       env_id: seeded.envId,
       idempotency_key: "dcurl-release",
       expected_generation: 1,
-      expected_state_version: stack.cpStore.getEnvironment(seeded.envId)?.state_version ?? 0,
+      expected_state_version: stack.cpStore.getEnvironment(seeded.envId)?.state_version ?? 0
     });
     expect(released.statusCode).toBe(200);
     const artifact = await injectJson(stack, operator, "GET", `/api/v1/environments/${seeded.envId}/checkpoint/artifact`);
@@ -1129,7 +1129,7 @@ describe("API002-DC-MN-legacy-surface-untouched", () => {
       method: "POST",
       url: "/login",
       payload: new URLSearchParams({ username: "operator-a", password: "operator-pw-api002", next: "/" }).toString(),
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      headers: { "content-type": "application/x-www-form-urlencoded" }
     });
     expect(loginResponse.statusCode).toBe(302);
     // POST /logout still requires the per-session CSRF and clears the cookie.
@@ -1138,7 +1138,7 @@ describe("API002-DC-MN-legacy-surface-untouched", () => {
       method: "POST",
       url: "/logout",
       payload: new URLSearchParams({ _csrf: session.csrf }).toString(),
-      headers: { "content-type": "application/x-www-form-urlencoded", cookie: session.cookie },
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie: session.cookie }
     });
     expect([302, 200]).toContain(logout.statusCode);
     const clearCookie = logout.headers["set-cookie"];

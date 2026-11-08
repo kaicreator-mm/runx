@@ -28,7 +28,7 @@ function reader(dir: string, role: "viewer" | "operator" | "admin" = "viewer"): 
   return {
     requireViewer: () => ({ user: {role, tenant:"default", username:"tester"} } as never),
     reportsDir: () => dir,
-    page: (_auth: unknown, _title: string, _active: string, html: string) => html,
+    page: (_auth: unknown, _title: string, _active: string, html: string) => html
   } as unknown as OperationsReadPorts;
 }
 
@@ -40,7 +40,7 @@ describe("CQ07B bounded async report inspection", () => {
       details: { "token=abc123456789": "password=secret987654321",
         authorization: "Bearer abc123456789",
         uri: "https://user:pass@example.com/?api_key=secret987654321",
-        nested: { count: 2 } },
+        nested: { count: 2 } }
     }));
     const listed = await listLocalReports(dir);
     expect(listed.state).toBe("complete");
@@ -116,7 +116,7 @@ describe("CQ07B bounded async report inspection", () => {
     writeFileSync(join(dir, "key.json"), JSON.stringify({ ["k".repeat(2048)]: "Bearer abc123456789" }));
     expect((await readLocalReport(dir, "key.json")).state).toBe("too_large");
     writeFileSync(join(dir, "structured.json"), JSON.stringify({
-      verification: ["safe", "array"], details: { authorization: "secret12345678" },
+      verification: ["safe", "array"], details: { authorization: "secret12345678" }
     }));
     const detail = await readLocalReport(dir, "structured.json");
     expect(detail.state).toBe("complete");
@@ -127,7 +127,7 @@ describe("CQ07B bounded async report inspection", () => {
     // flatten and reprocess arrays as a new arbitrary-length regexp input.
     const onlyStructured = fixture();
     writeFileSync(join(onlyStructured, "structured.json"), JSON.stringify({
-      verification: Array.from({length: 200}, (_, i) => "safe" + i),
+      verification: Array.from({length: 200}, (_, i) => "safe" + i)
     }));
     const safeList = await listLocalReports(onlyStructured, { deadlineMs: 5_000 });
     expect(safeList.state).toBe("complete");
@@ -217,10 +217,10 @@ describe("CQ07B bounded async report inspection", () => {
       AWS_ACCESS_KEY_ID: "AKIAIOSFODNN7EXAMPLE",
       access_key_id: "ONLYALPHABETICVALUE",
       auth: "ANOTHERALPHABETICVALUE",
-      nested: { "auth=helloworld": "EXTRAKEYVALUE" },
+      nested: { "auth=helloworld": "EXTRAKEYVALUE" }
     };
     writeFileSync(join(dir, "inspection.json"), JSON.stringify({
-      verification: "PASS", details: sensitive, description: "safe diagnostic prose",
+      verification: "PASS", details: sensitive, description: "safe diagnostic prose"
     }));
     const result = await readLocalReport(dir, "inspection.json");
     expect(result.state).toBe("complete");
@@ -273,7 +273,7 @@ describe("CQ07B bounded async report inspection", () => {
         session_id:"ANOTHERPLAINVALUE" },
       description:"safe diagnostic prose",
       info:"auth=AUTHONLYLETTERS; sid=SIDONLYLETTERS bearer=BEARERONLYLETTERS",
-      url:"https://example.invalid/?sid=URLONLYLETTERS",
+      url:"https://example.invalid/?sid=URLONLYLETTERS"
     }));
     const detail = await readLocalReport(dir,"inspection.json");
     expect(detail.state).toBe("complete");
@@ -306,7 +306,7 @@ describe("CQ07B bounded async report inspection", () => {
         "password = [SECRETBRACKET]",
         "auth:\nMULTILINEONLY",
         "status unchanged",
-      ],
+      ]
     }));
     const detail=await readLocalReport(dir,"inspection.json");
     expect(detail.state).toBe("complete");
@@ -350,9 +350,9 @@ describe("CQ07B bounded async report inspection", () => {
       details: {
         nested:{count:3, "api.key":"DOTTEDSTRUCTUREDSECRET"},
         fields:{"access.key.id":"DOTTEDFIELDSECRET"},
-        notes:["safe diagnostic prose", "auth=\"QUOTEDSECRET\""],
+        notes:["safe diagnostic prose", "auth=\"QUOTEDSECRET\""]
       },
-      "session.id":"SECRETINKEY", mystery:"UNLABELEDSECRET",
+      "session.id":"SECRETINKEY", mystery:"UNLABELEDSECRET"
     }));
     const detail=await readLocalReport(valid,"inspection.json");
     expect(detail.state).toBe("complete");
@@ -387,7 +387,7 @@ describe("CQ07B bounded async report inspection", () => {
     const reportsDir=vi.fn(() => {throw new Error("unauthorized local IO");});
     const ports={
       requireViewer: () => undefined,
-      reportsDir,
+      reportsDir
     } as unknown as OperationsReadPorts;
     const listReply=response(),detailReply=response();
     await createReadReportsHandler(ports)({} as never,listReply as never);

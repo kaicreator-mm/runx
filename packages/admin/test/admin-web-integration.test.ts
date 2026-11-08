@@ -16,8 +16,8 @@ describe("SEP04-I central Admin-Web composition", () => {
       bootstrapPassword:"sep04-i-test-password",
       effectiveTenant:"default",
       reportsDir:join(dir,"reports"),
-      enableAdminWebJsonRoutes:true,
-      mountEnvironmentsV2Routes:true,
+
+
     });
     try {
       await app.ready();
@@ -49,36 +49,33 @@ describe("SEP04-I central Admin-Web composition", () => {
       const session=store.createSession(admin!.id);
       const mcp=await app.inject({
         method:"GET",url:"/api/v2/admin/integrations/mcp",
-        headers:{cookie:"ecf_session="+session.token},
+        headers:{cookie:"ecf_session="+session.token}
       });
       expect(mcp.statusCode).toBe(200);
       expect(mcp.json()).toMatchObject({
         ok:true,state:"unknown",healthy:null,tools:null,
-        reason:"no_authoritative_mcp_source",
+        reason:"no_authoritative_mcp_source"
       });
     } finally {
       await app.close();store.close();rmSync(dir,{recursive:true,force:true});
     }
   });
 
-  it("keeps the JSON successor routes opt-in", async () => {
-    const dir=mkdtempSync(join(tmpdir(),"runx-sep04-i-optin-"));
+  it("mounts the JSON successor routes unconditionally (SEP05 single-UI composition)", async () => {
+    const dir=mkdtempSync(join(tmpdir(),"runx-sep05-i-unconditional-"));
     const {app,store}=createAdminServer({
       dbPath:join(dir,"admin.sqlite"),
       bootstrapPassword:"sep04-i-test-password",
       effectiveTenant:"default",
-      enableAdminWebJsonRoutes:false,
-      // The mount flag alone must not expose successor routes: the JSON
-      // opt-in stays the single admission gate (SEP04-B tests self-register
-      // the environments registrar on the same app).
-      mountEnvironmentsV2Routes:true,
     });
     try {
       await app.ready();
-      expect(app.hasRoute({method:"GET",url:"/api/v2/admin/resources/leases"})).toBe(false);
-      expect(app.hasRoute({method:"GET",url:"/api/v2/admin/environments/schema"})).toBe(false);
-      expect(app.hasRoute({method:"GET",url:"/api/v2/admin/integrations/mcp"})).toBe(false);
-      expect(app.hasRoute({method:"POST",url:"/api/v2/admin/users"})).toBe(false);
+      // No opt-in flags exist anymore: the default composition IS the
+      // single-UI composition (shell + full JSON gateway).
+      expect(app.hasRoute({method:"GET",url:"/api/v2/admin/resources/leases"})).toBe(true);
+      expect(app.hasRoute({method:"GET",url:"/api/v2/admin/environments/schema"})).toBe(true);
+      expect(app.hasRoute({method:"GET",url:"/api/v2/admin/integrations/mcp"})).toBe(true);
+      expect(app.hasRoute({method:"POST",url:"/api/v2/admin/users"})).toBe(true);
     } finally {
       await app.close();store.close();rmSync(dir,{recursive:true,force:true});
     }
