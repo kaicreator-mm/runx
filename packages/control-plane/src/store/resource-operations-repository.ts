@@ -308,7 +308,7 @@ export class ResourceOperationsRepository {
         typeof result.task_id !== "string" ||
         result.task_id.trim() !== result.task_id ||
         result.task_id.length < 1 || result.task_id.length > 256 ||
-        /[\\x00-\\x1f\\x7f]/.test(result.task_id) ||
+        /[\x00-\x1f\x7f]/.test(result.task_id) ||
         typeof result.result_ref !== "string" ||
         !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,511}$/.test(result.result_ref) ||
         result.result_ref.includes("..") ||
