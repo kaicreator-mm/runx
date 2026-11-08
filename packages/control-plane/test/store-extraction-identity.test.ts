@@ -155,6 +155,8 @@ describe("T10 facade/repository/UoW identity oracles", () => {
       "claimResourceOperation", "getResourceOperation", "getResourceOperationByRequestKey",
       "transitionResourceOperation", "listResourceOperations",
       "listRecoverableResourceOperations", "publishImageReadyOperation",
+      // #819 support JIT supplement (#819@6724264222): kind-specific agent_task terminal facade
+      "publishAgentTaskSuccess",
       "updateResourceOperationOutput",
     ];
     const actual = Object.getOwnPropertyNames(SqliteStore.prototype)

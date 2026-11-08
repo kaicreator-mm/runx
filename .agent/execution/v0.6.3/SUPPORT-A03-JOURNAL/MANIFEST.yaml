@@ -11,6 +11,7 @@ pack_only_tree: afe2d4fc117bee76863b87978bc0a19595ff7dda
 pack: .agent/execution/v0.6.3/SUPPORT-A03-JOURNAL/TASK-PACK.yaml
 pack_blob: ef8098c8e7f5537da7f9bef4689e7b621a111626
 write_set: EXACT_SIX_PATHS
+jit_supplement: "#819@6724264222 one-line T10 oracle extension in packages/control-plane/test/store-extraction-identity.test.ts (published before edit)"
 native_a03_admission: BLOCKED_A01
 writer: chatgpt-web:runx-v063-support-a03-journal-r1
 repairer: SAME_WRITER_UNTIL_LOCAL_HANDOFF
