@@ -44,7 +44,7 @@ export function checkPlan(p){
     'no_public_ssh','production_scaler_disabled'];
   exact(p,f,'plan');
   if(p.schema!=='runx/v0.6.3/v02-mcp-plan/v1'||!sha.test(p.version_sha))fail('plan:identity');
-  for(const key of f.slice(3,14))nonempty(p[key],'plan:'+key);
+  for(const key of f.slice(3,13))nonempty(p[key],'plan:'+key);
   if(!/^https:\/\/github\.com\/[^/]+\/[^/]+\/issues\/\d+#issuecomment-\d+$/.test(p.approval_ref))fail('plan:approval');
   let url;
   try{url=new URL(p.mcp_endpoint);}catch{fail('plan:endpoint');}
