@@ -1,0 +1,29 @@
+schema: ads/execution-pack/v1
+pack_id: runx-v063-support-ci361-repair-r1
+issue: "#815"
+repository: kaicreator-mm/runx
+branch: task/v0.6.3-support-ci361-r1
+integration_target: version/v0.6.3
+version_base_sha: c2ab78939f8d880092ba61f9401f195d3cc7a3a7
+version_base_tree: 05e4c6171a3ee89934e2a6c7f0638957e81d3bb6
+pack_only_head: b0a4c3a00760c12a73dae09ebaf273d3b53ee125
+pack_only_tree: 74b7cfcf399924eb092ef61aada18e947f49548f
+task_pack: .agent/execution/v0.6.3/SUPPORT-CI361/TASK-PACK.yaml
+task_pack_blob: 50ed0887d622a9170e8fe7f29950aaace6abe94b
+failed_pipeline: 361
+failed_exact_version_sha: c2ab78939f8d880092ba61f9401f195d3cc7a3a7
+failed_ci_log: /tmp/runx-ci-361.log
+parent_tasks: ["#662", "#732"]
+role: builder
+execution_profile: LOCAL_BUILDER
+repairer: SAME_WRITER
+execution_model: ADS_1359_DELIVERY_FIRST
+source_mutation_phase: "AFTER actual logs and same-writer exact-path supplement freeze/readback"
+accepted_claim_scope: "diagnose + define frozen minimal repair subset + implement + test + exact-SHA review + version-only merge + CI outcome"
+source_write_scope_initial: METADATA_ONLY
+source_write_scope_later: "only the exact minimal paths justified by actual logs and frozen in #815 before edit; cannot implicitly expand root task packs"
+invariants:
+  - "No GH Actions, main merge, release, deployment, production cloud/SSH side effects or payment"
+  - "Node>=24 AST/typechecks before CI"
+  - "Do not fake PASS from canceled #360 or failed #361"
+  - "No read-only LOCAL_VALIDATION-only handoff"
