@@ -42,7 +42,7 @@ function noSecretKeys(value,code){
   if(Array.isArray(value)){for(const v of value)noSecretKeys(v,code);return;}
   if(!isObject(value))return;
   for(const [key,v] of Object.entries(value)){
-    if(/^(authorization|access_key|access_key_id|access_key_secret|private_key|ssh_private_key|password|token|credentials|secret)$/i.test(key))fail(code+':secret_field');
+    if(/^(authorization|authorizationHeader|access_key|access_key_id|access_key_secret|accessKeyId|accessKeySecret|private_key|privateKey|ssh_private_key|sshPrivateKey|password|token|credentials|secret|secretRef|secret_ref)$/i.test(key))fail(code+':secret_field');
     if(typeof v==='string'&&/-----BEGIN (?:OPENSSH|RSA|EC|PRIVATE) PRIVATE KEY-----/.test(v))fail(code+':secret_material');
     noSecretKeys(v,code);
   }
@@ -73,10 +73,18 @@ const names=[null,null,'image_build_create','image_build_status','worker_create'
   'worker_status','worker_ssh_info','worker_release','worker_status','worker_list'];
 const requiredTools=['image_build_create','image_build_status','worker_create','worker_status',
   'worker_ssh_info','worker_release','worker_list'];
+const allowedArgs={
+  image_build_create:['request_key','image_name','instance_id','provider','region','build_kind','base_revision_id','note'],
+  image_build_status:['op_id','request_key'],
+  worker_create:['request_key','max_seconds','interruptible','ssh_public_key'],
+  worker_status:['lease_id'],worker_ssh_info:['lease_id'],worker_release:['lease_id'],
+  worker_list:['limit','cursor']
+};
 const result=(t)=>t.response.result?.structuredContent;
 function expectCall(t,index,name){
   if(t.request.method!==methods[index]||t.request.params?.name!==name)fail('rpc:method_'+index);
   if(!isObject(t.request.params.arguments)||Object.keys(t.request.params).some(k=>!['name','arguments'].includes(k)))fail('rpc:arguments_'+index);
+  if(Object.keys(t.request.params.arguments).some(k=>!allowedArgs[name].includes(k)))fail('rpc:forbidden_authority_'+index);
   if(!isObject(result(t))||t.response.result.isError===true)fail('rpc:result_'+index);
 }
 export function checkEvidence(plan,planBytes,e){
@@ -120,6 +128,17 @@ export function checkEvidence(plan,planBytes,e){
   const wc=result(t[4]);
   if(!['created','replay'].includes(wc.claim)||!isObject(wc.worker))fail('rpc:worker_create');
   const worker=wc.worker;nonempty(worker.lease_id,'rpc:lease_id');
+  const createArgs=t[4].request.params.arguments;
+  nonempty(createArgs.request_key,'rpc:worker_request_key');
+  num(createArgs.max_seconds,'rpc:worker_ttl',30);
+  if(createArgs.max_seconds>604800||
+     typeof createArgs.ssh_public_key!=='string'||
+     !/^ssh-ed25519 [A-Za-z0-9+/]{12,}={0,2}(?: [^\r\n]*)?$/.test(createArgs.ssh_public_key))
+    fail('rpc:worker_ssh_public_key');
+  const imageArgs=t[2].request.params.arguments;
+  if(imageArgs.provider!==plan.provider||imageArgs.region!==plan.region||
+     !['qualified_build','instance_capture'].includes(imageArgs.build_kind))
+    fail('rpc:image_authority');
   if(worker.node_image_revision_id!==plan.worker_image_revision||worker.certainty!=='KNOWN'||
     worker.resource_id==null||worker.provider!==plan.provider)fail('rpc:worker_provenance');
   const lease=worker.lease_id;
@@ -128,12 +147,16 @@ export function checkEvidence(plan,planBytes,e){
     st.worker?.lease_id!==lease||st.worker.certainty!=='KNOWN')fail('rpc:worker_status');
   const ssh=result(t[6]);
   if(t[6].request.params.arguments.lease_id!==lease||ssh.status!=='AVAILABLE'||
-    ssh.lease_id!==lease||!isObject(ssh.gateway)||!isObject(ssh.target)||
+    ssh.lease_id!==lease||typeof ssh.grant_id!=='string'||ssh.grant_id.length<2||
+    !Number.isFinite(Date.parse(ssh.expires_at))||Date.parse(ssh.expires_at)<=Date.parse(t[6].at)||
+    !isObject(ssh.gateway)||!isObject(ssh.target)||
     ssh.gateway.host_key_fingerprint!==plan.gateway_host_key_fingerprint||
     ssh.target.host_key_fingerprint!==plan.worker_host_key_fingerprint||
-    ssh.target.lease_id!==lease||ssh.target.public_ip!==false||
+    ssh.target.lease_id!==lease||ssh.target.public_ip!==false||ssh.target.ssh_port!==22||
+    !Number.isInteger(ssh.gateway.port)||ssh.gateway.port<1||ssh.gateway.port>65535||
     !isPrivateTargetIp(ssh.target.private_ip)||
     !isObject(ssh.client_config)||typeof ssh.client_config.known_hosts!=='string'||
+    typeof ssh.client_config.ssh_host!=='string'||ssh.client_config.ssh_host.length<2||
     !ssh.client_config.known_hosts.includes(ssh.gateway.host_public_key)||
     !ssh.client_config.known_hosts.includes(ssh.target.host_public_key))fail('rpc:ssh_pin');
   const release=result(t[7]);
