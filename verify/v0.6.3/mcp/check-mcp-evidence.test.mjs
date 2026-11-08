@@ -97,6 +97,7 @@ describe('V02 offline MCP evidence (synthetic; does not execute tool calls)',()=
   it('refuses an unpinned worker host key',()=>rejects((p,e)=>e.transcript[6].response.result.structuredContent.target.host_key_fingerprint='SHA256:WrongKeyHere','rpc:ssh_pin'));
   it('refuses missing known_hosts pins',()=>rejects((p,e)=>e.transcript[6].response.result.structuredContent.client_config.known_hosts='empty','rpc:ssh_pin'));
   it('refuses public SSH targets',()=>rejects((p,e)=>e.transcript[6].response.result.structuredContent.target.public_ip=true,'rpc:ssh_pin'));
+  it('refuses a public IP disguised as private',()=>rejects((p,e)=>e.transcript[6].response.result.structuredContent.target.private_ip='8.8.8.8','rpc:ssh_pin'));
   it('refuses release outcome UNKNOWN',()=>rejects((p,e)=>e.transcript[7].response.result.structuredContent.certainty='UNKNOWN','rpc:release'));
   it('refuses final nonterminal worker state',()=>rejects((p,e)=>e.transcript[8].response.result.structuredContent.worker.state='Active','rpc:terminal'));
   it('refuses active workers in final list',()=>rejects((p,e)=>e.transcript[9].response.result.structuredContent.workers[0].state='Active','rpc:worker_list'));
