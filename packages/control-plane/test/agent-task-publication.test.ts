@@ -92,6 +92,17 @@ describe("support A03 — atomic agent_task result publication in one CP journal
     } finally { store.close(); }
   });
 
+  it("cannot publish a different task result under a valid journal token", () => {
+    const store = new SqliteStore();
+    try {
+      claim(store); start(store);
+      expect(code(() => store.publishAgentTaskSuccess({
+        ...verified, result: { ...verified.result, task_id: "other-task" },
+      }))).toBe("conflict");
+      expect(store.getResourceOperation("op-task-1")?.status).toBe("RUNNING");
+    } finally { store.close(); }
+  });
+
   it("image_build kind is never allowed to publish an agent task result", () => {
     const store = new SqliteStore();
     try {
