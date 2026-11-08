@@ -55,6 +55,35 @@ export const AgentImageBaseSchema = z.object({
 });
 export type AgentImageBase = z.infer<typeof AgentImageBaseSchema>;
 
+/**
+ * Cell worker bootstrap entry (#825): the baked openrc service + dispatcher
+ * that makes the image self-bootstrapping. Replaces every dependency on
+ * cloud-vendor user-data/cloud-init (the A01 E3 proved the Alpine nocloud
+ * cloud-init ships zero datasource classes). Star topology: the entry's ONLY
+ * peer is the Cell's central runx instance — it mounts that instance's NFS
+ * export, reads its per-worker manifest and dispatches by kind. Task kinds
+ * (woodpecker-agent / zcode-llm-agent / cell-runtime) live in manifests and
+ * NFS-staged handlers, never in image variants.
+ */
+export const AgentImageEntrySchema = z
+  .object({
+    entry_version: z.string().min(1).max(32).default("1"),
+    /**
+     * The Cell runx instance's NFS export, e.g. "cell-runx.internal:/export/cell"
+     * or "172.30.0.10:/export/cell". No userinfo, no scheme, no query — the
+     * entry treats this as its sole network + storage rendezvous.
+     */
+    cell_nfs_endpoint: z
+      .string()
+      .min(1)
+      .max(256)
+      .refine((v) => /^[0-9A-Za-z][0-9A-Za-z._-]*:[^\s@?]+$/.test(v) && !v.includes("://"), "must be host:/export/path without credentials"),
+    /** Bounded fail-closed boot budget (metadata + mount + manifest) in seconds. */
+    boot_timeout_seconds: z.number().int().min(30).max(600).default(120),
+  })
+  .strict();
+export type AgentImageEntry = z.infer<typeof AgentImageEntrySchema>;
+
 /** The single frozen build recipe for the ZCode agent image (§7.5 sizing). */
 export const AgentImageRecipeSchema = z.object({
   recipe_id: z.string().min(1).regex(/^[a-z0-9][a-z0-9._-]*$/),
@@ -69,6 +98,8 @@ export const AgentImageRecipeSchema = z.object({
   qcow2_virtual_max_gib: z.number().positive().max(NODE_IMAGE_SYSTEM_DISK_TARGET_GIB).default(3),
   /** ImportImage DiskImageSize — the documented provider floor for Linux. */
   import_disk_gib: z.literal(NODE_IMAGE_SYSTEM_DISK_TARGET_GIB),
+  /** #825: manifest-driven Cell bootstrap entry (absent = legacy A01 image). */
+  agent_entry: AgentImageEntrySchema.optional(),
   notes: z.string().default(""),
 });
 export type AgentImageRecipe = z.infer<typeof AgentImageRecipeSchema>;

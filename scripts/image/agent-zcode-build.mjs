@@ -153,7 +153,186 @@ export function validateRecipe(doc) {
   if (/BEGIN [A-Z ]*PRIVATE KEY/.test(text) || /"password"|"secret"|"api[_-]?key"/i.test(text)) {
     fail("recipe embeds key/password/secret material — secrets are runtime user-data, never image content");
   }
+  const entry = doc.agent_entry;
+  if (entry !== undefined) {
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+      fail("agent_entry must be an object");
+    }
+    if (typeof entry.entry_version !== "string" || !/^[0-9A-Za-z._-]{1,32}$/.test(entry.entry_version || "")) {
+      fail("agent_entry.entry_version must be 1..32 [0-9A-Za-z._-]");
+    }
+    if (
+      typeof entry.cell_nfs_endpoint !== "string" ||
+      entry.cell_nfs_endpoint.length < 3 ||
+      entry.cell_nfs_endpoint.length > 256 ||
+      !/^[0-9A-Za-z][0-9A-Za-z._-]*:[^\s@?]+$/.test(entry.cell_nfs_endpoint) ||
+      entry.cell_nfs_endpoint.includes("://")
+    ) {
+      fail("agent_entry.cell_nfs_endpoint must be host:/export/path without credentials");
+    }
+    const timeout = entry.boot_timeout_seconds ?? 120;
+    if (!Number.isSafeInteger(timeout) || timeout < 30 || timeout > 600) {
+      fail("agent_entry.boot_timeout_seconds must be an integer in [30, 600]");
+    }
+  }
   return { ...doc, qcow2_virtual_max_gib: maxGib, import_disk_gib: IMPORT_DISK_GIB };
+}
+
+/** Newline constant for generated guest file templates. */
+const NL = "\n";
+
+/** #825 — guest-side manifest validator (fail-closed; exit 3/4/5 = identity/kind/lease). */
+export function agentManifestCheckScript() {
+  return [
+    "const fs = require(\"fs\");",
+    "const manifest = JSON.parse(fs.readFileSync(process.argv[2], \"utf8\"));",
+    "const kinds = [\"woodpecker-agent\", \"zcode-llm-agent\", \"cell-runtime\"];",
+    "if (typeof manifest.instance_id !== \"string\" || manifest.instance_id !== process.argv[3]) process.exit(3);",
+    "if (!kinds.includes(manifest.kind)) process.exit(4);",
+    "if (typeof manifest.lease_id !== \"string\" || typeof manifest.node_image_revision_id !== \"string\") process.exit(5);",
+  ].join(NL);
+}
+
+/** #825 — guest-side manifest kind extractor. */
+export function agentManifestKindScript() {
+  return [
+    "const fs = require(\"fs\");",
+    "process.stdout.write(JSON.parse(fs.readFileSync(process.argv[2], \"utf8\")).kind);",
+  ].join(NL);
+}
+
+/**
+ * #825 — the guest-side bootstrap entry script (POSIX ash; the image ships
+ * busybox wget + Node 24). Star topology: the Cell runx instance is the ONLY
+ * network + storage peer. Fail-closed at every hop; no cloud-vendor
+ * user-data/cloud-init anywhere.
+ */
+export function agentEntryScript(entry) {
+  const timeout = entry.boot_timeout_seconds ?? 120;
+  return [
+    "#!/bin/sh",
+    "# ecf-agent-entry (v" + entry.entry_version + ") — Cell worker bootstrap entry (#825).",
+    "# Rendezvous: the Cell's central runx instance ONLY (star topology).",
+    "# No vendor-injected boot channel dependency; task kinds come from the manifest.",
+    "set -eu",
+    'LOG=/var/log/ecf-agent-entry.log',
+    'log(){ echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] $*" >>"$LOG" 2>&1; }',
+    'fatal(){ log "FATAL $*"; exit 1; }',
+    "",
+    'CELL_NFS=' + shellQuote(entry.cell_nfs_endpoint),
+    'BOOT_BUDGET=' + String(timeout),
+    'deadline=$(( $(date +%s) + BOOT_BUDGET ))',
+    "",
+    "# 1. identity — the one read-only vendor primitive (metadata service).",
+    'IID=""; for i in 1 2 3 4 5; do IID=$(wget -qO- -T 5 http://100.100.100.200/latest/meta-data/instance-id 2>/dev/null || true); [ -n "$IID" ] && break; sleep 2; done',
+    '[ -n "$IID" ] || fatal "no instance id from metadata service"',
+    'log "instance id: $IID"',
+    "",
+    "# 2. mount the Cell NFS export (the central runx instance).",
+    'mkdir -p /cell',
+    'until mount -t nfs4 -o rw,soft,timeo=50,retrans=2 "$CELL_NFS" /cell 2>>"$LOG"; do',
+    '  [ "$(date +%s)" -ge "$deadline" ] && fatal "cell nfs mount failed within budget"',
+    "  sleep 2",
+    "done",
+    'log "cell nfs mounted: $CELL_NFS"',
+    "",
+    "# 3. read THIS worker's manifest — fail closed on missing/invalid/mismatched.",
+    'MANIFEST=/cell/agent-boot/$IID.json',
+    '[ -f "$MANIFEST" ] || fatal "no bootstrap manifest at $MANIFEST"',
+    'node /usr/local/lib/ecf/manifest-check.mjs "$MANIFEST" "$IID" || fatal "manifest invalid (identity/kind/lease fields)"',
+    'KIND=$(node /usr/local/lib/ecf/manifest-kind.mjs "$MANIFEST")',
+    'log "manifest ok, kind: $KIND"',
+    "",
+    "# 4. dispatch — handlers are staged on the Cell NFS by the runx control side.",
+    'HANDLER=/cell/agent-boot/handlers/$KIND.sh',
+    '[ -x "$HANDLER" ] || fatal "handler missing: $HANDLER"',
+    'log "exec $HANDLER"',
+    'exec "$HANDLER" "$MANIFEST"',
+    "",
+  ].join(NL);
+}
+
+function agentInitD() {
+  return [
+    "#!/sbin/openrc-run",
+    "# ecf-agent-entry — Cell worker bootstrap (#825).",
+    'description="ECF Cell agent entry (manifest-driven bootstrap)"',
+    "command=/usr/local/lib/ecf/agent-entry.sh",
+    "command_background=true",
+    'output_log=/var/log/ecf-agent-entry.log',
+    'error_log=/var/log/ecf-agent-entry.log',
+    "depend() {",
+    "  need localmount net",
+    "  after networking",
+    "}",
+    "",
+  ].join(NL);
+}
+
+/** The four generated guest files for the entry (name -> content). */
+export function emitEntryFiles(entry) {
+  return {
+    "agent-entry.sh": agentEntryScript(entry),
+    "manifest-check.mjs": agentManifestCheckScript(),
+    "manifest-kind.mjs": agentManifestKindScript(),
+    "ecf-agent-entry.initd": agentInitD(),
+  };
+}
+
+/** emit-entry — write the generated entry files for the E3 runner to --upload. */
+function cmdEmitEntry(rest) {
+  const args = parseArgs(rest);
+  if (!args.recipe || !args.out) die("usage: emit-entry --recipe <recipe.json> --out <dir>");
+  const doc = JSON.parse(readFileSync(args.recipe, "utf8"));
+  const recipe = validateRecipe(doc);
+  if (recipe.agent_entry === undefined) die("recipe carries no agent_entry");
+  const files = emitEntryFiles(recipe.agent_entry);
+  const report = [];
+  for (const [name, content] of Object.entries(files)) {
+    const path = join(args.out, name);
+    writeFileSync(path, content, "utf8");
+    report.push({ name, sha256: createHash("sha256").update(content, "utf8").digest("hex"), bytes: Buffer.byteLength(content, "utf8") });
+  }
+  console.log(JSON.stringify({ out: args.out, entry_version: recipe.agent_entry.entry_version, cell_nfs_endpoint: recipe.agent_entry.cell_nfs_endpoint, files: report }, null, 2));
+}
+/** #825 plan steps: install nfs client (build-time apk) + bake the entry. */
+function buildAgentEntrySteps(recipe) {
+  if (recipe.agent_entry === undefined) return [];
+  const entry = recipe.agent_entry;
+  const timeout = entry.boot_timeout_seconds ?? 120;
+  return [
+    {
+      id: "agent-entry-packages",
+      cmd: "chroot rootfs-mountpoint apk add nfs-utils",
+      gate: "NFS client present in the guest (the entry mounts the Cell NFS export at boot)",
+    },
+    {
+      id: "agent-entry-install",
+      cmd: [
+        "node scripts/image/agent-zcode-build.mjs emit-entry --recipe <recipe.json> --out entry-files",
+        "test -f root.qcow2 && test ! -L root.qcow2",
+        "command -v virt-customize >/dev/null 2>&1",
+        "virt-customize --no-network --format qcow2 -a root.qcow2 " +
+          [
+            "--mkdir /usr/local/lib/ecf",
+            "--upload entry-files/agent-entry.sh:/usr/local/lib/ecf/agent-entry.sh",
+            "--upload entry-files/manifest-check.mjs:/usr/local/lib/ecf/manifest-check.mjs",
+            "--upload entry-files/manifest-kind.mjs:/usr/local/lib/ecf/manifest-kind.mjs",
+            "--upload entry-files/ecf-agent-entry.initd:/etc/init.d/ecf-agent-entry",
+            "--run-command " + shellQuote("chmod 0755 /usr/local/lib/ecf/agent-entry.sh /usr/local/lib/ecf/manifest-check.mjs /usr/local/lib/ecf/manifest-kind.mjs /etc/init.d/ecf-agent-entry"),
+            "--run-command " + shellQuote("rc-update add ecf-agent-entry default"),
+          ].join(" "),
+      ].join(" && "),
+      gate:
+        "emit-entry generates the exact guest files (digests in its output); entry v" +
+        entry.entry_version +
+        " baked and enabled (rc-update default); boot budget " +
+        timeout +
+        "s; fail-closed chain metadata->nfs4 mount(" +
+        entry.cell_nfs_endpoint +
+        ")->manifest(identity+kind+lease)->NFS-staged handler; no cloud user-data/cloud-init anywhere",
+    },
+  ];
 }
 
 /** The exact ordered E3 command list — the pinned repeatable build (#634 fix). */
@@ -180,6 +359,7 @@ export function buildPlan(input) {
       cmd: `qemu-img create -f qcow2 root.qcow2 ${recipe.qcow2_virtual_max_gib}G && guestfish (or losetup+mount) copy-in base, resize root fs to <= ${recipe.qcow2_virtual_max_gib}G, chroot: apk add openssh sudo e2fsprogs; tar -C /usr -xf node tarball; install -m755 ZCode.AppImage /opt/zcode/ZCode.AppImage; ln -s /opt/zcode/ZCode.AppImage /usr/local/bin/zcode; rc-update add sshd`,
       gate: `chroot 'node --version' == v${recipe.node.version}; chroot 'zcode --version' == ${recipe.zcode.version}`,
     },
+    ...buildAgentEntrySteps(recipe),
     {
       id: "secret-hygiene",
       cmd: [
@@ -218,6 +398,16 @@ export function buildPlan(input) {
     zcode: `${recipe.zcode.kind} ${recipe.zcode.version} (${recipe.zcode.arch})`,
     qcow2_virtual_max_gib: recipe.qcow2_virtual_max_gib,
     import_disk_gib: recipe.import_disk_gib,
+    ...(recipe.agent_entry !== undefined
+      ? {
+          agent_entry: {
+            entry_version: recipe.agent_entry.entry_version,
+            cell_nfs_endpoint: recipe.agent_entry.cell_nfs_endpoint,
+            boot_timeout_seconds: recipe.agent_entry.boot_timeout_seconds ?? 120,
+            entry_script_sha256: createHash("sha256").update(agentEntryScript(recipe.agent_entry), "utf8").digest("hex"),
+          },
+        }
+      : {}),
     steps,
   };
 }
@@ -469,6 +659,33 @@ export async function selftest() {
     assert(gib(3 * 2 ** 30 - 1) <= pinned.qcow2_virtual_max_gib, "size gate fixture must stay under the ceiling");
     assert(gib(4 * 2 ** 30) > pinned.qcow2_virtual_max_gib, "4GiB virtual must exceed the 3GiB ceiling");
 
+    // #825: agent entry plan steps + generated entry content (star topology, fail-closed)
+    pinned.agent_entry = {
+      entry_version: "1",
+      cell_nfs_endpoint: "cell-runx.internal:/export/cell",
+      boot_timeout_seconds: 120,
+    };
+    const entryPlan = buildPlan(pinned);
+    assert(entryPlan.agent_entry !== undefined, "plan summary must carry agent_entry provenance");
+    assert(/^[0-9a-f]{64}$/.test(entryPlan.agent_entry.entry_script_sha256), "entry_script_sha256 must be a real digest");
+    assert(entryPlan.agent_entry.cell_nfs_endpoint === "cell-runx.internal:/export/cell", "endpoint passthrough");
+    const entrySteps = entryPlan.steps.filter((st) => st.id.startsWith("agent-entry"));
+    assert(entrySteps.length === 2, "agent-entry-packages + agent-entry-install steps must be present");
+    const installStep = entrySteps[1];
+    assert(installStep.cmd.includes("virt-customize --no-network"), "entry install must go through virt-customize --no-network");
+    assert(installStep.cmd.includes("rc-update add ecf-agent-entry default"), "entry must be enabled at boot");
+    assert(installStep.cmd.includes("/usr/local/lib/ecf/agent-entry.sh"), "entry script must be baked");
+    assert(installStep.cmd.includes("manifest-check.mjs"), "fail-closed manifest validator must be baked");
+    const entryScript = agentEntryScript(pinned.agent_entry);
+    assert(entryScript.includes("cell-runx.internal:/export/cell"), "endpoint must be baked into the entry");
+    assert(entryScript.includes("fatal \"no bootstrap manifest"), "missing manifest must fail closed");
+    assert(entryScript.includes("100.100.100.200/latest/meta-data/instance-id"), "identity via the read-only metadata primitive");
+    assert(!entryScript.includes("user-data") && !entryScript.includes("cloud-init"), "no cloud vendor bootstrap channel in the entry");
+    assert(entryScript.includes("handlers/$KIND.sh"), "dispatch to NFS-staged handlers (task kinds live in manifests, not images)");
+    const legacyPlan = buildPlan({ ...pinned, agent_entry: undefined });
+    assert(legacyPlan.agent_entry === undefined, "legacy recipes (no agent_entry) keep the old plan shape");
+    assert(legacyPlan.steps.every((st) => !st.id.startsWith("agent-entry")), "legacy plan has no entry steps");
+
     // pending manifest shape: emitted plan evidence carries the pins forward
     const manifest = {
       manifest_version: "1",
@@ -487,8 +704,9 @@ async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   if (cmd === "plan") cmdPlan(rest);
   else if (cmd === "verify-artifact") cmdVerifyArtifact(rest);
+  else if (cmd === "emit-entry") cmdEmitEntry(rest);
   else if (cmd === "selftest") await selftest();
-  else die("unknown command — plan | verify-artifact | selftest");
+  else die("unknown command — plan | verify-artifact | emit-entry | selftest");
 }
 
 main().catch((e) => die(e?.stack ?? String(e)));

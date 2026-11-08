@@ -157,3 +157,38 @@ node scripts/image/agent-zcode-provenance.mjs attribute --evidence <dir> [--unit
 ```
 
 Evidence dir contract: pass a new empty directory to `collect`; it writes `image.json`, `snapshots.json`, `disk.json` (optional for ImportImage, required for CreateImage), and a `meta.json` collection binding. `parse-df` writes `guest-report.json`; `attribute` verifies the collection binding before writing `attribution.json`. No credentials are ever written or printed.
+
+
+## Cell bootstrap entry (#825) — manifest-driven, star topology, no vendor boot channel
+
+The A01 E3 proved the Alpine nocloud cloud-init ships ZERO datasource classes (serial-console
+evidence, #650@6725407632): vendor user-data/key-injection can never bootstrap this image.
+The replacement (Owner-decided, #659@6728136914/#659@6728183680) is baked into the image:
+
+- Recipe field `agent_entry` (`AgentImageEntrySchema`, agent-image-recipe.ts):
+  `{ entry_version, cell_nfs_endpoint: "host:/export/path", boot_timeout_seconds }`.
+  Absent = legacy A01 image shape (backward compatible).
+- Plan gains `agent-entry-packages` (build-time `apk add nfs-utils`) and `agent-entry-install`
+  steps; `node scripts/image/agent-zcode-build.mjs emit-entry --recipe <r> --out <dir>` writes
+  the four guest files (`agent-entry.sh`, `manifest-check.mjs`, `manifest-kind.mjs`,
+  `ecf-agent-entry.initd`) with per-file sha256 in its JSON output; the install step
+  `virt-customize --upload`s them and enables the openrc service (`rc-update ... default`).
+
+### Entry contract (fail-closed at every hop)
+
+1. **identity** — read the Aliyun metadata service (`100.100.100.200`, the ONE read-only
+   vendor primitive); no id → FATAL.
+2. **mount** — `mount -t nfs4` the baked `cell_nfs_endpoint` (the Cell's CENTRAL runx
+   instance — the worker's only network + storage peer); timeout → FATAL.
+3. **manifest** — `/cell/agent-boot/<instance_id>.json` must exist and validate
+   (`manifest-check.mjs`): `instance_id` MUST equal this instance, `kind` ∈
+   {woodpecker-agent, zcode-llm-agent, cell-runtime}, `lease_id` + `node_image_revision_id`
+   required. Any failure → FATAL (a lost/foreign manifest never executes).
+4. **dispatch** — `exec /cell/agent-boot/handlers/<kind>.sh "$MANIFEST"`; handlers are staged
+   on the Cell NFS by the runx control side. **Task kinds live in manifests and NFS-staged
+   handlers, never in image variants.**
+
+The central runx instance WRITES the manifest BEFORE creating the worker (it knows the
+instance id from the provider response), so the chain needs no inbound port, no public IP,
+no SSH and no vendor injection channel. `entry_script_sha256` in the `plan` summary binds
+the generated entry bytes for the build manifest.
