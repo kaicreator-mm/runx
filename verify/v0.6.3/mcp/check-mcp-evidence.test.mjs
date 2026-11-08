@@ -35,20 +35,20 @@ function specimen(){
     {found:true,operation:{op_id:'image-op-synthetic',status:'SUCCEEDED'}},
     {claim:'created',worker},
     {found:true,worker},
-    {status:'AVAILABLE',lease_id:'lease-synthetic',grant_id:'grant-synthetic',
-      gateway:{host_key_fingerprint:key,host_public_key:'ssh-ed25519 GW-PUB'},
-      target:{lease_id:'lease-synthetic',private_ip:'10.0.0.10',
+    {status:'AVAILABLE',lease_id:'lease-synthetic',grant_id:'grant-synthetic',expires_at:'2026-11-08T12:00:00.000Z',
+      gateway:{host_key_fingerprint:key,host_public_key:'ssh-ed25519 GW-PUB',port:22},
+      target:{lease_id:'lease-synthetic',private_ip:'10.0.0.10',ssh_port:22,
         public_ip:false,host_key_fingerprint:key,host_public_key:'ssh-ed25519 WORKER-PUB'},
-      client_config:{known_hosts:'ssh-ed25519 GW-PUB\nssh-ed25519 WORKER-PUB'}},
+      client_config:{ssh_host:'host-synthetic',known_hosts:'ssh-ed25519 GW-PUB\nssh-ed25519 WORKER-PUB'}},
     {found:true,released:true,already_released:false,certainty:'KNOWN',state:'Released'},
     {found:true,worker:{...worker,state:'Released'}},
     {workers:[{...worker,state:'Released'}],next_cursor:null,has_more:false}
   ];
   const transcript=fields.map((method,i)=>{
     const params=i<2?(i===0?{protocolVersion:'2025-03-26',clientInfo:{name:'test-client'},capabilities:{}}:{}):
-      {name:method,arguments:i===2?{request_key:'image-req'}:
+      {name:method,arguments:i===2?{request_key:'image-req',provider:'synthetic-provider',region:'synthetic-region',build_kind:'qualified_build'}:
         i===3?{op_id:'image-op-synthetic'}:
-        i===4?{request_key:'worker-req',max_seconds:300}:
+        i===4?{request_key:'worker-req',max_seconds:300,ssh_public_key:'ssh-ed25519 AAAAB3NzaC1lZDI1NTE5AAAAIFAKEPUBLICKEYBASE64'}:
         i===9?{limit:20}:{lease_id:'lease-synthetic'}};
     return {
       at:new Date(Date.UTC(2026,10,8,11,0,i)).toISOString(),
@@ -91,10 +91,15 @@ describe('V02 offline MCP evidence (synthetic; does not execute tool calls)',()=
   it('refuses an image operation ID swap',()=>rejects((p,e)=>e.transcript[3].request.params.arguments.op_id='other','rpc:image_status'));
   it('refuses an unfinished image',()=>rejects((p,e)=>e.transcript[3].response.result.structuredContent.operation.status='OUTCOME_UNKNOWN','rpc:image_status'));
   it('refuses a worker without canonical node image',()=>rejects((p,e)=>e.transcript[4].response.result.structuredContent.worker.node_image_revision_id='other','rpc:worker_provenance'));
+  it('refuses caller-supplied worker provider authority',()=>rejects((p,e)=>e.transcript[4].request.params.arguments.provider='foreign','rpc:forbidden_authority'));
+  it('refuses missing per-worker SSH public key',()=>rejects((p,e)=>delete e.transcript[4].request.params.arguments.ssh_public_key,'rpc:worker_ssh_public_key'));
+  it('refuses a cross-plan image build provider',()=>rejects((p,e)=>e.transcript[2].request.params.arguments.provider='foreign','rpc:image_authority'));
   it('refuses worker acquire outcome UNKNOWN',()=>rejects((p,e)=>e.transcript[4].response.result.structuredContent.worker.certainty='UNKNOWN','rpc:worker_provenance'));
   it('refuses wrong worker lease lookup',()=>rejects((p,e)=>e.transcript[5].request.params.arguments.lease_id='other','rpc:worker_status'));
   it('refuses an unpinned gateway host key',()=>rejects((p,e)=>e.transcript[6].response.result.structuredContent.gateway.host_key_fingerprint='SHA256:WrongKeyHere','rpc:ssh_pin'));
   it('refuses an unpinned worker host key',()=>rejects((p,e)=>e.transcript[6].response.result.structuredContent.target.host_key_fingerprint='SHA256:WrongKeyHere','rpc:ssh_pin'));
+  it('refuses a missing short-lived SSH grant',()=>rejects((p,e)=>e.transcript[6].response.result.structuredContent.grant_id='', 'rpc:ssh_pin'));
+  it('refuses an expired SSH grant',()=>rejects((p,e)=>e.transcript[6].response.result.structuredContent.expires_at='2020-01-01T00:00:00.000Z','rpc:ssh_pin'));
   it('refuses missing known_hosts pins',()=>rejects((p,e)=>e.transcript[6].response.result.structuredContent.client_config.known_hosts='empty','rpc:ssh_pin'));
   it('refuses public SSH targets',()=>rejects((p,e)=>e.transcript[6].response.result.structuredContent.target.public_ip=true,'rpc:ssh_pin'));
   it('refuses a public IP disguised as private',()=>rejects((p,e)=>e.transcript[6].response.result.structuredContent.target.private_ip='8.8.8.8','rpc:ssh_pin'));
