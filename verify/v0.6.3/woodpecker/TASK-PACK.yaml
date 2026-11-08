@@ -1,0 +1,39 @@
+schema: ads/task-pack/v1
+repository: kaicreator-mm/runx
+task_id: V01
+issue: "#659"
+stage: "SOURCE_PREPARATION_ONLY_NOT_E3"
+branch: task/v0.6.3-v01-evidence-prep-r1
+base_sha: c2ab78939f8d880092ba61f9401f195d3cc7a3a7
+base_tree: 05e4c6171a3ee89934e2a6c7f0638957e81d3bb6
+native_predecessors:
+  - "#646 CLOSED"
+  - "#647 CLOSED"
+  - "#652 CLOSED"
+  - "#655 CLOSED"
+  - "#653 CLOSED"
+  - "#654 CLOSED"
+  - "#645 CLOSED"
+frozen_root_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_root_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+allowed_write_set:
+  - verify/v0.6.3/woodpecker/TASK-PACK.yaml
+  - verify/v0.6.3/woodpecker/MANIFEST.yaml
+  - verify/v0.6.3/woodpecker/check-evidence.mjs
+  - verify/v0.6.3/woodpecker/check-evidence.test.mjs
+  - verify/v0.6.3/woodpecker/README.md
+stage_acceptance:
+  - "Offline deterministic evidence-checker plus explicit negative tests"
+  - "Two-cycle lifecycle, identity, private clone/registry, cleanup, cost, false-ready negative evidence and non-production plan all checked"
+  - "No network calls or cloud side effects; missing real evidence is never marked E3 PASS"
+  - "Node>=24 syntax, focused tests, exact HEAD readback and reviewer before future version integration"
+unmet_e3_gates:
+  - "Exact approved cloud provider/account/region/private network/image/cost ceiling"
+  - "Genuine two independent cloud cycles, provider readbacks and independent verification"
+current_baseline_ci: "Woodpecker #361 FAILURE; #815 repair in progress, no version integration of this draft now"
+writer: chatgpt-web:runx-v063-v01-evidence-prep-r1
+repairer: SAME_WRITER
+main_merge: FORBIDDEN
+release: FORBIDDEN
+deployment: FORBIDDEN
+cloud_provider_ssh_host_effects: FORBIDDEN
