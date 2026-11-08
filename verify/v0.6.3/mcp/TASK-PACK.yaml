@@ -1,0 +1,41 @@
+schema: ads/task-pack/v1
+repository: kaicreator-mm/runx
+version: v0.6.3
+task_id: V02
+issue: "#664"
+stage: SOURCE_PREPARATION_ONLY_NOT_E3
+branch: task/v0.6.3-v02-mcp-evidence-prep-r1
+base_sha: 2f105c2fc003595367009e94c1bdc0cd858ce360
+base_tree: e9eb313d3e4e08a5ebe0e2c2ec2d66ec462629c4
+native_predecessors:
+  - "#657 CLOSED"
+  - "#658 CLOSED"
+  - "#660 CLOSED"
+  - "#662 CLOSED"
+  - "#654 CLOSED"
+version_ci: "Woodpecker #363 SUCCESS exact 2f105c2f"
+frozen_root_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_root_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+allowed_write_set:
+  - verify/v0.6.3/mcp/TASK-PACK.yaml
+  - verify/v0.6.3/mcp/MANIFEST.yaml
+  - verify/v0.6.3/mcp/check-mcp-evidence.mjs
+  - verify/v0.6.3/mcp/check-mcp-evidence.test.mjs
+  - verify/v0.6.3/mcp/README.md
+source_prep_acceptance:
+  - "Offline deterministic standard MCP JSON-RPC transcript consistency checks"
+  - "initialize/tools/list/tools/call image create/status, worker create/status/ssh-info/release, orphan and provider absence"
+  - "Pinned Host Key, lease/tenant and package revision identity, secret absence, registered-image retention"
+  - "Explicit UNKNOWN/provider-not-found and negative fixtures fail-closed"
+  - "Node>=24 syntax/tests and independent exact-SHA review before source acceptance"
+unmet_live_e3:
+  - "Exact authorized provider/account, region/zone, private Cell/VPC/SG and image revision"
+  - "Real protocol requests, cloud/worker/SSH/sweeper/provider lifecycle readbacks and cost cap"
+  - "Independent real E3 review"
+writer: chatgpt-web:runx-v063-v02-evidence-prep-r1
+repairer: SAME_WRITER
+cloud_provider_ssh_host_effects: FORBIDDEN
+version_merge: HOLD_UNTIL_SOURCE_REVIEW_AND_TESTS
+main_merge: FORBIDDEN
+release: FORBIDDEN
+deployment: FORBIDDEN

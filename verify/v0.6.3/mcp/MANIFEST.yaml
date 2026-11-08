@@ -1,0 +1,23 @@
+schema: ads/execution-pack/v1
+repository: kaicreator-mm/runx
+task: "#664"
+planned_task_id: V02
+stage: SOURCE_PREPARATION_ONLY_NOT_E3
+branch: task/v0.6.3-v02-mcp-evidence-prep-r1
+version_base_sha: 2f105c2fc003595367009e94c1bdc0cd858ce360
+version_base_tree: e9eb313d3e4e08a5ebe0e2c2ec2d66ec462629c4
+pack_only_head: 1467bed34d46b328859126a6c8a82e9fc8e355af
+pack_only_tree: 57c8f8ad9fba9ac1c3d7d1f097b43520669217f3
+task_pack: verify/v0.6.3/mcp/TASK-PACK.yaml
+task_pack_blob: 4d98e6cb55bc5f9a28697f58ad05ec095e416726
+native_dependencies: "5/5 CLOSED: #657 #658 #660 #662 #654"
+source_write_set: "verify/v0.6.3/mcp/** only"
+writer: chatgpt-web:runx-v063-v02-evidence-prep-r1
+repairer: SAME_WRITER
+execution_environment: WEB
+role: builder
+current_version_ci: "Woodpecker #363 SUCCESS on exact 2f105c2f"
+merge_gate: "after exact-SHA source review, Node>=24 syntax and deterministic tests"
+e3_gate: "cloud/worker/SSH/private network/cost authorization missing, real E3 NOT_RUN"
+source_actions: ["protocol evidence checker", "synthetic negative tests", "README", "Draft PR"]
+forbidden_actions: ["cloud API", "physical VM", "paid API", "main merge", "release", "deployment", "live SSH", "production scaler activation"]
