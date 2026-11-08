@@ -19,7 +19,7 @@ The synthetic negative tests have no provider calls or credentials. They are not
 
 ## Plan and evidence contract
 
-The strict plan `runx/v0.6.3/v02-mcp-plan/v1` identifies the exact `version_sha`, `approval_ref` (GitHub Issue comment), tenant, provider, region, private VPC ID, pinned `worker_image_revision`, durable `registered_image_id`, loopback `mcp_endpoint` (HTTP on 127.0.0.1/localhost/[::1] with path `/mcp`), *independently trusted* Gateway and Worker SSH `SHA256:` Host Key fingerprints, three-letter `currency`, positive `max_cost_minor` and `max_duration_minutes`; `no_public_worker`, `no_public_ssh`, `production_scaler_disabled` must all be true.
+The strict plan `runx/v0.6.3/v02-mcp-plan/v1` identifies the exact `version_sha`, `approval_ref` (GitHub Issue comment), tenant, provider, **account/profile reference, region and zone, private VPC, subnet/vSwitch and security group**, pinned `worker_image_revision`, durable `registered_image_id`, **private registry endpoint, instance type, billing mode and a bounded distinct `approved_egress` list**, loopback `mcp_endpoint` (HTTP on 127.0.0.1/localhost/[::1] with path `/mcp`), *independently trusted* Gateway and Worker SSH `SHA256:` Host Key fingerprints, three-letter `currency`, positive `max_cost_minor` and `max_duration_minutes`; `no_public_worker`, `no_public_ssh`, `production_scaler_disabled` must all be true.
 
 **An `approval_ref` string alone does not grant authority.** Before any live work, read back the specific Owner-approved nonproduction cloud account/profile, zone/vSwitch/subnet/SG, image and private registry, billing, numeric currency cost ceiling, allowed egress, max duration and cleanup/retention; stop if missing. Never store credentials or API tokens in the plan/receipt/GitHub.
 
