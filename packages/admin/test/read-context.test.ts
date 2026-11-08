@@ -21,12 +21,12 @@ import {
   AuthorizedReadPrincipal,
   createAdminReadContext,
   createAdminServer,
-  ReadContextError,
+  ReadContextError
 } from "../src/server.ts";
 import {
   AuthorizedReadPrincipal as IndexAuthorizedReadPrincipal,
   createAdminReadContext as indexCreateAdminReadContext,
-  ReadContextError as IndexReadContextError,
+  ReadContextError as IndexReadContextError
 } from "../src/index.ts";
 import type { AdminReadSource } from "../src/routes/read-context.ts";
 import type { AdminRole } from "../src/users.ts";
@@ -72,14 +72,14 @@ function makeSource(rows: { jobs?: unknown[]; leases?: unknown[]; jobById?: Reco
     async getJob(id) {
       calls.push({ method: "getJob", id });
       const found = (rows.jobs ?? []).find(
-        (j) => typeof j === "object" && j !== null && (j as Record<string, unknown>)["job_id"] === id,
+        (j) => typeof j === "object" && j !== null && (j as Record<string, unknown>)["job_id"] === id
       );
       return found ?? null;
     },
     async getJobEvidence(id) {
       calls.push({ method: "getJobEvidence", id });
       return rows.evidence ?? { evidence: [] };
-    },
+    }
   };
 }
 
@@ -213,12 +213,12 @@ describe("CQ05A server wiring: routes/auth untouched, context on composition roo
     const { app, store } = createAdminServer({
       bootstrapPassword: BOOTSTRAP_PW,
       dbPath: join(dir, "routes.sqlite"),
-      controlPlaneUrl: "http://cp-stub",
+      controlPlaneUrl: "http://cp-stub"
     });
     const printed = app.printRoutes();
-    expect(printed.split("\n").filter(Boolean).length).toBe(136);
+    expect(printed.split("\n").filter(Boolean).length).toBe(198); // SEP05 single-UI route table (31 SSR GETs removed, 66 JSON routes added)
     expect(createHash("sha256").update(printed).digest("hex")).toBe(
-      "d57ce91174d89e885411253dcd126606dc362f612fe76fbb0bc51aa2470adb57",
+      "64eae3d7b1cb5e4cf076061077f72df4a062ea0e070221fe6f929a0f00378682"
     );
     store.close();
   });
@@ -230,13 +230,13 @@ describe("CQ05A server wiring: routes/auth untouched, context on composition roo
       const u = String(url); seen.push(u);
       if (u.includes("/v1/jobs")) return new Response(
         JSON.stringify({ jobs: [{ job_id: "j-own", tenant: "default" }, { job_id: "j-foreign", tenant: FOREIGN }] }),
-        { status: 200, headers: { "content-type": "application/json" } },
+        { status: 200, headers: { "content-type": "application/json" } }
       );
       return new Response(JSON.stringify({error:{code:"not_found",message:"miss"}}),{status:404,headers:{"content-type":"application/json"}});
     }) as typeof fetch;
     try {
       const { app, store, readContext } = createAdminServer({
-        bootstrapPassword: BOOTSTRAP_PW, dbPath: join(dir, "ctx.sqlite"), controlPlaneUrl: "http://cp-stub",
+        bootstrapPassword: BOOTSTRAP_PW, dbPath: join(dir, "ctx.sqlite"), controlPlaneUrl: "http://cp-stub"
       });
       app.get("/api/__cq05a_read_context_test", async (request, reply) => {
         const principal = readContext.authorizeRequest(request, reply, "viewer");

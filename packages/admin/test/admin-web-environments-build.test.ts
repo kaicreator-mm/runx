@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { applicationPrincipalSubjectRef } from "@ecf/contracts";
 import { createAdminServer } from "../src/server.ts";
 import { createAdminAuthPolicy } from "../src/auth-policy.ts";
-import { registerEnvironmentsV2Routes } from "../src/api-v2/environments/registrar.ts";
 import type { ApplicationInvokeRequest, ApplicationInvokeResponse } from "../src/application-api.ts";
 
 const API_VERSION = "0.4.0-api001-r1";
@@ -37,7 +36,7 @@ function makeRuntimeRevision(overrides: Record<string, unknown> = {}) {
     build_token: null,
     input_fingerprint: null,
     error: null,
-    ...overrides,
+    ...overrides
   };
 }
 
@@ -46,7 +45,7 @@ function makeBuild(
   requestId: string,
   sourceId: string,
   phase = "BUILDING",
-  runtimeRevision: unknown = null,
+  runtimeRevision: unknown = null
 ) {
   return {
     api_version: API_VERSION,
@@ -66,10 +65,10 @@ function makeBuild(
       private_log_refs: [],
       private_evidence_ref: null,
       result: null,
-      error: phase === "FAILED" ? "sanitized build failure" : null,
+      error: phase === "FAILED" ? "sanitized build failure" : null
     },
     runtime_revision: runtimeRevision,
-    private_evidence: null,
+    private_evidence: null
   };
 }
 
@@ -84,23 +83,45 @@ interface Harness {
 }
 
 async function startHarness(
-  script: (request: ApplicationInvokeRequest) => ApplicationInvokeResponse | Promise<ApplicationInvokeResponse>,
+  script: (request: ApplicationInvokeRequest) => ApplicationInvokeResponse | Promise<ApplicationInvokeResponse>
 ): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "runx-env-v2-build-"));
   const { app, store } = createAdminServer({
     dbPath: join(dir, "admin.sqlite"),
     bootstrapPassword: "env-v2-password",
-    enableAdminWebJsonRoutes: true,
-    effectiveTenant: "default",
+    applicationAssertionSecret: "env-v2-assertion-channel-secret",
+
+    effectiveTenant: "default"
   });
   store.createUser("viewer-1", "viewer-password", "viewer", "default");
   const invoke = vi.fn(async (request: ApplicationInvokeRequest): Promise<ApplicationInvokeResponse> => script(request));
-  registerEnvironmentsV2Routes(app, createAdminAuthPolicy(store), { authority: { invoke } });
+  vi.stubGlobal("fetch", vi.fn(async (_input: unknown, init?: RequestInit) => {
+    const envelope = JSON.parse(String(init?.body)) as {
+      assertion: { payload: { operation_key: string } };
+      principal: { tenant: string; role: string; subject?: unknown };
+      request: { method: string; path: string; body?: string };
+      query?: string;
+    };
+    const result = await invoke({
+      method: envelope.request.method as "GET" | "POST",
+      path: envelope.request.path,
+      body: envelope.request.body,
+      query: envelope.query,
+      operationKey: envelope.assertion.payload.operation_key,
+      effectiveTenant: envelope.principal.tenant,
+      principal: {
+        role: envelope.principal.role as "viewer" | "operator" | "admin",
+        tenant: envelope.principal.tenant,
+        subject: envelope.principal.subject as { kind: "user"; subject_id: string; username?: string | null },
+      },
+    });
+    return new Response(JSON.stringify(result.body), { status: result.status, headers: { "content-type": "application/json" } });
+  }));
   await app.ready();
   const login = async (username: string, password: string) => {
     const response = await app.inject({
       method: "POST", url: "/api/v2/admin/login", headers: { origin: "http://localhost:80" },
-      payload: { username, password },
+      payload: { username, password }
     });
     expect(response.statusCode).toBe(200);
     return String(response.headers["set-cookie"]).split(";")[0]!;
@@ -133,9 +154,9 @@ describe("SEP04-B build context/create/status parity", () => {
               context_ref: CONTEXT_REF,
               context_hash: CONTEXT_HASH,
               uploaded_by: applicationPrincipalSubjectRef(request.principal.subject),
-              dockerfile_path: "Dockerfile",
-            },
-          },
+              dockerfile_path: "Dockerfile"
+            }
+          }
         };
       }
       if (request.path === "/api/v1/builds" && request.method === "POST") {
@@ -150,7 +171,7 @@ describe("SEP04-B build context/create/status parity", () => {
       }
       return {
         status: 503,
-        body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } },
+        body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } }
       };
     });
     try {
@@ -162,16 +183,16 @@ describe("SEP04-B build context/create/status parity", () => {
         source_revision: "src-rev-1",
         platform: "linux/amd64",
         target: "",
-        args: "PUBLIC_VALUE=visible",
+        args: "PUBLIC_VALUE=visible"
       };
       const viewer = await h.app.inject({
         method: "POST", url: "/api/v2/admin/environments/builds/context",
-        headers: { cookie: h.viewerCookie }, payload: base,
+        headers: { cookie: h.viewerCookie }, payload: base
       });
       expect(viewer.statusCode).toBe(403);
       const noCsrf = await h.app.inject({
         method: "POST", url: "/api/v2/admin/environments/builds/context",
-        headers: { cookie: h.cookie }, payload: { ...base, _csrf: undefined },
+        headers: { cookie: h.cookie }, payload: { ...base, _csrf: undefined }
       });
       expect(noCsrf.statusCode).toBe(403);
       expect(h.invoke).not.toHaveBeenCalled();
@@ -184,20 +205,20 @@ describe("SEP04-B build context/create/status parity", () => {
           revision: "environment-build-json-v1",
           context_b64: CONTEXT_B64,
           dockerfile_path: "Dockerfile",
-          source_revision: "src-rev-1",
-        },
+          source_revision: "src-rev-1"
+        }
       });
       expect(uploaded.statusCode).toBe(200);
       expect(uploaded.json()).toMatchObject({
         ok: true, uploaded: true, context_ref: CONTEXT_REF, context_hash: CONTEXT_HASH,
-        uploaded_by: "user:1", dockerfile_path: "Dockerfile",
+        uploaded_by: "user:1", dockerfile_path: "Dockerfile"
       });
       const uploadAuthority = JSON.parse((h.invoke.mock.calls[0]![0] as ApplicationInvokeRequest).body ?? "{}");
       expect(uploadAuthority).toEqual({
         api_version: API_VERSION,
         context_b64: CONTEXT_B64,
         dockerfile_path: "Dockerfile",
-        source_revision: "src-rev-1",
+        source_revision: "src-rev-1"
       });
 
       const buildPayload = {
@@ -210,21 +231,21 @@ describe("SEP04-B build context/create/status parity", () => {
         source_revision: "src-rev-1",
         platform: "linux/amd64",
         target: "",
-        args: "PUBLIC_VALUE=visible",
+        args: "PUBLIC_VALUE=visible"
       };
       const created = await h.app.inject({
         method: "POST", url: "/api/v2/admin/environments/builds",
-        headers: { cookie: h.cookie }, payload: buildPayload,
+        headers: { cookie: h.cookie }, payload: buildPayload
       });
       expect(created.statusCode).toBe(200);
       expect(created.json()).toMatchObject({
         ok: true,
         operation: { build_id: "build-1", phase: "BUILDING" },
-        runtime_revision: null,
+        runtime_revision: null
       });
       const replay = await h.app.inject({
         method: "POST", url: "/api/v2/admin/environments/builds",
-        headers: { cookie: h.cookie }, payload: buildPayload,
+        headers: { cookie: h.cookie }, payload: buildPayload
       });
       expect(replay.statusCode).toBe(200);
       const buildCalls = h.invoke.mock.calls.filter((call) =>
@@ -236,12 +257,12 @@ describe("SEP04-B build context/create/status parity", () => {
       expect(firstBody.build.request_id).toBe(replayBody.build.request_id);
       expect(firstBody.build.source).toMatchObject({
         tenant: "default", context_ref: CONTEXT_REF, context_hash: CONTEXT_HASH,
-        uploaded_by: "user:1", source_revision: "src-rev-1",
+        uploaded_by: "user:1", source_revision: "src-rev-1"
       });
       expect(firstBody.build.secrets).toEqual([]);
 
       const status = await h.app.inject({
-        method: "GET", url: "/api/v2/admin/environments/builds/build-1", headers: { cookie: h.viewerCookie },
+        method: "GET", url: "/api/v2/admin/environments/builds/build-1", headers: { cookie: h.viewerCookie }
       });
       expect(status.statusCode).toBe(200);
       expect(status.json().operation).toMatchObject({ build_id: "build-1", phase: "BUILDING" });
@@ -268,7 +289,7 @@ describe("SEP04-B build context/create/status parity", () => {
       }
       return {
         status: 503,
-        body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } },
+        body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } }
       };
     });
     try {
@@ -277,15 +298,15 @@ describe("SEP04-B build context/create/status parity", () => {
         context_ref: "build-contexts/tenants/foreign/sha256/" + CONTEXT_HASH + "/context.bin",
         context_hash: CONTEXT_HASH,
         uploaded_by: "user:1",
-        dockerfile_path: "Dockerfile",
+        dockerfile_path: "Dockerfile"
       };
       const foreignUpload = await h.app.inject({
         method: "POST", url: "/api/v2/admin/environments/builds/context",
         headers: { cookie: h.cookie },
         payload: {
           _csrf: h.csrf, revision: "environment-build-json-v1",
-          context_b64: CONTEXT_B64, dockerfile_path: "Dockerfile",
-        },
+          context_b64: CONTEXT_B64, dockerfile_path: "Dockerfile"
+        }
       });
       expect(foreignUpload.statusCode).toBe(503);
       expect(foreignUpload.json().error.code).toBe("object_mismatch");
@@ -297,8 +318,8 @@ describe("SEP04-B build context/create/status parity", () => {
         payload: {
           _csrf: h.csrf, revision: "environment-build-json-v1",
           context_ref: CONTEXT_REF, context_hash: CONTEXT_HASH, uploaded_by: "user:2",
-          dockerfile_path: "Dockerfile", platform: "linux/amd64", args: "",
-        },
+          dockerfile_path: "Dockerfile", platform: "linux/amd64", args: ""
+        }
       });
       expect(forgedContext.statusCode).toBe(403);
       expect(forgedContext.json().error.code).toBe("build_context_binding_mismatch");
@@ -311,8 +332,8 @@ describe("SEP04-B build context/create/status parity", () => {
         payload: {
           _csrf: h.csrf, revision: "environment-build-json-v1",
           context_ref: CONTEXT_REF, context_hash: CONTEXT_HASH, uploaded_by: "user:1",
-          dockerfile_path: "Dockerfile", platform: "linux/amd64", args: "",
-        },
+          dockerfile_path: "Dockerfile", platform: "linux/amd64", args: ""
+        }
       });
       expect(mismatchedCreate.statusCode).toBe(503);
       expect(mismatchedCreate.json().error.code).toBe("object_mismatch");
@@ -320,7 +341,7 @@ describe("SEP04-B build context/create/status parity", () => {
 
       buildResult = makeBuild("build-other", "request-1", "source-1");
       const mismatchedPoll = await h.app.inject({
-        method: "GET", url: "/api/v2/admin/environments/builds/build-1", headers: { cookie: h.cookie },
+        method: "GET", url: "/api/v2/admin/environments/builds/build-1", headers: { cookie: h.cookie }
       });
       expect(mismatchedPoll.statusCode).toBe(503);
       expect(mismatchedPoll.json().error.code).toBe("object_mismatch");
@@ -329,7 +350,7 @@ describe("SEP04-B build context/create/status parity", () => {
       buildResult = makeBuild("build-1", "request-1", "source-1");
       (buildResult as { operation: { private_log_refs: string[] } }).operation.private_log_refs = [secretUrl];
       const leakedEvidence = await h.app.inject({
-        method: "GET", url: "/api/v2/admin/environments/builds/build-1", headers: { cookie: h.cookie },
+        method: "GET", url: "/api/v2/admin/environments/builds/build-1", headers: { cookie: h.cookie }
       });
       expect(leakedEvidence.statusCode).toBe(503);
       expect(leakedEvidence.json().error.code).toBe("invalid_authority_response");
@@ -341,8 +362,8 @@ describe("SEP04-B build context/create/status parity", () => {
         payload: {
           _csrf: h.csrf, revision: "environment-build-json-v1",
           context_ref: CONTEXT_REF, context_hash: CONTEXT_HASH, uploaded_by: "user:1",
-          dockerfile_path: "Dockerfile", platform: "linux/amd64", args: "NOT AN ASSIGNMENT",
-        },
+          dockerfile_path: "Dockerfile", platform: "linux/amd64", args: "NOT AN ASSIGNMENT"
+        }
       });
       expect(invalidArgs.statusCode).toBe(422);
       expect(invalidArgs.json().error.code).toBe("invalid_build_args");
@@ -365,7 +386,7 @@ describe("SEP04-B build runtime revision identity and publication readiness", ()
           body.build.request_id,
           body.build.source.source_id,
           "PUBLISHED",
-          makeRuntimeRevision({ source_id: body.build.source.source_id, build_id: "build-1" }),
+          makeRuntimeRevision({ source_id: body.build.source.source_id, build_id: "build-1" })
         );
         return { status: 200, body: { ok: true, result: latestBuild } };
       }
@@ -374,7 +395,7 @@ describe("SEP04-B build runtime revision identity and publication readiness", ()
       }
       return {
         status: 503,
-        body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } },
+        body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } }
       };
     });
     try {
@@ -390,8 +411,8 @@ describe("SEP04-B build runtime revision identity and publication readiness", ()
           uploaded_by: "user:1",
           dockerfile_path: "Dockerfile",
           platform: "linux/amd64",
-          args: "",
-        },
+          args: ""
+        }
       });
       expect(created.statusCode, JSON.stringify(created.json())).toBe(200);
       expect(created.json().runtime_revision).toMatchObject({
@@ -399,13 +420,13 @@ describe("SEP04-B build runtime revision identity and publication readiness", ()
         tenant: "default",
         source_kind: "dockerfile",
         build_id: "build-1",
-        publication: { complete: true, platform_verified: true },
+        publication: { complete: true, platform_verified: true }
       });
 
       const read = () => h.app.inject({
         method: "GET",
         url: "/api/v2/admin/environments/builds/build-1",
-        headers: { cookie: h.viewerCookie },
+        headers: { cookie: h.viewerCookie }
       });
       const valid = await read();
       expect(valid.statusCode).toBe(200);
@@ -431,7 +452,7 @@ describe("SEP04-B build runtime revision identity and publication readiness", ()
       ]) {
         latestBuild = {
           ...original,
-          runtime_revision: { ...revision, publication },
+          runtime_revision: { ...revision, publication }
         };
         const unready = await read();
         expect(unready.statusCode).toBe(200);
@@ -441,7 +462,7 @@ describe("SEP04-B build runtime revision identity and publication readiness", ()
       latestBuild = {
         ...original,
         operation: { ...original.operation, phase: "BUILDING" },
-        runtime_revision: revision,
+        runtime_revision: revision
       };
       const notPublished = await read();
       expect(notPublished.statusCode).toBe(200);
@@ -459,7 +480,7 @@ describe("SEP04-B build context HTTP ingress bound", () => {
       if (request.path !== "/api/v1/builds/context") {
         return {
           status: 503,
-          body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } },
+          body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } }
         };
       }
       const body = JSON.parse(request.body ?? "{}") as { dockerfile_path: string; context_b64: string };
@@ -472,9 +493,9 @@ describe("SEP04-B build context HTTP ingress bound", () => {
             context_ref: `build-contexts/tenants/default/sha256/${hash}/context.bin`,
             context_hash: hash,
             uploaded_by: applicationPrincipalSubjectRef(request.principal.subject),
-            dockerfile_path: body.dockerfile_path,
-          },
-        },
+            dockerfile_path: body.dockerfile_path
+          }
+        }
       };
     });
     try {
@@ -488,8 +509,8 @@ describe("SEP04-B build context HTTP ingress bound", () => {
           revision: "environment-build-json-v1",
           context_b64: contextB64,
           dockerfile_path: "Dockerfile",
-          source_revision: "large-context-test",
-        },
+          source_revision: "large-context-test"
+        }
       });
       expect(response.statusCode, JSON.stringify(response.json())).toBe(200);
       expect(response.json()).toMatchObject({ ok: true, uploaded: true, context_hash: hash });

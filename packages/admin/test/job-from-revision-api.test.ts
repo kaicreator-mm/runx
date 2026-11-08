@@ -9,12 +9,12 @@ import {
   jobFromRevisionIntentFingerprint,
   parseJobFromRevisionRequest,
   sha256Hex,
-  isApplicationAssertionFresh,
+  isApplicationAssertionFresh
 } from "@ecf/contracts";
 import {
   applicationAssertionProof,
   signApplicationAssertion,
-  type ApplicationAuthContext,
+  type ApplicationAuthContext
 } from "../src/application-api.ts";
 import {
   ADMIN_JFR_API_PATH,
@@ -22,7 +22,7 @@ import {
   CP_JFR_OPERATION_KEY,
   createAdminJobFromRevisionFacade,
   type AdminJfrRequest,
-  type TrustedAdminAuth,
+  type TrustedAdminAuth
 } from "../src/job-from-revision-api.ts";
 
 const SECRET = "a01-real-subject-hmac-secret-1234567890";
@@ -41,26 +41,26 @@ function rawWorkload(extra: Record<string, unknown> = {}): Record<string, unknow
       timeout_seconds: 900,
       side_effects: "none",
       env: { CI: "1" },
-      workdir: null,
+      workdir: null
     },
-    ...extra,
+    ...extra
   };
 }
 
 function auth(
   role: "viewer" | "operator" | "admin" = "operator",
   via: "session" | "token" = "session",
-  tenant = TENANT,
+  tenant = TENANT
 ): TrustedAdminAuth {
   return {
     user: {
       id: 42,
       username: via === "token" ? "token:a01-bot" : "a01-operator",
       role,
-      tenant,
+      tenant
     },
     via,
-    csrf: via === "session" ? "real-session-csrf" : "",
+    csrf: via === "session" ? "real-session-csrf" : ""
   };
 }
 
@@ -74,7 +74,7 @@ function cpAccepted(request = rawWorkload()) {
     job_id: "job-a01-accepted",
     fingerprint: jobFromRevisionIntentFingerprint(parsed.request),
     created: true,
-    accepted_at: NOW,
+    accepted_at: NOW
   };
 }
 
@@ -86,14 +86,14 @@ function req(options: Partial<AdminJfrRequest> = {}): AdminJfrRequest {
     body: { ...rawWorkload(), _csrf: "real-session-csrf" },
     query: {},
     csrfVerified: true,
-    ...options,
+    ...options
   };
 }
 
 function fixture(
   cpResponse: unknown = { ok: true, result: cpAccepted() },
   status = 200,
-  options: { channelSecret?: string | null; effectiveTenant?: string; throwFetch?: boolean } = {},
+  options: { channelSecret?: string | null; effectiveTenant?: string; throwFetch?: boolean } = {}
 ) {
   const calls: { url: string; init: RequestInit }[] = [];
   const transport = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -101,7 +101,7 @@ function fixture(
     if (options.throwFetch) throw new Error("private CP hostname or leaked credential");
     return new Response(JSON.stringify(cpResponse), {
       status,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" }
     });
   }) as unknown as typeof fetch;
   const facade = createAdminJobFromRevisionFacade({
@@ -109,9 +109,9 @@ function fixture(
     controlPlaneUrl: "http://internal-cp:8787/",
     channel: {
       secret: options.channelSecret === undefined ? SECRET : options.channelSecret,
-      now: () => NOW,
+      now: () => NOW
     },
-    fetchImpl: transport,
+    fetchImpl: transport
   });
   return { calls, facade };
 }
@@ -121,20 +121,20 @@ describe("API002-P2-320 — signer/verifier clock precision", () => {
     const principal = {
       subject: { kind: "user" as const, subject_id: "42", username: "clock-operator" },
       role: "operator" as const,
-      tenant: TENANT,
+      tenant: TENANT
     };
     const assertion = signApplicationAssertion({
       channel: {
         secret: SECRET,
         now: () => "2026-10-11T09:30:00.987Z",
-        ttlSeconds: 120,
+        ttlSeconds: 120
       },
       principal,
       effectiveTenant: TENANT,
       method: "POST",
       path: CP_JFR_INVOKE_PATH,
       body: JSON.stringify(rawWorkload()),
-      operationKey: CP_JFR_OPERATION_KEY,
+      operationKey: CP_JFR_OPERATION_KEY
     });
 
     expect(assertion.payload.issued_at).toBe("2026-10-11T09:30:00.000Z");

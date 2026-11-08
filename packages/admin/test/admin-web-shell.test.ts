@@ -40,18 +40,17 @@ describe("Admin-Web production shell composition", () => {
       dbPath: join(dir, "admin.sqlite"),
       bootstrapPassword: "test-password",
       effectiveTenant: "default",
-      enableAdminWebJsonRoutes: true,
-      enableAdminWebShell: true,
-      adminWebDistDir: dist,
+
+      adminWebDistDir: dist
     });
     await app.ready();
     try {
       const routes = registeredRoutes(app);
       const dispositionSource = readFileSync(
-        new URL("../../admin-web/src/legacy-route-dispositions.ts", import.meta.url), "utf8",
+        new URL("../../admin-web/src/legacy-route-dispositions.ts", import.meta.url), "utf8"
       );
       const dispositionEntries = [...dispositionSource.matchAll(
-        /^\s*"((?:GET|POST) [^"]+)":\s*(ui|preserved|compatibility)\(/gm,
+        /^\s*"((?:GET|POST) [^"]+)":\s*(ui|preserved|compatibility)\(/gm
       )].map((match) => ({ route: match[1] as string, kind: match[2] as string }));
       expect(dispositionEntries).toHaveLength(98);
       const compatibilityJsonGets = new Set(["GET /market", "GET /nodes", "GET /selftest"]);
@@ -86,13 +85,13 @@ describe("Admin-Web production shell composition", () => {
       const login = await app.inject({
         method: "POST", url: "/api/v2/admin/login",
         headers: { origin: "http://localhost:80" },
-        payload: { username: "admin", password: "test-password" },
+        payload: { username: "admin", password: "test-password" }
       });
       const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
 
       const browserRoute = await app.inject({
         method: "GET", url: "/jobs",
-        headers: { cookie, accept: "text/html" },
+        headers: { cookie, accept: "text/html" }
       });
       expect(browserRoute.statusCode).toBe(200);
       expect(browserRoute.headers["content-type"]).toContain("text/html");
@@ -104,7 +103,7 @@ describe("Admin-Web production shell composition", () => {
 
       const asset = await app.inject({
         method: "GET", url: "/main.js",
-        headers: { cookie, accept: "text/javascript" },
+        headers: { cookie, accept: "text/javascript" }
       });
       expect(asset.statusCode).toBe(200);
       expect(asset.headers["content-type"]).toContain("text/javascript");
@@ -112,20 +111,20 @@ describe("Admin-Web production shell composition", () => {
 
       const bootstrap = await app.inject({
         method: "GET", url: "/api/v2/admin/bootstrap",
-        headers: { cookie, accept: "text/html" },
+        headers: { cookie, accept: "text/html" }
       });
       expect(bootstrap.statusCode).toBe(200);
       expect(bootstrap.json()).toMatchObject({ ok: true, session: true });
 
       const apiRoot = await app.inject({
-        method: "GET", url: "/api", headers: { cookie, accept: "text/html" },
+        method: "GET", url: "/api", headers: { cookie, accept: "text/html" }
       });
       expect(apiRoot.headers["content-type"]).toContain("application/json");
       expect(apiRoot.body).not.toContain('id="admin-web-shell"');
 
       const unknownApi = await app.inject({
         method: "GET", url: "/api/v2/admin/not-a-real-endpoint",
-        headers: { cookie, accept: "text/html" },
+        headers: { cookie, accept: "text/html" }
       });
       expect(unknownApi.statusCode).toBe(404);
       expect(unknownApi.headers["content-type"]).toContain("application/json");
@@ -137,7 +136,7 @@ describe("Admin-Web production shell composition", () => {
         "/images/rev-1", "/instances/i-1", "/reports/report.json",
       ]) {
         const deepLink = await app.inject({
-          method: "GET", url: path, headers: { cookie, accept: "text/html" },
+          method: "GET", url: path, headers: { cookie, accept: "text/html" }
         });
         expect(deepLink.statusCode, path).toBe(200);
         expect(deepLink.body, path).toContain('id="admin-web-shell"');
@@ -146,7 +145,7 @@ describe("Admin-Web production shell composition", () => {
       for (const path of ["/market", "/nodes", "/selftest"]) {
         const browserCompatibilityRoute = await app.inject({
           method: "GET", url: path,
-          headers: { cookie, accept: "text/html" },
+          headers: { cookie, accept: "text/html" }
         });
         expect(browserCompatibilityRoute.statusCode, path).toBe(200);
         expect(browserCompatibilityRoute.body, path).toContain('id="admin-web-shell"');
@@ -154,28 +153,28 @@ describe("Admin-Web production shell composition", () => {
 
       const marketJson = await app.inject({
         method: "GET", url: "/market",
-        headers: { cookie, accept: "application/json" },
+        headers: { cookie, accept: "application/json" }
       });
       expect(marketJson.statusCode).toBe(200);
       expect(marketJson.json()).toMatchObject({ ok: true, available: false, status: null });
 
       const nodesJson = await app.inject({
         method: "GET", url: "/nodes",
-        headers: { cookie, accept: "application/json" },
+        headers: { cookie, accept: "application/json" }
       });
       expect(nodesJson.statusCode).toBe(200);
       expect(nodesJson.json()).toMatchObject({ ok: true, available: false, nodes: null });
 
       const selftestJson = await app.inject({
         method: "GET", url: "/selftest",
-        headers: { cookie, accept: "application/json" },
+        headers: { cookie, accept: "application/json" }
       });
       expect(selftestJson.statusCode).toBe(200);
       expect(selftestJson.json()).toEqual({ ok: true, available: false });
 
       const unknownRoute = await app.inject({
         method: "GET", url: "/not-a-real-page",
-        headers: { cookie, accept: "text/html" },
+        headers: { cookie, accept: "text/html" }
       });
       expect(unknownRoute.statusCode).toBe(200);
       expect(unknownRoute.body).toContain('id="admin-web-shell"');
@@ -192,19 +191,60 @@ describe("Admin-Web production shell composition", () => {
       dbPath: join(dir, "admin.sqlite"),
       bootstrapPassword: "test-password",
       effectiveTenant: "default",
-      enableAdminWebJsonRoutes: true,
-      enableAdminWebShell: true,
-      adminWebDistDir: join(dir, "missing-dist"),
+
+      adminWebDistDir: join(dir, "missing-dist")
     });
     await app.ready();
     try {
       const response = await app.inject({ method: "GET", url: "/jobs", headers: { accept: "text/html" } });
       expect(response.statusCode).toBe(503);
       expect(response.json()).toMatchObject({ ok: false, error: { code: "admin_web_build_missing" } });
+      const headMissing = await app.inject({ method: "HEAD", url: "/jobs", headers: { accept: "text/html" } });
+      expect(headMissing.statusCode).toBe(503);
     } finally {
       store.close();
       await app.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("answers HEAD for shell and static assets with headers and no body (P2)", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "runx-admin-web-head-"));
+    const dist = join(dir, "dist");
+    mkdirSync(dist, { recursive: true });
+    writeFileSync(join(dist, "index.html"), "<!doctype html><main id=\"admin-web-shell\"></main>");
+    writeFileSync(join(dist, "main.js"), "export const adminWebShell = true;");
+    const { app, store } = createAdminServer({
+      dbPath: join(dir, "admin.sqlite"),
+      bootstrapPassword: "test-password",
+      effectiveTenant: "default",
+      adminWebDistDir: dist,
+    });
+    await app.ready();
+    try {
+      for (const path of ["/", "/jobs", "/environments", "/login", "/not-a-real-page"]) {
+        const h = await app.inject({ method: "HEAD", url: path, headers: { accept: "text/html" } });
+        expect(h.statusCode, path).toBe(200);
+        expect(h.headers["content-type"], path).toContain("text/html");
+        expect(h.headers["cache-control"], path).toBe("no-store");
+        expect(h.headers["content-security-policy"], path).toContain("default-src 'self'");
+        expect(h.body, path).toBe("");
+        const get = await app.inject({ method: "GET", url: path, headers: { accept: "text/html" } });
+        expect(get.headers["content-length"]).toBe(String(Buffer.byteLength(get.body)));
+      }
+      const asset = await app.inject({ method: "HEAD", url: "/main.js", headers: { accept: "text/javascript" } });
+      expect(asset.statusCode).toBe(200);
+      expect(asset.headers["content-type"]).toContain("text/javascript");
+      expect(asset.body).toBe("");
+      const api = await app.inject({ method: "HEAD", url: "/api/v2/admin/no-such", headers: { accept: "application/json" } });
+      expect(api.statusCode).toBe(404);
+      expect(api.headers["content-type"]).toContain("application/json");
+      expect(api.body).toBe("");
+    } finally {
+      store.close();
+      await app.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
 });

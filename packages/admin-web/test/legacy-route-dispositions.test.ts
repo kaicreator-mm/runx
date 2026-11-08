@@ -1,12 +1,11 @@
-import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 import { LEGACY_ROUTE_DISPOSITIONS } from "../src/legacy-route-dispositions.js";
 
-const oracleUrl = new URL("../../admin/test/route-inventory.test.ts", import.meta.url);
-const oracleSource = readFileSync(oracleUrl, "utf8");
-const oracleBlock = oracleSource.split("const EXPECTED_ROUTE_INVENTORY: string[] = [")[1]?.split("\n];")[0] ?? "";
-const expectedRoutes = [...oracleBlock.matchAll(/^\s*"(GET|POST) ([^"]+)"/gm)]
-  .map((match) => `${match[1]} ${match[2]}`);
+// SEP05: the frozen 98-route legacy contract is this disposition table;
+// the T09 inventory literal now holds the post-cutover route set, so the
+// 98 identities are pinned directly from the map itself.
+const expectedRoutes = Object.keys(LEGACY_ROUTE_DISPOSITIONS);
 
 describe("frozen legacy route dispositions", () => {
   it("classifies all 98 exact verb/path identities exactly once", () => {

@@ -8,7 +8,7 @@ describe("CQ08 configured HTTP listener reachability", () => {
   it("returns UNKNOWN without a configured endpoint and never fetches", async () => {
     const fetchImpl = vi.fn(async () => new Response("", { status: 200 })) as unknown as typeof fetch;
     expect(await probeHttpListener(null, { fetchImpl })).toEqual({
-      state: "unknown", httpStatus: null, latencyMs: null,
+      state: "unknown", httpStatus: null, latencyMs: null
     });
     expect(await probeHttpListener("", { fetchImpl })).toMatchObject({ state: "unknown" });
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -25,7 +25,7 @@ describe("CQ08 configured HTTP listener reachability", () => {
     let cancelled = false;
     const body = new ReadableStream({
       pull() { /* stream remains open until cancelled */ },
-      cancel() { cancelled = true; },
+      cancel() { cancelled = true; }
     });
     const fetchImpl = vi.fn(async () => new Response(body, { status: 400 })) as unknown as typeof fetch;
     const result = await probeHttpListener("http://127.0.0.1:3128/", { fetchImpl });

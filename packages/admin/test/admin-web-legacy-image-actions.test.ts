@@ -9,14 +9,14 @@ const leases = {
     {
       lease_id: "lease-owned", state: "Active", provider: "aliyun",
       resource_class: "ecs", resource_id: "i-owned", region: "ap-southeast-1",
-      tenant: "default",
+      tenant: "default"
     },
     {
       lease_id: "lease-foreign", state: "Active", provider: "aliyun",
       resource_class: "ecs", resource_id: "i-foreign", region: "ap-southeast-1",
-      tenant: "tenant-other",
+      tenant: "tenant-other"
     },
-  ],
+  ]
 };
 
 afterEach(() => vi.unstubAllGlobals());
@@ -26,11 +26,11 @@ async function startHarness() {
   const cpFetch = vi.fn(async (input: string | URL | Request) => {
     if (String(input).endsWith("/v1/leases")) {
       return new Response(JSON.stringify(leases), {
-        status: 200, headers: { "content-type": "application/json" },
+        status: 200, headers: { "content-type": "application/json" }
       });
     }
     return new Response(JSON.stringify({ error: { code: "not_found" } }), {
-      status: 404, headers: { "content-type": "application/json" },
+      status: 404, headers: { "content-type": "application/json" }
     });
   });
   vi.stubGlobal("fetch", cpFetch);
@@ -44,7 +44,7 @@ async function startHarness() {
   }) => ({ id: "bake-created", ...input, state: "creating" as const, error: null }));
   const register = vi.fn(() => ({
     revision_id: "rev-created", created_at: "2026-11-05T00:00:00.000Z",
-    build_source: "register", notes: "", images: [],
+    build_source: "register", notes: "", images: []
   }));
   const nodeImages = {
     revisions: () => [],
@@ -52,16 +52,16 @@ async function startHarness() {
     builds: () => [],
     register,
     buildFromInstance,
-    bakeFull,
+    bakeFull
   };
   const { app, store } = createAdminServer({
     dbPath: join(dir, "admin.sqlite"),
     bootstrapPassword: "test-password",
     effectiveTenant: "default",
-    enableAdminWebJsonRoutes: true,
+
   }, {
     nodeImages,
-    providers: [{ name: "aliyun", real: true }],
+    providers: [{ name: "aliyun", real: true }]
   } as never);
   store.createUser("viewer-1", "viewer-password", "viewer", "default");
   await app.ready();
@@ -69,14 +69,14 @@ async function startHarness() {
     const response = await app.inject({
       method: "POST", url: "/api/v2/admin/login",
       headers: { origin: "http://localhost:80" },
-      payload: { username, password },
+      payload: { username, password }
     });
     return String(response.headers["set-cookie"]).split(";")[0]!;
   };
   const cookie = await login("admin", "test-password");
   const viewerCookie = await login("viewer-1", "viewer-password");
   const bootstrap = await app.inject({
-    method: "GET", url: "/api/v2/admin/bootstrap", headers: { cookie },
+    method: "GET", url: "/api/v2/admin/bootstrap", headers: { cookie }
   });
   return {
     app, store, dir, cookie, viewerCookie, csrf: bootstrap.json().csrfToken as string,
@@ -85,7 +85,7 @@ async function startHarness() {
       store.close();
       await app.close();
       rmSync(dir, { recursive: true, force: true });
-    },
+    }
   };
 }
 
@@ -96,27 +96,27 @@ describe("legacy image build/bake compatibility actions", () => {
       const headers = { cookie: h.cookie, origin: "http://localhost:80" };
       const unconfigured = await h.app.inject({
         method: "POST", url: "/images/register", headers,
-        payload: { _csrf: h.csrf, provider: "other", region: "ap-southeast-1", image_id: "img-test" },
+        payload: { _csrf: h.csrf, provider: "other", region: "ap-southeast-1", image_id: "img-test" }
       });
       expect(unconfigured.statusCode).toBe(302);
       expect(h.register).not.toHaveBeenCalled();
 
       const malformed = await h.app.inject({
         method: "POST", url: "/images/register", headers,
-        payload: { _csrf: h.csrf, provider: "aliyun", region: "../foreign", image_id: "img-test" },
+        payload: { _csrf: h.csrf, provider: "aliyun", region: "../foreign", image_id: "img-test" }
       });
       expect(malformed.statusCode).toBe(302);
       expect(h.register).not.toHaveBeenCalled();
 
       const accepted = await h.app.inject({
         method: "POST", url: "/images/register", headers,
-        payload: { _csrf: h.csrf, provider: "aliyun", region: "ap-southeast-1", image_id: "img-test" },
+        payload: { _csrf: h.csrf, provider: "aliyun", region: "ap-southeast-1", image_id: "img-test" }
       });
       expect(accepted.statusCode).toBe(302);
       expect(String(accepted.headers.location)).toContain("ok=");
       expect(h.register).toHaveBeenCalledTimes(1);
       expect(h.register).toHaveBeenCalledWith({
-        provider: "aliyun", region: "ap-southeast-1", image_id: "img-test",
+        provider: "aliyun", region: "ap-southeast-1", image_id: "img-test"
       });
       expect(h.store.listAudit().map((entry) => entry.action)).toContain("image.register");
     } finally {
@@ -131,7 +131,7 @@ describe("legacy image build/bake compatibility actions", () => {
       const failedRegister = await h.app.inject({
         method: "POST", url: "/images/register",
         headers: { cookie: h.cookie, origin: "http://localhost:80" },
-        payload: { _csrf: h.csrf, provider: "aliyun", region: "ap-southeast-1", image_id: "img-test" },
+        payload: { _csrf: h.csrf, provider: "aliyun", region: "ap-southeast-1", image_id: "img-test" }
       });
       expect(failedRegister.statusCode).toBe(302);
       expect(String(failedRegister.headers.location)).not.toContain("image-register-secret");
@@ -142,7 +142,7 @@ describe("legacy image build/bake compatibility actions", () => {
       const unavailableLease = await h.app.inject({
         method: "POST", url: "/images/build",
         headers: { cookie: h.cookie, origin: "http://localhost:80" },
-        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" },
+        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" }
       });
       expect(unavailableLease.statusCode).toBe(302);
       expect(String(unavailableLease.headers.location)).not.toContain("cp-lease-secret");
@@ -160,7 +160,7 @@ describe("legacy image build/bake compatibility actions", () => {
       const noCsrf = await h.app.inject({
         method: "POST", url: "/images/build",
         headers: { cookie: h.cookie, origin: "http://localhost:80" },
-        payload: { instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" },
+        payload: { instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" }
       });
       expect(noCsrf.statusCode).toBe(403);
       expect(h.buildFromInstance).not.toHaveBeenCalled();
@@ -168,7 +168,7 @@ describe("legacy image build/bake compatibility actions", () => {
       const foreign = await h.app.inject({
         method: "POST", url: "/images/build",
         headers: { cookie: h.cookie, origin: "http://localhost:80" },
-        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-foreign", name: "ni-test" },
+        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-foreign", name: "ni-test" }
       });
       expect(foreign.statusCode).toBe(302);
       expect(String(foreign.headers.location)).toContain("err=");
@@ -177,7 +177,7 @@ describe("legacy image build/bake compatibility actions", () => {
       const absent = await h.app.inject({
         method: "POST", url: "/images/build",
         headers: { cookie: h.cookie, origin: "http://localhost:80" },
-        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-absent", name: "ni-test" },
+        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-absent", name: "ni-test" }
       });
       expect(absent.statusCode).toBe(302);
       expect(absent.headers.location).toBe(foreign.headers.location);
@@ -186,7 +186,7 @@ describe("legacy image build/bake compatibility actions", () => {
       const viewerBuild = await h.app.inject({
         method: "POST", url: "/images/build",
         headers: { cookie: h.viewerCookie, origin: "http://localhost:80" },
-        payload: { instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" },
+        payload: { instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" }
       });
       expect(viewerBuild.statusCode).toBe(403);
       expect(h.buildFromInstance).not.toHaveBeenCalled();
@@ -194,7 +194,7 @@ describe("legacy image build/bake compatibility actions", () => {
       const malformed = await h.app.inject({
         method: "POST", url: "/images/build",
         headers: { cookie: h.cookie, origin: "http://localhost:80" },
-        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-owned|extra", name: "ni-test" },
+        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-owned|extra", name: "ni-test" }
       });
       expect(malformed.statusCode).toBe(302);
       expect(h.buildFromInstance).not.toHaveBeenCalled();
@@ -203,7 +203,7 @@ describe("legacy image build/bake compatibility actions", () => {
       const uncertainBuild = await h.app.inject({
         method: "POST", url: "/images/build",
         headers: { cookie: h.cookie, origin: "http://localhost:80" },
-        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" },
+        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" }
       });
       expect(uncertainBuild.statusCode).toBe(302);
       expect(String(uncertainBuild.headers.location)).not.toContain("image-build-secret");
@@ -214,13 +214,13 @@ describe("legacy image build/bake compatibility actions", () => {
       const accepted = await h.app.inject({
         method: "POST", url: "/images/build",
         headers: { cookie: h.cookie, origin: "http://localhost:80" },
-        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" },
+        payload: { _csrf: h.csrf, instance: "aliyun|ap-southeast-1|i-owned", name: "ni-test" }
       });
       expect(accepted.statusCode).toBe(302);
       expect(String(accepted.headers.location)).toContain("ok=");
       expect(h.buildFromInstance).toHaveBeenCalledTimes(2);
       expect(h.buildFromInstance).toHaveBeenLastCalledWith({
-        provider: "aliyun", region: "ap-southeast-1", instance_id: "i-owned", name: "ni-test",
+        provider: "aliyun", region: "ap-southeast-1", instance_id: "i-owned", name: "ni-test"
       });
       expect(h.store.listAudit().map((entry) => entry.action)).toContain("image.build");
     } finally {
@@ -234,7 +234,7 @@ describe("legacy image build/bake compatibility actions", () => {
       const headers = { cookie: h.cookie, origin: "http://localhost:80" };
       const noCsrf = await h.app.inject({
         method: "POST", url: "/images/bake-full", headers,
-        payload: { provider: "aliyun", region: "ap-southeast-1", name: "ni-test", wait_minutes: "5" },
+        payload: { provider: "aliyun", region: "ap-southeast-1", name: "ni-test", wait_minutes: "5" }
       });
       expect(noCsrf.statusCode).toBe(403);
       expect(h.bakeFull).not.toHaveBeenCalled();
@@ -242,7 +242,7 @@ describe("legacy image build/bake compatibility actions", () => {
       const viewerBake = await h.app.inject({
         method: "POST", url: "/images/bake-full",
         headers: { cookie: h.viewerCookie, origin: "http://localhost:80" },
-        payload: { provider: "aliyun", region: "ap-southeast-1", name: "ni-test", wait_minutes: "5" },
+        payload: { provider: "aliyun", region: "ap-southeast-1", name: "ni-test", wait_minutes: "5" }
       });
       expect(viewerBake.statusCode).toBe(403);
       expect(h.bakeFull).not.toHaveBeenCalled();
@@ -250,7 +250,7 @@ describe("legacy image build/bake compatibility actions", () => {
       const fractional = await h.app.inject({
         method: "POST", url: "/images/bake-full", headers,
         payload: { _csrf: h.csrf, provider: "aliyun", region: "ap-southeast-1",
-          name: "ni-test", wait_minutes: "2.5" },
+          name: "ni-test", wait_minutes: "2.5" }
       });
       expect(fractional.statusCode).toBe(302);
       expect(h.bakeFull).not.toHaveBeenCalled();
@@ -258,7 +258,7 @@ describe("legacy image build/bake compatibility actions", () => {
       const unconfigured = await h.app.inject({
         method: "POST", url: "/images/bake-full", headers,
         payload: { _csrf: h.csrf, provider: "other", region: "ap-southeast-1",
-          name: "ni-test", wait_minutes: "5" },
+          name: "ni-test", wait_minutes: "5" }
       });
       expect(unconfigured.statusCode).toBe(302);
       expect(h.bakeFull).not.toHaveBeenCalled();
@@ -267,7 +267,7 @@ describe("legacy image build/bake compatibility actions", () => {
       const uncertainBake = await h.app.inject({
         method: "POST", url: "/images/bake-full", headers,
         payload: { _csrf: h.csrf, provider: "aliyun", region: "ap-southeast-1",
-          name: "ni-test", wait_minutes: "5" },
+          name: "ni-test", wait_minutes: "5" }
       });
       expect(uncertainBake.statusCode).toBe(302);
       expect(String(uncertainBake.headers.location)).not.toContain("image-bake-secret");
@@ -279,14 +279,14 @@ describe("legacy image build/bake compatibility actions", () => {
         method: "POST", url: "/images/bake-full", headers,
         payload: { _csrf: h.csrf, provider: "aliyun", region: "ap-southeast-1",
           zone: "ap-southeast-1a", name: "ni-test", script: "echo safe-fixture",
-          wait_minutes: "5" },
+          wait_minutes: "5" }
       });
       expect(accepted.statusCode).toBe(302);
       expect(String(accepted.headers.location)).toContain("ok=");
       expect(h.bakeFull).toHaveBeenCalledTimes(2);
       expect(h.bakeFull).toHaveBeenLastCalledWith({
         provider: "aliyun", region: "ap-southeast-1", zone: "ap-southeast-1a",
-        name: "ni-test", script: "echo safe-fixture", waitSeconds: 300,
+        name: "ni-test", script: "echo safe-fixture", waitSeconds: 300
       });
       expect(h.store.listAudit().map((entry) => entry.action)).toContain("image.bakeFull");
     } finally {

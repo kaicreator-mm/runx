@@ -42,7 +42,7 @@ describe("CQ06B domain-projector source extraction and single-owner facade",()=>
     const result=facade.projectReadOutcome({
       objectId:"probe",ownerDomain:"network",source:"gateway",tenant:"tenant-a",
       outcome:{kind:"ok",value:{healthy:true},observedAt:"2037-10-21T00:00:00.000Z"},
-      freshness:{now:"2026-10-21T00:00:00.000Z",maxAgeSeconds:60},
+      freshness:{now:"2026-10-21T00:00:00.000Z",maxAgeSeconds:60}
     });
     expect(result.state).toBe("unknown");
     expect(result.value).toBeNull();

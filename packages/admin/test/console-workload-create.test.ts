@@ -1,39 +1,48 @@
-/** U03 #283 — source-only SSR kernel + module route oracle matrix. */
-import Fastify from "fastify";
-import { describe, expect, it } from "vitest";
+/**
+ * U03 #283 — verified-READY workload creation oracles (SEP05 single-UI form).
+ *
+ * The SSR kernel was REMOVED in the cutover; the pure parsing/READY-truth
+ * helpers moved to src/ui/workload-create-form.ts and are still oracle-tested
+ * here unchanged. The W01 POST compatibility action (/workloads/new) is
+ * exercised end-to-end through createAdminServer with a stubbed control
+ * plane: role gates, CSRF, READY recheck, strict C01 body, idempotency and
+ * never-terminal acceptance are preserved; only the HTML rendering oracles
+ * were converted to redirect/JSON shell contracts (SSR pages no longer exist).
+ */
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   JOB_FROM_REVISION_CONTRACT_VERSION,
   jobFromRevisionIntentFingerprint,
-  parseJobFromRevisionRequest,
+  parseJobFromRevisionRequest
 } from "@ecf/contracts";
-import type { UiAuth, UiApiCall, UiPageContext } from "../src/ui/menu.ts";
+import { createAdminServer } from "../src/server.ts";
 import {
   ADMIN_JFR_PATH, WORKLOAD_CREATE_PATH,
-  parseWorkloadCreateForm, readVerifiedWorkloadRevision, renderWorkloadCreate,
-  verifiedReadyRevision, workloadCreateUiModule,
-} from "../src/ui/console-workload-create.ts";
+  parseWorkloadCreateForm, readVerifiedWorkloadRevision,
+  verifiedReadyRevision
+} from "../src/ui/workload-create-form.ts";
 
 const TENANT = "default";
 const FOREIGN = "tenant-foreign";
-const csrf = "u03-real-csrf";
 const now = "2026-10-11T10:30:00Z";
 const ownReady = {
   revision_id: "rev-u03-ready", tenant: TENANT, state: "READY",
   publication: { complete: true, platform_verified: true, verified_at: now },
-  repository: "example.invalid/private", manifest_digest: "sha256:" + "a".repeat(64),
+  repository: "example.invalid/private", manifest_digest: "sha256:" + "a".repeat(64)
 };
-const session: UiAuth = {
-  user: { id: 42, username: "operator", role: "operator", tenant: TENANT, created_at: now, disabled: false },
-  csrf, via: "session",
-};
+
+afterEach(() => vi.unstubAllGlobals());
 
 function goodForm(extra: Record<string, unknown> = {}) {
   return {
     revision_id: ownReady.revision_id,
     idempotency_key: "u03-keep-key-1",
     cpu: "2", memory_gib: "4", max_seconds: "900", timeout_seconds: "600",
-    argv: "node\n--version", _csrf: csrf,
-    ...extra,
+    argv: "node\n--version",
+    ...extra
   };
 }
 
@@ -48,7 +57,7 @@ function validAccepted(body: Record<string, unknown>, extras: Record<string, unk
     fingerprint: jobFromRevisionIntentFingerprint(parsed.request),
     created: true,
     accepted_at: now,
-    ...extras,
+    ...extras
   };
 }
 
@@ -72,7 +81,7 @@ describe("U03 verified readiness is always CP-derived, not browser asserted", ()
   });
   it("GET revision rejects untrusted revision-id paths without CP effects", async () => {
     const calls: string[] = [];
-    const api: UiApiCall = async (_method, url) => {
+    const api = async (_method: string, url: string) => {
       calls.push(url);
       return { status: 200, body: { runtime_revision: ownReady } };
     };
@@ -87,64 +96,6 @@ describe("U03 verified readiness is always CP-derived, not browser asserted", ()
   });
 });
 
-describe("U03 SSR form projection is escaped, bounded and role truthful", () => {
-  function render(role: string, ready: boolean) {
-    return renderWorkloadCreate({
-      role, revision: ready ? ownReady as never : null,
-      csrfFieldHtml: `<input type="hidden" name="_csrf" value="${csrf}">`,
-      form: {
-        revisionId: "rev-u03-ready", idempotencyKey: "ui-stable-123", cpu: "1",
-        memoryGiB: "2", maxSeconds: "600", timeoutSeconds: "600", argv: "node\n--version",
-      },
-    });
-  }
-  it("operator receives server-side POST and idempotency key; 390px-safe wrapping, no mandatory JS", () => {
-    const html = render("operator", true);
-    expect(html).toContain('method="post"');
-    expect(html).toContain('action="/workloads/new"');
-    expect(html).toContain('name="_csrf"');
-    expect(html).toContain('value="ui-stable-123"');
-    expect(html).toContain("flex-wrap:wrap");
-    expect(html).toContain('data-verified-ready="true"');
-    expect(html).not.toContain('name="tenant"');
-    expect(html).not.toContain('name="digest"');
-    expect(html).not.toContain('name="runtime"');
-    expect(html).toContain('href="/environments/new"');
-    expect(html).toContain('href="/jobs"');
-  });
-  it("viewer has zero submit control DOM (not merely hidden)", () => {
-    expect(render("viewer", true)).not.toContain('data-ssr-workload-form');
-    expect(render("viewer", true)).not.toContain('button type="submit">提交负载');
-  });
-  it("unready revision disables all mutation controls", () => {
-    expect(render("operator", false)).not.toContain('data-ssr-workload-form');
-    expect(render("operator", false)).toContain('data-verified-ready="false"');
-  });
-  it("does not echo revision/image/secret values as active HTML", () => {
-    const html = renderWorkloadCreate({
-      role: "operator", csrfFieldHtml: "", revision: ownReady as never,
-      form: { revisionId: 'rev-x"><script>alert(1)</script>', idempotencyKey: "x<svg>", cpu: "1",
-        memoryGiB: "2", maxSeconds: "600", timeoutSeconds: "600", argv: 'node\n"><img src=x onerror=alert(1)>' },
-    });
-    expect(html).not.toContain("<script>");
-    expect(html).not.toContain("<svg>");
-    expect(html).not.toContain("<img");
-    expect(html).toContain("&lt;svg&gt;");
-  });
-  it("accepted A01 Job is Queued, never terminal or background-finished", () => {
-    const html = renderWorkloadCreate({
-      role: "operator", csrfFieldHtml: "", revision: ownReady as never,
-      form: { revisionId: ownReady.revision_id, idempotencyKey: "key", cpu: "1", memoryGiB: "2",
-        maxSeconds: "600", timeoutSeconds: "600", argv: "node" },
-      accepted: { jobId: "job-ok", created: false, idempotencyKey: "key" },
-    });
-    expect(html).toContain('data-job-state="Queued"');
-    expect(html).toContain('data-job-terminal="false"');
-    expect(html).toContain("原负载");
-    expect(html).not.toContain('data-job-terminal="true"');
-  });
-});
-
 describe("U03 workload input contract", () => {
   it("returns exactly strict C01 compute/execution intent with no raw OCI authority", () => {
     const parsed = parseWorkloadCreateForm(goodForm());
@@ -152,7 +103,7 @@ describe("U03 workload input contract", () => {
     if (!parsed.ok) return;
     expect(parsed.request["revision_id"]).toBe(ownReady.revision_id);
     expect(parsed.request["execution"]).toMatchObject({
-      command: ["node", "--version"], side_effects: "none",
+      command: ["node", "--version"], side_effects: "none"
     });
     expect(Object.keys(parsed.request)).not.toContain("tenant");
     expect(Object.keys(parsed.request)).not.toContain("digest");
@@ -170,104 +121,141 @@ describe("U03 workload input contract", () => {
   });
 });
 
-function harness(options: {
+/** Compat-POST harness: real createAdminServer, stubbed control-plane fetch. */
+async function harness(options: {
   role?: "viewer" | "operator" | "admin";
+  password?: string;
   revision?: Record<string, unknown>;
   cpDown?: boolean;
   accept?: boolean;
 } = {}) {
-  const app = Fastify();
-  const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
-  const actor: UiAuth = { ...session, user: { ...session.user, role: options.role ?? "operator" } };
-  const api: UiApiCall = async (method, url, body) => {
-    calls.push({ method, url, body });
-    if (options.cpDown) return { status: 503, body: { ok: false, error: { code: "unavailable" } } };
-    if (method === "GET") return {
-      status: 200, body: { runtime_revision: options.revision ?? ownReady },
-    };
-    if (method === "POST" && url === ADMIN_JFR_PATH) {
-      return options.accept === false
-        ? { status: 409, body: { ok: false, error: { code: "conflict" } } }
-        : { status: 202, body: { ok: true, result: validAccepted(body ?? {}) } };
-    }
-    return { status: 500, body: {} };
-  };
-  const ctx: UiPageContext = {
-    app,
-    page: (_auth, _title, _active, body) => `<html><main>${body}</main></html>`,
-    requireRole: (min) => (_req, reply) => {
-      const rank = { viewer: 0, operator: 1, admin: 2 };
-      if (rank[actor.user.role] < rank[min]) {
-        void reply.status(403).send({ error: { code: "forbidden" } });
-        return undefined;
+  const dir = mkdtempSync(join(tmpdir(), "runx-u03-compat-"));
+  const calls: Array<{ url: string; envelope?: Record<string, unknown> }> = [];
+  const password = options.password ?? "u03-test-password";
+  const { app, store } = createAdminServer({
+    dbPath: join(dir, "admin.sqlite"),
+    bootstrapPassword: password,
+    effectiveTenant: TENANT,
+    applicationAssertionSecret: "u03-assertion-channel-secret",
+    controlPlaneUrl: "http://cp-stub.test",
+  });
+  await app.ready();
+  if (options.role && options.role !== "admin") {
+    store.createUser("actor", "u03-actor-password", options.role, TENANT);
+  }
+  const actorPassword = options.role && options.role !== "admin" ? "u03-actor-password" : password;
+  const login = await app.inject({
+    method: "POST", url: "/api/v2/admin/login",
+    headers: { origin: "http://localhost:80" },
+    payload: { username: options.role && options.role !== "admin" ? "actor" : "admin", password: actorPassword },
+  });
+  const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
+  const bootstrap = await app.inject({ method: "GET", url: "/api/v2/admin/bootstrap", headers: { cookie } });
+  const csrf = bootstrap.json().csrfToken as string;
+  vi.stubGlobal("fetch", vi.fn(async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, envelope: init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : undefined });
+    if (options.cpDown) return new Response(JSON.stringify({ ok: false, error: { code: "unavailable" } }), { status: 503, headers: { "content-type": "application/json" } });
+    if (url.endsWith("/v1/application/invoke")) {
+      const envelope = calls[calls.length - 1]!.envelope!;
+      const path = (envelope.request as { path: string }).path;
+      if (path.startsWith("/api/v1/runtime-revisions/")) {
+        return new Response(JSON.stringify({ ok: true, result: { runtime_revision: options.revision ?? ownReady } }), { status: 200, headers: { "content-type": "application/json" } });
       }
-      return actor;
-    },
-    csrfField: () => `<input type="hidden" name="_csrf" value="${csrf}">`,
-    api: () => api,
+      return new Response(JSON.stringify({ ok: false, error: { code: "not_found" } }), { status: 404, headers: { "content-type": "application/json" } });
+    }
+    if (url.endsWith("/v1/job-from-revision/invoke")) {
+      const wire = JSON.parse(String(init?.body)) as { request?: { body?: string } };
+      const body = wire.request?.body ? JSON.parse(wire.request.body) as Record<string, unknown> : {};
+      if (options.accept === false) {
+        return new Response(JSON.stringify({ ok: false, failure: { code: "conflict" } }), { status: 409, headers: { "content-type": "application/json" } });
+      }
+      return new Response(JSON.stringify({ ok: true, result: validAccepted(body) }), { status: 202, headers: { "content-type": "application/json" } });
+    }
+    return new Response(JSON.stringify({ ok: false, error: { code: "not_found" } }), { status: 404, headers: { "content-type": "application/json" } });
+  }));
+  const post = (payload: Record<string, unknown>, accept?: string) => app.inject({
+    method: "POST", url: WORKLOAD_CREATE_PATH,
+    headers: { cookie, "content-type": "application/json", ...(accept ? { accept } : {}) },
+    payload: { ...payload, _csrf: csrf },
+  });
+  return {
+    app, store, calls, post, cookie, csrf,
+    close: async () => { store.close(); await app.close(); rmSync(dir, { recursive: true, force: true }); },
   };
-  workloadCreateUiModule().register(ctx);
-  return { app, calls };
 }
 
-describe("U03 UiModule route integration — W01 mount seam remains sole production owner", () => {
-  it("registered GET links to existing build flow and reads real READY owner", async () => {
-    const { app, calls } = harness();
+describe("U03 POST /workloads/new compatibility action (single-UI composition)", () => {
+  it("viewer is denied before any control-plane call", async () => {
+    const h = await harness({ role: "viewer" });
     try {
-      const res = await app.inject({ method: "GET", url: WORKLOAD_CREATE_PATH + "?revision_id=" + ownReady.revision_id });
-      expect(res.statusCode).toBe(200);
-      expect(res.body).toContain("data-ssr-workload-form");
-      expect(res.body).toContain('href="/environments/new"');
-      expect(calls).toHaveLength(1);
-      expect(calls[0]?.url).toBe("/api/v1/runtime-revisions/" + ownReady.revision_id);
-    } finally { await app.close(); }
+      const res = await h.post(goodForm());
+      expect(res.statusCode).toBe(403);
+      expect(h.calls).toHaveLength(0);
+    } finally { await h.close(); }
   });
-  it("viewer never gets a submit form even if the Revision is READY", async () => {
-    const { app } = harness({ role: "viewer" });
+  it("operator without CSRF is rejected with zero CP effects", async () => {
+    const h = await harness({ role: "operator" });
     try {
-      const res = await app.inject({ method: "GET", url: WORKLOAD_CREATE_PATH + "?revision_id=" + ownReady.revision_id });
-      expect(res.statusCode).toBe(200);
-      expect(res.body).not.toContain("data-ssr-workload-form");
-    } finally { await app.close(); }
+      const res = await h.app.inject({
+        method: "POST", url: WORKLOAD_CREATE_PATH,
+        headers: { cookie: h.cookie, "content-type": "application/json" },
+        payload: goodForm(),
+      });
+      expect(res.statusCode).toBe(403);
+      expect(h.calls.filter((c) => c.url.includes("invoke"))).toHaveLength(0);
+    } finally { await h.close(); }
   });
-  it("POST rechecks current READY and sends only C01 body to A01", async () => {
-    const { app, calls } = harness();
+  it("POST rechecks current READY and sends only the strict C01 body to the CP", async () => {
+    const h = await harness({ role: "operator" });
     try {
-      const res = await app.inject({ method: "POST", url: WORKLOAD_CREATE_PATH, payload: goodForm() });
-      expect(res.statusCode).toBe(202);
-      const post = calls.filter((v) => v.method === "POST");
-      expect(post).toHaveLength(1);
-      expect(post[0]?.url).toBe(ADMIN_JFR_PATH);
-      expect(post[0]?.body?.["idempotency_key"]).toBe("u03-keep-key-1");
-      expect(post[0]?.body?.["runtime"]).toBeUndefined();
-      expect(res.body).toContain('data-job-state="Queued"');
-      expect(res.body).toContain('data-job-terminal="false"');
-    } finally { await app.close(); }
+      const res = await h.post(goodForm());
+      // Success is a redirect into the SPA route model (accepted, not terminal).
+      expect(res.statusCode).toBe(302);
+      expect(res.headers.location).toContain("/jobs?id=job-u03-admitted");
+      const revisionRead = h.calls.find((c) => c.envelope != null &&
+        (c.envelope.request as { path: string }).path === `/api/v1/runtime-revisions/${ownReady.revision_id}`);
+      expect(revisionRead).toBeDefined();
+      const jfr = h.calls.find((c) => c.url.endsWith("/v1/job-from-revision/invoke"));
+      expect(jfr).toBeDefined();
+      const wire = jfr!.envelope as { request?: { body?: string } };
+      const body = JSON.parse(wire.request?.body ?? "{}") as Record<string, unknown>;
+      expect(body["idempotency_key"]).toBe("u03-keep-key-1");
+      expect(body["runtime"]).toBeUndefined();
+      expect(body["tenant"]).toBeUndefined();
+    } finally { await h.close(); }
   });
-  it("POST with stale/unready Revision has zero A01 calls", async () => {
-    const { app, calls } = harness({ revision: { ...ownReady, state: "BUILDING" } });
+  it("POST with stale/unready revision has zero job-admission CP calls", async () => {
+    const h = await harness({ role: "operator", revision: { ...ownReady, state: "BUILDING" } });
     try {
-      const res = await app.inject({ method: "POST", url: WORKLOAD_CREATE_PATH, payload: goodForm() });
+      const res = await h.post(goodForm());
       expect(res.statusCode).toBe(409);
-      expect(calls.filter((v) => v.method === "POST")).toHaveLength(0);
-    } finally { await app.close(); }
+      expect(h.calls.some((c) => c.url.endsWith("/v1/job-from-revision/invoke"))).toBe(false);
+    } finally { await h.close(); }
   });
-  it("CP unavailable is neither accepted nor quietly projected as empty", async () => {
-    const { app, calls } = harness({ cpDown: true });
+  it("CP unavailable is neither accepted nor projected as empty", async () => {
+    const h = await harness({ role: "operator", cpDown: true });
     try {
-      const res = await app.inject({ method: "POST", url: WORKLOAD_CREATE_PATH, payload: goodForm() });
+      const res = await h.post(goodForm());
       expect(res.statusCode).toBe(503);
-      expect(res.body).not.toContain("data-job-accepted");
-      expect(calls.filter((v) => v.method === "POST")).toHaveLength(0);
-    } finally { await app.close(); }
+      expect(res.json()).toMatchObject({ ok: false });
+      expect(h.calls.some((c) => c.url.endsWith("/v1/job-from-revision/invoke"))).toBe(false);
+    } finally { await h.close(); }
   });
-  it("A01 conflict shows error and preserves exact retry idempotency key", async () => {
-    const { app } = harness({ accept: false });
+  it("A01 conflict surfaces typed 409 and the client keeps the same idempotency key", async () => {
+    const h = await harness({ role: "operator", accept: false });
     try {
-      const res = await app.inject({ method: "POST", url: WORKLOAD_CREATE_PATH, payload: goodForm() });
+      const res = await h.post(goodForm());
       expect(res.statusCode).toBe(409);
-      expect(res.body).toContain('value="u03-keep-key-1"');
-      expect(res.body).not.toContain("data-job-accepted");
-    } finally { await app.close(); }
+      expect(res.json()).toMatchObject({ ok: false, error: { code: "conflict" } });
+    } finally { await h.close(); }
+  });
+  it("text/html form posts receive a shell redirect with the error surfaced", async () => {
+    const h = await harness({ role: "operator", revision: { ...ownReady, state: "BUILDING" } });
+    try {
+      const res = await h.post(goodForm(), "text/html");
+      expect(res.statusCode).toBe(302);
+      expect(String(res.headers.location)).toContain("/jobs/new?err=");
+    } finally { await h.close(); }
   });
 });

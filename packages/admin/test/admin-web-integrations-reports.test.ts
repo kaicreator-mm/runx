@@ -33,7 +33,7 @@ function build(opts: { effectiveTenant?: string | null; reportsDir?: string } = 
     dbPath: join(dir, "a.sqlite"),
     bootstrapPassword: "test-password",
     effectiveTenant: opts.effectiveTenant ?? "default",
-    reportsDir: opts.reportsDir ?? join(dir, "verify-reports"),
+    reportsDir: opts.reportsDir ?? join(dir, "verify-reports")
   });
   const ctx: IntegrationsDomainContext = {
     config, store, runtime: {}, cp: {} as never,
@@ -42,7 +42,7 @@ function build(opts: { effectiveTenant?: string | null; reportsDir?: string } = 
     tenantFilter: policy.tenantFilter,
     canOperate: () => true,
     page: () => "", page403: policy.page403,
-    csrfField: policy.csrfField, audit: policy.audit,
+    csrfField: policy.csrfField, audit: policy.audit
   };
   const app = Fastify();
   registerIntegrationsRoutes(app, ctx);
@@ -73,7 +73,7 @@ describe("SEP04-D integrations domain — reports and verification reads", () =>
       for (const method of ["POST", "DELETE", "PUT"] as const) {
         const res = await app.inject({
           method, url: "/api/v2/admin/integrations/reports",
-          headers: { cookie }, payload: { _csrf: session.csrf },
+          headers: { cookie }, payload: { _csrf: session.csrf }
         });
         expect(res.statusCode).toBe(404);
       }
@@ -86,7 +86,7 @@ describe("SEP04-D integrations domain — reports and verification reads", () =>
       await app.ready();
       const res = await app.inject({
         method: "GET", url: "/api/v2/admin/integrations/reports",
-        headers: { cookie: `ecf_session=${session.token}` },
+        headers: { cookie: `ecf_session=${session.token}` }
       });
       // Non-Linux hosts have no /proc/self/fd pinning: state stays unavailable.
       expect(res.statusCode).toBe(200);
@@ -109,7 +109,7 @@ describe("SEP04-D integrations domain — reports and verification reads", () =>
       const cookie = `ecf_session=${session.token}`;
       for (const name of ["..%2F..%2Fetc", "%2E%2E", "passwd", "a.txt", ".json", "a.json%00x"]) {
         const res = await app.inject({
-          method: "GET", url: `/api/v2/admin/integrations/reports/${name}`, headers: { cookie },
+          method: "GET", url: `/api/v2/admin/integrations/reports/${name}`, headers: { cookie }
         });
         // All traversal/malformed shapes fail closed at 404 with zero effect;
         // direct hits on the route additionally carry the typed envelope.
@@ -117,7 +117,7 @@ describe("SEP04-D integrations domain — reports and verification reads", () =>
         if (res.json().ok === false) expect(res.json().error.code, name).toBe("not_found");
       }
       const missing = await app.inject({
-        method: "GET", url: "/api/v2/admin/integrations/reports/missing.json", headers: { cookie },
+        method: "GET", url: "/api/v2/admin/integrations/reports/missing.json", headers: { cookie }
       });
       // Linux: fd-pinned open proves absence (404). Other hosts: the whole
       // inspector fails closed as unavailable (503). Both are closed states.
@@ -132,7 +132,7 @@ describe("SEP04-D integrations domain — reports and verification reads", () =>
       await app.ready();
       const res = await app.inject({
         method: "GET", url: "/api/v2/admin/integrations/verification",
-        headers: { cookie: `ecf_session=${session.token}` },
+        headers: { cookie: `ecf_session=${session.token}` }
       });
       // Reports mirror the existing SSR /reports authority (viewer-readable,
       // no deployment pin); the acceptance here is that the response carries
@@ -148,14 +148,14 @@ describe("SEP04-D integrations domain — reports and verification reads", () =>
       mkdirSync(reportsDir, { recursive: true });
       writeFileSync(join(reportsDir, "v731.json"), JSON.stringify({
         verification: "PASS",
-        details: { notes: "<script>alert(1)</script>", token: "should-be-redacted" },
+        details: { notes: "<script>alert(1)</script>", token: "should-be-redacted" }
       }));
       await app.ready();
       const cookie = `ecf_session=${session.token}`;
       const list = await app.inject({ method: "GET", url: "/api/v2/admin/integrations/reports", headers: { cookie } });
       expect(list.json()).toMatchObject({ ok: true, state: "complete", examined: 1 });
       const detail = await app.inject({
-        method: "GET", url: "/api/v2/admin/integrations/reports/v731.json", headers: { cookie },
+        method: "GET", url: "/api/v2/admin/integrations/reports/v731.json", headers: { cookie }
       });
       expect(detail.statusCode).toBe(200);
       expect(detail.headers["content-type"]).toContain("application/json");
@@ -167,11 +167,11 @@ describe("SEP04-D integrations domain — reports and verification reads", () =>
       expect(JSON.stringify(body.report)).not.toContain("<script>");
       expect(JSON.stringify(body.report)).not.toContain("should-be-redacted");
       const verification = await app.inject({
-        method: "GET", url: "/api/v2/admin/integrations/verification", headers: { cookie },
+        method: "GET", url: "/api/v2/admin/integrations/verification", headers: { cookie }
       });
       expect(verification.json()).toMatchObject({
         ok: true, state: "complete",
-        results: [{ name: "v731.json", verification: "PASS" }],
+        results: [{ name: "v731.json", verification: "PASS" }]
       });
     } finally { store.close(); await app.close(); rmSync(dir, { recursive: true, force: true }); }
   });
@@ -187,7 +187,7 @@ describe("SEP04-D integrations domain — reports and verification reads", () =>
       const cookie = `ecf_session=${session.token}`;
       // maxEntries=1 forces a truncated scan inside the deadline.
       const res = await app.inject({
-        method: "GET", url: "/api/v2/admin/integrations/reports?limit=1", headers: { cookie },
+        method: "GET", url: "/api/v2/admin/integrations/reports?limit=1", headers: { cookie }
       });
       // Query strings are rejected by contract; truncation itself is covered
       // by the CQ07B suite — here we assert only that this route never upgrades

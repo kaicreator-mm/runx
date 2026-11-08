@@ -44,7 +44,7 @@ describe("Admin-Web Jobs JSON: enforce real CP tenant before detail, logs and ca
     const getLogs=vi.spyOn(CpClient.prototype,"getJobLogs").mockResolvedValue({
       logs:[{seq:0,stream:"stdout",text:"redacted example",at:"2026-11-02T00:00:00Z"}]});
     const cancel=vi.spyOn(CpClient.prototype,"cancelJob").mockResolvedValue({ok:true});
-    const {app,store}=createAdminServer({dbPath:join(dir,"admin.sqlite"),bootstrapPassword:"test-password",enableAdminWebJsonRoutes:true});
+    const {app,store}=createAdminServer({dbPath:join(dir,"admin.sqlite"),bootstrapPassword:"test-password",});
     try {
       await app.ready();
       const anon=await app.inject({method:"GET",url:"/api/v2/admin/jobs/"+id});

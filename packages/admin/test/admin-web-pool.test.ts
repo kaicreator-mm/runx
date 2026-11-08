@@ -25,7 +25,7 @@ describe("Admin-Web fixed pool: deployment tenant fence and zero unauthorized mu
     const register=vi.spyOn(CpClient.prototype,"registerPoolNode").mockResolvedValue({ok:true});
     const {app,store}=createAdminServer({
       dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",effectiveTenant:"default",
-      enableAdminWebJsonRoutes:true,
+
     });
     try{
       await app.ready();
@@ -63,7 +63,7 @@ describe("Admin-Web fixed pool: deployment tenant fence and zero unauthorized mu
   it("blocks all pool inventory without an explicit deployment tenant",async()=>{
     const dir=mkdtempSync(join(tmpdir(),"runx-pool-tenant-"));
     const list=vi.spyOn(CpClient.prototype,"listPoolNodes").mockResolvedValue({nodes:[]});
-    const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",enableAdminWebJsonRoutes:true});
+    const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",});
     try{
       await app.ready();
       const login=await app.inject({method:"POST",url:"/api/v2/admin/login",

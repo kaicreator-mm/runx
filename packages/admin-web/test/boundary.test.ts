@@ -31,7 +31,7 @@ describe("Admin-Web physically separate frontend",()=>{
     const backend=readFileSync(join(root,"..","admin","src","server.ts"),"utf8");
     expect(server).toContain('"x-forwarded-for": req.socket.remoteAddress');
     expect(server).toContain('"x-forwarded-proto": req.socket.encrypted ? "https" : "http"');
-    expect(backend).toContain('config.enableAdminWebJsonRoutes ? { trustProxy: ["127.0.0.1", "::1", "::ffff:127.0.0.1"] } : {}');
+    expect(backend).toContain('trustProxy: ["127.0.0.1", "::1", "::ffff:127.0.0.1"]'); // SEP05: loopback trust is unconditional in the single-UI composition
   });
   it("uses one modern browser entry and never loads old Admin HTML JS",()=>{
     const html=readFileSync(join(root,"public","index.html"),"utf8");

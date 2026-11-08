@@ -9,7 +9,7 @@ describe("Admin-Web image JSON: real configured provider and no cloud side-effec
     const dir=mkdtempSync(join(tmpdir(),"runx-image-json-"));
     const register=vi.fn(async(_input:{provider:string;region:string;image_id:string})=>({
       revision_id:"rev-new",created_at:"2026-11-02",build_source:"register",notes:"",
-      images:[{provider:"aliyun",region:"cn-hongkong",image_id:"img-new"}],
+      images:[{provider:"aliyun",region:"cn-hongkong",image_id:"img-new"}]
     }));
     const nodeImages={
       revisions:()=>[{revision_id:"rev-old",created_at:"2026-11-01",build_source:"register",
@@ -17,12 +17,12 @@ describe("Admin-Web image JSON: real configured provider and no cloud side-effec
       activeRevisionId:()=>"rev-old",builds:()=>[{
         id:"build-1",provider:"aliyun",region:"cn-hongkong",instance_id:"secret-instance-id",
         name:"ni-test",image_id:null,state:"failed" as const,error:"provider token sk_test_image_secret",
-        started_at:"2026-11-02T00:00:00.000Z",revision_id:null,
+        started_at:"2026-11-02T00:00:00.000Z",revision_id:null
       }],
-      register,buildFromInstance:vi.fn(),bakeFull:vi.fn(),
+      register,buildFromInstance:vi.fn(),bakeFull:vi.fn()
     };
     const {app,store}=createAdminServer({
-      dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",enableAdminWebJsonRoutes:true,effectiveTenant:"default",
+      dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",effectiveTenant:"default"
     },{nodeImages,providers:[{name:"aliyun",real:true}]});
     try{
       await app.ready();
@@ -41,7 +41,7 @@ describe("Admin-Web image JSON: real configured provider and no cloud side-effec
       expect(list.headers["cache-control"]).toBe("no-store");
       expect(list.json().builds[0]).toEqual({
         id:"build-1",provider:"aliyun",region:"cn-hongkong",name:"ni-test",
-        state:"failed",image_id:null,error:"详细错误已隐藏；请通过受控运维流程排查。",
+        state:"failed",image_id:null,error:"详细错误已隐藏；请通过受控运维流程排查。"
       });
       expect(JSON.stringify(list.json())).not.toContain("secret-instance-id");
       expect(JSON.stringify(list.json())).not.toContain("sk_test_image_secret");
@@ -72,7 +72,7 @@ describe("Admin-Web image JSON: real configured provider and no cloud side-effec
       expect(accepted.json()).toMatchObject({ok:true,revisionId:"rev-new"});
       expect(register).toHaveBeenCalledTimes(1);
       expect(register).toHaveBeenCalledWith({
-        provider:"aliyun",region:"cn-hongkong",image_id:"img-new",
+        provider:"aliyun",region:"cn-hongkong",image_id:"img-new"
       });
     }finally{store.close();await app.close();rmSync(dir,{recursive:true,force:true});}
   });
@@ -80,9 +80,9 @@ describe("Admin-Web image JSON: real configured provider and no cloud side-effec
     const dir=mkdtempSync(join(tmpdir(),"runx-image-tenant-"));
     const register=vi.fn(async()=>({revision_id:"should-not-exist",created_at:"2026-11-02",build_source:"register",notes:"",images:[]}));
     const {app,store}=createAdminServer({dbPath:join(dir,"a.sqlite"),bootstrapPassword:"test-password",
-      enableAdminWebJsonRoutes:true,effectiveTenant:"other-tenant"},{
+effectiveTenant:"other-tenant"},{
       nodeImages:{revisions:()=>[],activeRevisionId:()=>null,builds:()=>[],register,
-        buildFromInstance:vi.fn(),bakeFull:vi.fn()},providers:[{name:"aliyun",real:true}],
+        buildFromInstance:vi.fn(),bakeFull:vi.fn()},providers:[{name:"aliyun",real:true}]
     });
     try{
       const login=await app.inject({method:"POST",url:"/api/v2/admin/login",

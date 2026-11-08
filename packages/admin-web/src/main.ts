@@ -2,6 +2,7 @@ import { api, ApiFailure } from "./api.js";
 import type { Bootstrap, Summary, JobFeed, CapabilityFeed, SettingsFeed, AuditFeed, TokenFeed, WoodpeckerStatus, ImagesFeed, CiConnectionFeed, SshKeyFeed, JobDetailFeed, JobLogsFeed, PoolFeed, UsersFeed, IdentityForms, LocalNodesFeed, MarketPollerFeed, SelfTestFeed } from "./api.js";
 import type { IdentityScreenHost } from "./screens/identity/types.js";
 import { ResourceLeasesScreen, ResourceNodesScreen, ResourceTopologyScreen, listResourceLeasesForImageBuild } from "./screens/resources/screens.js";
+import { filterImageBuildCandidates } from "./screens/images/candidates.js";
 import { renderEnvironmentsScreen, renderEnvironmentDetail, renderBuildDetail } from "./screens/environments/mod.js";
 import type { ScreenSession as EnvironmentScreenSession } from "./screens/environments/mod.js";
 import { renderMcpScreen } from "./screens/integrations/mcp.js";
@@ -653,11 +654,7 @@ async function images(main:HTMLElement):Promise<void> {
       node("p","正在读取可用实例…","muted"));
     panel.append(buildPanel);
     void listResourceLeasesForImageBuild().then(leases=>{
-      const candidates=leases.filter(lease=>
-        typeof lease.resourceId==="string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(lease.resourceId) &&
-        typeof lease.provider==="string" && /^[a-z][a-z0-9_-]{0,63}$/.test(lease.provider) &&
-        (lease.region===null || (typeof lease.region==="string" && !lease.region.includes("|"))) &&
-        ["Bound","Active"].includes(lease.state));
+      const candidates=filterImageBuildCandidates(leases);
       buildPanel.replaceChildren(node("h2","从运行实例构建镜像"),
         node("p","把当前租户的运行实例制作为新的 Node Image；云侧操作为异步任务。","muted"));
       const form=node("form");form.method="post";form.action="/images/build";form.className="form-grid";

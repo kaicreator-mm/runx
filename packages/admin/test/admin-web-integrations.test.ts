@@ -22,7 +22,7 @@ function build(opts: { effectiveTenant?: string | null } = {}) {
   const config = AdminServerConfigSchema.parse({
     dbPath: join(dir, "a.sqlite"),
     bootstrapPassword: "test-password",
-    effectiveTenant: opts.effectiveTenant ?? "default",
+    effectiveTenant: opts.effectiveTenant ?? "default"
   });
   const ctx: IntegrationsDomainContext = {
     config, store, runtime: {}, cp: {} as never,
@@ -31,7 +31,7 @@ function build(opts: { effectiveTenant?: string | null } = {}) {
     tenantFilter: policy.tenantFilter,
     canOperate: () => true,
     page: () => "", page403: policy.page403,
-    csrfField: policy.csrfField, audit: policy.audit,
+    csrfField: policy.csrfField, audit: policy.audit
   };
   const app = Fastify();
   registerIntegrationsRoutes(app, ctx);
@@ -53,12 +53,12 @@ describe("SEP04-D integrations domain — Woodpecker composed authority", () => 
         revision: "woodpecker-connection-json-v1",
         serverUrl: "https://ci.example.org", agentServerUrl: "ci.example.org:9000",
         agentImage: "woodpeckerci/woodpecker-agent:v3@sha256:" + "a".repeat(64),
-        apiToken: "CI_SECRET", preProvisionedTokens: "AGENT_SECRET",
+        apiToken: "CI_SECRET", preProvisionedTokens: "AGENT_SECRET"
       };
       const bearer = store.createApiToken("ci-bearer", "admin", "default").token;
       const bearerWrite = await app.inject({
         method: "POST", url: "/api/v2/admin/woodpecker/settings",
-        headers: { authorization: "Bearer " + bearer }, payload,
+        headers: { authorization: "Bearer " + bearer }, payload
       });
       expect(bearerWrite.statusCode).toBe(403);
       expect(bearerWrite.json().error.code).toBe("session_required");
@@ -68,7 +68,7 @@ describe("SEP04-D integrations domain — Woodpecker composed authority", () => 
       expect(store.getSetting("woodpecker")).toBeNull();
       const accepted = await app.inject({
         method: "POST", url: "/api/v2/admin/woodpecker/settings",
-        headers: { cookie }, payload: { ...payload, _csrf: session.csrf },
+        headers: { cookie }, payload: { ...payload, _csrf: session.csrf }
       });
       expect(accepted.statusCode).toBe(200);
       expect(accepted.body).not.toContain("CI_SECRET");
@@ -77,7 +77,7 @@ describe("SEP04-D integrations domain — Woodpecker composed authority", () => 
       expect(refreshed.body).not.toContain("CI_SECRET");
       expect(refreshed.json()).toMatchObject({
         ok: true, configured: true,
-        values: { apiTokenConfigured: true, serverUrl: "https://ci.example.org" },
+        values: { apiTokenConfigured: true, serverUrl: "https://ci.example.org" }
       });
       expect(store.listAudit().some((e) => e.action === "woodpecker.settings")).toBe(true);
       const start = vi.fn(async () => {});
@@ -85,7 +85,7 @@ describe("SEP04-D integrations domain — Woodpecker composed authority", () => 
       // scaler controls stay role+CSRF gated; no scaler injected -> typed 503.
       const noScaler = await app.inject({
         method: "POST", url: "/api/v2/admin/woodpecker/scaler/start",
-        headers: { cookie }, payload: { _csrf: session.csrf },
+        headers: { cookie }, payload: { _csrf: session.csrf }
       });
       expect(noScaler.statusCode).toBe(503);
       expect(start).not.toHaveBeenCalled();
@@ -110,13 +110,13 @@ describe("SEP04-D integrations domain — Woodpecker composed authority", () => 
         payload: {
           _csrf: session.csrf, revision: "woodpecker-connection-json-v1",
           serverUrl: "https://ci.example.org", agentServerUrl: "", agentImage: "",
-          apiToken: "secret", preProvisionedTokens: "",
-        },
+          apiToken: "secret", preProvisionedTokens: ""
+        }
       });
       expect(write.statusCode).toBe(503);
       const start = await app.inject({
         method: "POST", url: "/api/v2/admin/woodpecker/scaler/start",
-        headers: { cookie }, payload: { _csrf: session.csrf },
+        headers: { cookie }, payload: { _csrf: session.csrf }
       });
       expect(start.statusCode).toBe(503);
       expect(store.getSetting("woodpecker")).toBeNull();
@@ -135,8 +135,8 @@ describe("SEP04-D integrations domain — Woodpecker composed authority", () => 
           _csrf: session.csrf, revision: "woodpecker-connection-json-v1",
           serverUrl: "https://ci.example.org", agentServerUrl: "",
           agentImage: "woodpeckerci/woodpecker-agent:v3@sha256:" + "a".repeat(64),
-          apiToken: "CI_SECRET", preProvisionedTokens: "AGENT_SECRET", ...extra,
-        },
+          apiToken: "CI_SECRET", preProvisionedTokens: "AGENT_SECRET", ...extra
+        }
       });
       expect((await save({})).statusCode).toBe(200);
       const revised = await save({ apiToken: "", preProvisionedTokens: "" });

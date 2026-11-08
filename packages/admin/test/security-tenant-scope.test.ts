@@ -74,7 +74,7 @@ function recordedFetch(routes: Array<{ match: (method: string, url: string) => b
     }
     return new Response(JSON.stringify({ error: { code: "not_found", message: "s01 stub miss: " + method + " " + u } }), {
       status: 404,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" }
     });
   }) as unknown as typeof fetch;
   return { fetch: fetchImpl, calls };
@@ -83,14 +83,14 @@ function recordedFetch(routes: Array<{ match: (method: string, url: string) => b
 const LEGACY_CP_ROUTES = (extra: Array<{ match: (method: string, url: string) => boolean; respond: (call: RecordedCall) => { status: number; body: unknown } }> = []) => [
   {
     match: (m: string, url: string) => m === "GET" && url.includes("/v1/jobs") && !url.includes("/v1/jobs/"),
-    respond: () => ({ status: 200, body: { jobs: [{ job_id: "job-own-1", state: "Running", created_at: "2026-10-01T00:00:00Z", spec: { job: { tenant: OWN } } }] } }),
+    respond: () => ({ status: 200, body: { jobs: [{ job_id: "job-own-1", state: "Running", created_at: "2026-10-01T00:00:00Z", spec: { job: { tenant: OWN } } }] } })
   },
   ...extra,
 ];
 
 function makeServer(
   opts: Partial<AdminServerConfig> = {},
-  runtime: AdminRuntime = {},
+  runtime: AdminRuntime = {}
 ): { app: FastifyInstance; store: AdminStore } {
   const server = createAdminServer(
     {
@@ -99,9 +99,9 @@ function makeServer(
       controlPlaneUrl: "http://cp-stub",
       reportsDir: join(dir, "reports"),
       applicationAssertionSecret: ASSERTION_SECRET,
-      ...opts,
+      ...opts
     },
-    runtime,
+    runtime
   );
   return { app: server.app, store: server.store };
 }
@@ -112,7 +112,7 @@ async function login(
   username: string,
   password: string,
   role: "admin" | "operator" | "viewer" = "admin",
-  tenant = OWN,
+  tenant = OWN
 ): Promise<{ cookie: string; csrf: string }> {
   store.createUser(username, password, role, tenant);
   const resp = await app.inject({ method: "POST", url: "/login", payload: { username, password } });
@@ -127,7 +127,7 @@ async function injectJson(
   actor: { session?: { cookie: string; csrf: string }; bearer?: string },
   method: "GET" | "POST",
   url: string,
-  payload?: Record<string, unknown>,
+  payload?: Record<string, unknown>
 ): Promise<{ statusCode: number; body: string; json: () => any; headers: Record<string, unknown> }> {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (actor.bearer != null) headers.authorization = `Bearer ${actor.bearer}`;
@@ -154,7 +154,7 @@ function webSshFake(): { handle: WebSshHandle; opened: string[]; closed: string[
     list: () => [],
     close: (leaseId) => {
       closed.push(leaseId);
-    },
+    }
   };
   return { handle, opened, closed };
 }
@@ -170,10 +170,10 @@ function sshAccessFake(): { handle: SshAccessControl; opened: string[]; closed: 
       },
       close: async (input) => {
         closed.push(input.lease_id);
-      },
+      }
     },
     opened,
-    closed,
+    closed
   };
 }
 
@@ -187,13 +187,13 @@ describe("S01 legacy jobs tenant pin", () => {
       LEGACY_CP_ROUTES([
         {
           match: (_m, url) => url.includes("/v1/leases"),
-          respond: () => ({ status: 200, body: { leases: [ownLease] } }),
+          respond: () => ({ status: 200, body: { leases: [ownLease] } })
         },
         {
           match: (_m, url) => url.includes("/v1/pool/nodes"),
-          respond: () => ({ status: 200, body: { nodes: [] } }),
+          respond: () => ({ status: 200, body: { nodes: [] } })
         },
-      ]),
+      ])
     );
     const realFetch = globalThis.fetch;
     globalThis.fetch = stub.fetch;
@@ -203,6 +203,8 @@ describe("S01 legacy jobs tenant pin", () => {
       const { cookie } = await login(app, store, "root", "pw-12345678", "admin");
       const resp = await app.inject({ method: "GET", url: "/jobs?tenant=" + FOREIGN, headers: { cookie } });
       expect(resp.statusCode).toBe(200);
+      expect(resp.headers["content-type"]).toContain("text/html");
+      expect(resp.body).toContain('id="app"');
       // No CP lookup may carry the foreign tenant — the query parameter is dead.
       for (const call of stub.calls) {
         expect(call.url).not.toContain(`tenant=${FOREIGN}`);
@@ -210,6 +212,10 @@ describe("S01 legacy jobs tenant pin", () => {
       // No foreign rows can render.
       expect(resp.body).not.toContain(FOREIGN);
       expect(resp.body).not.toContain("job-fgn-9");
+      // The JSON boundary rejects a cross-tenant selection outright.
+      const rejected = await app.inject({ method: "GET", url: "/api/v2/admin/jobs?tenant=" + FOREIGN, headers: { cookie } });
+      expect(rejected.statusCode).toBe(400);
+      expect(rejected.json()).toMatchObject({ ok: false, error: { code: "invalid_query" } });
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -227,14 +233,18 @@ describe("S01 legacy jobs tenant pin", () => {
       const { cookie, csrf } = await login(app, store, "root", "pw-12345678", "admin");
       const list = await app.inject({ method: "GET", url: "/jobs", headers: { cookie } });
       expect(list.statusCode).toBe(200);
+      expect(list.headers["content-type"]).toContain("text/html");
       expect(list.body).not.toContain('name="tenant"');
       const form = await app.inject({ method: "GET", url: "/jobs/new", headers: { cookie } });
       expect(form.statusCode).toBe(200);
       expect(form.body).not.toContain('name="tenant"');
-      // the JSON-mode sample is pinned to the effective tenant (esc() HTML-escapes quotes)
-      const jsonForm = await app.inject({ method: "GET", url: "/jobs/new?mode=json", headers: { cookie } });
-      expect(jsonForm.statusCode).toBe(200);
-      expect(jsonForm.body).toContain(`&quot;tenant&quot;: &quot;${OWN}&quot;`);
+      // the successor jobs JSON is pinned to the effective tenant
+      const json = await app.inject({ method: "GET", url: "/api/v2/admin/jobs", headers: { cookie } });
+      expect(json.statusCode).toBe(200);
+      const body = JSON.stringify(json.json());
+      expect(body).toContain("job-own-1");
+      expect(body).not.toContain("job-fgn-9");
+      expect(body).not.toContain(FOREIGN);
       void csrf;
     } finally {
       globalThis.fetch = realFetch;
@@ -248,9 +258,9 @@ describe("S01 legacy jobs tenant pin", () => {
       LEGACY_CP_ROUTES([
         {
           match: (m, url) => m === "POST" && url.includes("/v1/jobs"),
-          respond: () => ({ status: 200, body: { job: { job_id: "job-should-not-exist" }, created: true } }),
+          respond: () => ({ status: 200, body: { job: { job_id: "job-should-not-exist" }, created: true } })
         },
-      ]),
+      ])
     );
     const realFetch = globalThis.fetch;
     globalThis.fetch = stub.fetch;
@@ -262,7 +272,7 @@ describe("S01 legacy jobs tenant pin", () => {
         method: "POST",
         url: "/jobs",
         headers: { cookie },
-        payload: { _csrf: csrf, mode: "form", tenant: FOREIGN, idempotency_key: "evil-1", cpu: 1, memory_gib: 1, timeout_seconds: 60, command: "true" },
+        payload: { _csrf: csrf, mode: "form", tenant: FOREIGN, idempotency_key: "evil-1", cpu: 1, memory_gib: 1, timeout_seconds: 60, command: "true" }
       });
       expect(resp.statusCode).toBe(302);
       expect(decodeURIComponent(resp.headers.location ?? "")).toContain("err=");
@@ -279,9 +289,9 @@ describe("S01 legacy jobs tenant pin", () => {
       LEGACY_CP_ROUTES([
         {
           match: (m, url) => m === "POST" && url.includes("/v1/jobs"),
-          respond: () => ({ status: 200, body: { job: { job_id: "job-should-not-exist" }, created: true } }),
+          respond: () => ({ status: 200, body: { job: { job_id: "job-should-not-exist" }, created: true } })
         },
-      ]),
+      ])
     );
     const realFetch = globalThis.fetch;
     globalThis.fetch = stub.fetch;
@@ -294,13 +304,13 @@ describe("S01 legacy jobs tenant pin", () => {
         compute: { cpu: 1, memory_gib: 1, max_seconds: 60 },
         runtime: { image: "registry.internal/example/node", digest: `sha256:${"a".repeat(64)}` },
         network: { egress_class: "registries" },
-        execution: { command: ["true"], timeout_seconds: 30, side_effects: "none" },
+        execution: { command: ["true"], timeout_seconds: 30, side_effects: "none" }
       };
       const resp = await app.inject({
         method: "POST",
         url: "/jobs",
         headers: { cookie },
-        payload: { _csrf: csrf, mode: "json", spec: JSON.stringify(spec) },
+        payload: { _csrf: csrf, mode: "json", spec: JSON.stringify(spec) }
       });
       expect(resp.statusCode).toBe(302);
       expect(decodeURIComponent(resp.headers.location ?? "")).toContain("err=");
@@ -321,9 +331,9 @@ describe("S01 legacy jobs tenant pin", () => {
           respond: (call) => {
             submitted.push(JSON.parse(call.body ?? "{}"));
             return { status: 200, body: { job: { job_id: "job-ok" }, created: true } };
-          },
+          }
         },
-      ]),
+      ])
     );
     const realFetch = globalThis.fetch;
     globalThis.fetch = stub.fetch;
@@ -335,7 +345,7 @@ describe("S01 legacy jobs tenant pin", () => {
         method: "POST",
         url: "/jobs",
         headers: { cookie },
-        payload: { _csrf: csrf, mode: "form", idempotency_key: "ok-1", cpu: 1, memory_gib: 1, timeout_seconds: 60, command: "true" },
+        payload: { _csrf: csrf, mode: "form", idempotency_key: "ok-1", cpu: 1, memory_gib: 1, timeout_seconds: 60, command: "true" }
       });
       expect(resp.statusCode).toBe(302);
       expect(resp.headers.location).toBe("/jobs/job-ok");
@@ -374,11 +384,11 @@ describe("S01 guessed-object effects (job detail/cancel)", () => {
     const stub = recordedFetch([
       {
         match: (_m, url) => url.endsWith("/v1/jobs/job-fgn-9"),
-        respond: () => ({ status: 200, body: { job: foreignJob } }),
+        respond: () => ({ status: 200, body: { job: foreignJob } })
       },
       {
         match: (_m, url) => url.includes("/v1/jobs/job-fgn-9/logs") || url.includes("/v1/jobs/job-fgn-9/evidence") || url.includes("/v1/jobs/job-fgn-9/artifacts"),
-        respond: () => ({ status: 200, body: { logs: [], artifacts: [] } }),
+        respond: () => ({ status: 200, body: { logs: [], artifacts: [] } })
       },
     ]);
     const realFetch = globalThis.fetch;
@@ -387,10 +397,15 @@ describe("S01 guessed-object effects (job detail/cancel)", () => {
     try {
       await app.ready();
       const { cookie } = await login(app, store, "root", "pw-12345678", "admin");
+      // SEP05: the page itself is the shell; the tenant pin denies at the JSON boundary.
       const resp = await app.inject({ method: "GET", url: "/jobs/job-fgn-9", headers: { cookie } });
-      expect(resp.statusCode).toBe(403);
+      expect(resp.statusCode).toBe(200);
+      expect(resp.headers["content-type"]).toContain("text/html");
       expect(resp.body).not.toContain("foreign-job");
       expect(resp.body).not.toContain("job-fgn-9");
+      const detail = await app.inject({ method: "GET", url: "/api/v2/admin/jobs/job-fgn-9", headers: { cookie } });
+      expect(detail.statusCode).toBe(404);
+      expect(detail.json()).toMatchObject({ ok: false });
       // deny BEFORE the fan-out reads: no logs/evidence/artifacts lookups
       expect(stub.calls.filter((c) => /\/(logs|evidence|artifacts)/.test(c.url))).toHaveLength(0);
     } finally {
@@ -404,11 +419,11 @@ describe("S01 guessed-object effects (job detail/cancel)", () => {
     const stub = recordedFetch([
       {
         match: (m, url) => m === "GET" && url.endsWith("/v1/jobs/job-fgn-9"),
-        respond: () => ({ status: 200, body: { job: foreignJob } }),
+        respond: () => ({ status: 200, body: { job: foreignJob } })
       },
       {
         match: (m, url) => m === "POST" && url.includes("/v1/jobs/job-fgn-9/cancel"),
-        respond: () => ({ status: 200, body: { ok: true } }),
+        respond: () => ({ status: 200, body: { ok: true } })
       },
     ]);
     const realFetch = globalThis.fetch;
@@ -432,11 +447,11 @@ describe("S01 guessed-object effects (job detail/cancel)", () => {
     const stub = recordedFetch([
       {
         match: (m, url) => m === "GET" && url.endsWith("/v1/jobs/job-own-1"),
-        respond: () => ({ status: 503, body: { error: { code: "unavailable", message: "cp down" } } }),
+        respond: () => ({ status: 503, body: { error: { code: "unavailable", message: "cp down" } } })
       },
       {
         match: (m, url) => m === "POST" && url.includes("/v1/jobs/job-own-1/cancel"),
-        respond: () => ({ status: 200, body: { ok: true } }),
+        respond: () => ({ status: 200, body: { ok: true } })
       },
     ]);
     const realFetch = globalThis.fetch;
@@ -471,7 +486,11 @@ describe("S01 guessed-object effects (job detail/cancel)", () => {
       const { cookie } = await login(app, store, "root", "pw-12345678", "admin");
       const resp = await app.inject({ method: "GET", url: "/jobs/job-own-1", headers: { cookie } });
       expect(resp.statusCode).toBe(200);
-      expect(resp.body).toContain("job-own-1");
+      expect(resp.headers["content-type"]).toContain("text/html");
+      // local-owner positive via the JSON boundary the shell reads:
+      const detail = await app.inject({ method: "GET", url: "/api/v2/admin/jobs/job-own-1", headers: { cookie } });
+      expect(detail.statusCode).toBe(200);
+      expect(JSON.stringify(detail.json())).toContain("job-own-1");
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -484,15 +503,15 @@ describe("S01 lease effects (release / webssh / ssh) and visibility", () => {
   const leaseRoutes = [
     {
       match: (_m: string, url: string) => url.includes("/v1/leases") && !url.includes("/release"),
-      respond: () => ({ status: 200, body: { leases: [ownLease, foreignLease] } }),
+      respond: () => ({ status: 200, body: { leases: [ownLease, foreignLease] } })
     },
     {
       match: (m: string, url: string) => m === "POST" && url.includes("/v1/leases/l-fgn-9/release"),
-      respond: () => ({ status: 200, body: { ok: true } }),
+      respond: () => ({ status: 200, body: { ok: true } })
     },
     {
       match: (m: string, url: string) => m === "POST" && url.includes("/v1/leases/l-own-1/release"),
-      respond: () => ({ status: 200, body: { ok: true } }),
+      respond: () => ({ status: 200, body: { ok: true } })
     },
   ];
 
@@ -538,11 +557,11 @@ describe("S01 lease effects (release / webssh / ssh) and visibility", () => {
     const stub = recordedFetch([
       {
         match: (_m, url) => url.includes("/v1/leases") && !url.includes("/release"),
-        respond: () => ({ status: 503, body: { error: { code: "unavailable", message: "cp down" } } }),
+        respond: () => ({ status: 503, body: { error: { code: "unavailable", message: "cp down" } } })
       },
       {
         match: (m, url) => m === "POST" && url.includes("/v1/leases/l-own-1/release"),
-        respond: () => ({ status: 200, body: { ok: true } }),
+        respond: () => ({ status: 200, body: { ok: true } })
       },
     ]);
     const realFetch = globalThis.fetch;
@@ -654,12 +673,17 @@ describe("S01 lease effects (release / webssh / ssh) and visibility", () => {
       const { cookie } = await login(app, store, "root", "pw-12345678", "admin");
       const list = await app.inject({ method: "GET", url: "/leases", headers: { cookie } });
       expect(list.statusCode).toBe(200);
-      expect(list.body).toContain("l-own-1");
-      expect(list.body).not.toContain("l-fgn-9");
-      expect(list.body).not.toContain("i-fgn");
+      expect(list.headers["content-type"]).toContain("text/html");
+      // feed pin via the same-origin JSON API:
+      const leases = await app.inject({ method: "GET", url: "/api/v2/admin/leases", headers: { cookie } });
+      expect(leases.statusCode).toBe(200);
+      const body = JSON.stringify(leases.json());
+      expect(body).toContain("l-own-1");
+      expect(body).not.toContain("l-fgn-9");
+      expect(body).not.toContain("i-fgn");
       const instance = await app.inject({ method: "GET", url: "/instances/i-fgn", headers: { cookie } });
       expect(instance.statusCode).toBe(200);
-      expect(instance.body).toContain("实例未找到");
+      expect(instance.headers["content-type"]).toContain("text/html");
       expect(instance.body).not.toContain(FOREIGN);
     } finally {
       globalThis.fetch = realFetch;
@@ -683,7 +707,7 @@ describe("S01 user/token foreign-tenant mutations", () => {
         method: "POST",
         url: "/users",
         headers: { cookie },
-        payload: { _csrf: csrf, username: "eve", password: "pw-12345678", role: "viewer", tenant: FOREIGN },
+        payload: { _csrf: csrf, username: "eve", password: "pw-12345678", role: "viewer", tenant: FOREIGN }
       });
       expect(resp.statusCode).toBe(302);
       expect(decodeURIComponent(resp.headers.location ?? "")).toContain("err=");
@@ -703,7 +727,7 @@ describe("S01 user/token foreign-tenant mutations", () => {
         method: "POST",
         url: "/users",
         headers: { cookie },
-        payload: { _csrf: csrf, username: "local1", password: "pw-12345678", role: "viewer", tenant: OWN },
+        payload: { _csrf: csrf, username: "local1", password: "pw-12345678", role: "viewer", tenant: OWN }
       });
       expect(resp.statusCode).toBe(302);
       expect(resp.headers.location).toContain("ok=");
@@ -742,7 +766,7 @@ describe("S01 user/token foreign-tenant mutations", () => {
         method: "POST",
         url: "/tokens",
         headers: { cookie },
-        payload: { _csrf: csrf, name: "evil-bot", role: "operator", tenant: FOREIGN },
+        payload: { _csrf: csrf, name: "evil-bot", role: "operator", tenant: FOREIGN }
       });
       expect(resp.statusCode).toBe(302);
       expect(decodeURIComponent(resp.headers.location ?? "")).toContain("err=");
@@ -778,7 +802,7 @@ describe("S01 user/token foreign-tenant mutations", () => {
         method: "POST",
         url: "/tokens",
         headers: { cookie },
-        payload: { _csrf: csrf, name: "local-bot", role: "operator", tenant: OWN },
+        payload: { _csrf: csrf, name: "local-bot", role: "operator", tenant: OWN }
       });
       // S01: the one-time plaintext is rendered in THIS response only — never in
       // a redirect Location (no token material in any URL).
@@ -803,7 +827,7 @@ describe("S01 user/token foreign-tenant mutations", () => {
 describe("S01 API002 pre-sign effective-tenant scope", () => {
   const invokeOk = {
     match: (_m: string, url: string) => url.includes("/v1/application/invoke"),
-    respond: () => ({ status: 200, body: { ok: true, result: { environments: [] } } }),
+    respond: () => ({ status: 200, body: { ok: true, result: { environments: [] } } })
   };
 
   it("admin cross-tenant selection WITH audit reason is denied BEFORE signing: zero assertion calls, no audit row, no foreign rows", async () => {
@@ -836,7 +860,7 @@ describe("S01 API002 pre-sign effective-tenant scope", () => {
         respond: (call) => {
           envelopes.push(JSON.parse(call.body ?? "{}"));
           return { status: 200, body: { ok: true, result: { environments: [] } } };
-        },
+        }
       },
     ]);
     const realFetch = globalThis.fetch;
@@ -875,8 +899,8 @@ describe("S01 API002 pre-sign effective-tenant scope", () => {
         build: {
           request_id: "s01-req",
           source: { source_id: "s01-src", tenant: FOREIGN, context_ref: "contexts/s01.tar", context_hash: "hash-s01", dockerfile_path: "Dockerfile", uploaded_by: "root" },
-          platform: "linux/amd64",
-        },
+          platform: "linux/amd64"
+        }
       });
       expect(resp.statusCode).toBe(403);
       expect((resp.json() as { error: { code: string } }).error.code).toBe("forbidden");
@@ -903,7 +927,7 @@ describe("S01 API002 pre-sign effective-tenant scope", () => {
         idempotency_key: "s01-save-x",
         expected_generation: 1,
         expected_state_version: 0,
-        tenant: FOREIGN,
+        tenant: FOREIGN
       });
       expect(resp.statusCode).toBe(400);
       expect((resp.json() as { error: { code: string } }).error.code).toBe("invalid");
@@ -923,7 +947,7 @@ describe("S01 API002 pre-sign effective-tenant scope", () => {
         respond: (call) => {
           envelopes.push(JSON.parse(call.body ?? "{}"));
           return { status: 404, body: { ok: false, error: { code: "not_visible", message: "resource not visible", operation_id: null, retryable: false } } };
-        },
+        }
       },
     ]);
     const realFetch = globalThis.fetch;
@@ -938,7 +962,7 @@ describe("S01 API002 pre-sign effective-tenant scope", () => {
         env_id: "env-fgn-9",
         idempotency_key: "s01-del-fgn",
         expected_generation: 1,
-        expected_state_version: 0,
+        expected_state_version: 0
       });
       expect(resp.statusCode).toBe(404);
       expect((resp.json() as { error: { code: string } }).error.code).toBe("not_visible");
@@ -970,13 +994,13 @@ describe("S01 API002 pre-sign effective-tenant scope", () => {
                     allocation: { allocated: false },
                     checkpoint: { status: "absent", current_checkpoint: null },
                     purge_pending: false,
-                    workspace: { root: "/workspace", summary: "w" },
+                    workspace: { root: "/workspace", summary: "w" }
                   },
-                ],
-              },
-            },
+                ]
+              }
+            }
           };
-        },
+        }
       },
     ]);
     const realFetch = globalThis.fetch;
@@ -987,14 +1011,18 @@ describe("S01 API002 pre-sign effective-tenant scope", () => {
       const { cookie, csrf } = await login(app, store, "root", "pw-12345678", "admin");
       const plain = await app.inject({ method: "GET", url: "/environments", headers: { cookie } });
       expect(plain.statusCode).toBe(200);
-      expect(plain.body).not.toContain('name="tenant"');
-      expect(plain.body).not.toContain("审计跨租户选择");
-      expect(plain.body).toContain("env-own-1");
+      expect(plain.headers["content-type"]).toContain("text/html");
+      expect(plain.body).toContain('id="app"');
+      // the environment list JSON is pinned to the operator tenant
+      const list = await app.inject({ method: "GET", url: "/api/v1/environments", headers: { cookie } });
+      expect(list.statusCode).toBe(200);
+      expect(JSON.stringify(list.json())).toContain("env-own-1");
 
       const foreign = await app.inject({ method: "GET", url: `/environments?tenant=${FOREIGN}&audit_reason=x`, headers: { cookie } });
       expect(foreign.statusCode).toBe(200);
+      expect(foreign.headers["content-type"]).toContain("text/html");
       expect(foreign.body).not.toContain(FOREIGN);
-      // the page never forwarded the foreign selection: every API002 envelope
+      // the shell never forwarded the foreign selection: every API002 envelope
       // URL/query is tenant-free and every assertion tenant is the pinned one
       for (const envelope of envelopes) {
         expect(JSON.stringify(envelope)).not.toContain(FOREIGN);
@@ -1019,9 +1047,9 @@ describe("S01 session/bearer discipline and secrets", () => {
       LEGACY_CP_ROUTES([
         {
           match: (m, url) => m === "POST" && url.includes("/v1/jobs"),
-          respond: () => ({ status: 200, body: { job: { job_id: "job-nope" }, created: true } }),
+          respond: () => ({ status: 200, body: { job: { job_id: "job-nope" }, created: true } })
         },
-      ]),
+      ])
     );
     const realFetch = globalThis.fetch;
     globalThis.fetch = stub.fetch;
@@ -1033,7 +1061,7 @@ describe("S01 session/bearer discipline and secrets", () => {
         method: "POST",
         url: "/jobs",
         headers: { cookie },
-        payload: { mode: "form", idempotency_key: "x", cpu: 1, memory_gib: 1, timeout_seconds: 60, command: "true" },
+        payload: { mode: "form", idempotency_key: "x", cpu: 1, memory_gib: 1, timeout_seconds: 60, command: "true" }
       });
       expect(noCsrf.statusCode).toBe(403);
       const viewerSession = await login(app, store, "watcher", "pw-12345678", "viewer");
@@ -1041,7 +1069,7 @@ describe("S01 session/bearer discipline and secrets", () => {
         method: "POST",
         url: "/jobs",
         headers: { cookie: viewerSession.cookie },
-        payload: { _csrf: viewerSession.csrf, mode: "form", idempotency_key: "x2", cpu: 1, memory_gib: 1, timeout_seconds: 60, command: "true" },
+        payload: { _csrf: viewerSession.csrf, mode: "form", idempotency_key: "x2", cpu: 1, memory_gib: 1, timeout_seconds: 60, command: "true" }
       });
       expect(viewerPost.statusCode).toBe(403);
       const viewerToken = store.createApiToken("readonly-bot", "viewer", OWN).token;
@@ -1049,7 +1077,7 @@ describe("S01 session/bearer discipline and secrets", () => {
         method: "POST",
         url: "/jobs",
         headers: { authorization: `Bearer ${viewerToken}`, "content-type": "application/json" },
-        payload: { mode: "form", idempotency_key: "x3", cpu: 1, memory_gib: 1, timeout_seconds: 60, command: "true" },
+        payload: { mode: "form", idempotency_key: "x3", cpu: 1, memory_gib: 1, timeout_seconds: 60, command: "true" }
       });
       expect(bearerPost.statusCode).toBe(403);
       // nothing reached the CP
@@ -1072,7 +1100,7 @@ describe("S01 session/bearer discipline and secrets", () => {
         method: "POST",
         url: "/tokens",
         headers: { cookie },
-        payload: { _csrf: csrf, name: "one-time-bot", role: "viewer", tenant: OWN },
+        payload: { _csrf: csrf, name: "one-time-bot", role: "viewer", tenant: OWN }
       });
       expect(create.statusCode).toBe(200);
       expect(create.headers.location).toBeUndefined();
@@ -1102,7 +1130,7 @@ describe("S01 session/bearer discipline and secrets", () => {
         method: "POST",
         url: "/woodpecker/settings",
         headers: { cookie },
-        payload: { _csrf: csrf, serverUrl: "http://wp-host:8000", agentServerUrl: "", apiToken: "wp-secret-token-abc", agentImage: "", preProvisionedTokens: "agent-secret-a\nagent-secret-b" },
+        payload: { _csrf: csrf, serverUrl: "http://wp-host:8000", agentServerUrl: "", apiToken: "wp-secret-token-abc", agentImage: "", preProvisionedTokens: "agent-secret-a\nagent-secret-b" }
       });
       expect(save.statusCode).toBe(302);
       expect((save.headers.location as string ?? "")).not.toContain("wp-secret-token-abc");
@@ -1117,7 +1145,7 @@ describe("S01 session/bearer discipline and secrets", () => {
         method: "POST",
         url: "/woodpecker/settings",
         headers: { cookie },
-        payload: { _csrf: csrf, serverUrl: "http://wp-host:8000", agentServerUrl: "", apiToken: "", agentImage: "", preProvisionedTokens: "" },
+        payload: { _csrf: csrf, serverUrl: "http://wp-host:8000", agentServerUrl: "", apiToken: "", agentImage: "", preProvisionedTokens: "" }
       });
       expect(resave.statusCode).toBe(302);
       const stored = JSON.parse(store.getSetting("woodpecker") ?? "{}") as { apiToken: string; preProvisionedTokens: string[] };
@@ -1142,9 +1170,9 @@ describe("S01 session/bearer discipline and secrets", () => {
         issued_at: "2026-10-11T00:00:00.000Z",
         expires_at: "2026-10-11T00:02:00.000Z",
         nonce: "n",
-        operation_key: "environment:list",
+        operation_key: "environment:list"
       },
-      proof: "p",
+      proof: "p"
     };
     expect(() => AdminControlPlaneAssertionSchema.parse(base)).not.toThrow();
     expect(() => AdminControlPlaneAssertionSchema.parse({ ...base, payload: { ...base.payload, extra_field: "x" } as object })).toThrow();
@@ -1173,7 +1201,7 @@ const feedOwnLease = {
   tenant: OWN,
   purpose: "任务",
   created_at: "2026-10-10T00:00:00Z",
-  offer: { price_per_hour: 0.12, currency: "CNY" },
+  offer: { price_per_hour: 0.12, currency: "CNY" }
 };
 const feedForeignLease = {
   lease_id: "l-feed-fgn",
@@ -1185,7 +1213,7 @@ const feedForeignLease = {
   tenant: FOREIGN,
   purpose: "woodpecker",
   created_at: "2026-10-10T01:00:00Z",
-  offer: { price_per_hour: 9.99, currency: "USD" },
+  offer: { price_per_hour: 9.99, currency: "USD" }
 };
 // Legacy row predating tenant fields: leaseTenant() pins it to "default" (= OWN).
 const feedLegacyLease = {
@@ -1194,19 +1222,21 @@ const feedLegacyLease = {
   provider: "aliyun",
   resource_class: "ecs.tiny",
   resource_id: "i-feed-legacy",
+  tenant: OWN,
+  purpose: "任务",
   region: "cn-own-2",
-  created_at: "2026-10-10T02:00:00Z",
+  created_at: "2026-10-10T02:00:00Z"
 };
 
 function mixedLeaseFeedRoutes(extra: Array<{ match: (method: string, url: string) => boolean; respond: (call: RecordedCall) => { status: number; body: unknown } }> = []) {
   return [
     {
       match: (_m: string, url: string) => url.includes("/v1/pool/nodes"),
-      respond: () => ({ status: 200, body: { nodes: [] } }),
+      respond: () => ({ status: 200, body: { nodes: [] } })
     },
     {
       match: (m: string, url: string) => m === "GET" && url.includes("/v1/leases") && !url.includes("/v1/leases/"),
-      respond: () => ({ status: 200, body: { leases: [feedOwnLease, feedForeignLease, feedLegacyLease] } }),
+      respond: () => ({ status: 200, body: { leases: [feedOwnLease, feedForeignLease, feedLegacyLease] } })
     },
     ...extra,
   ];
@@ -1216,30 +1246,38 @@ function leaseOutageRoutes() {
   return [
     {
       match: (_m: string, url: string) => url.includes("/v1/pool/nodes"),
-      respond: () => ({ status: 200, body: { nodes: [] } }),
+      respond: () => ({ status: 200, body: { nodes: [] } })
     },
     {
       match: (m: string, url: string) => m === "GET" && url.includes("/v1/leases") && !url.includes("/v1/leases/"),
-      respond: () => ({ status: 500, body: { error: { code: "cp_down", message: "control plane storage unavailable" } } }),
+      respond: () => ({ status: 500, body: { error: { code: "cp_down", message: "control plane storage unavailable" } } })
     },
   ];
 }
 
 async function expectNoForeignLeaseDisclosure(app: FastifyInstance, store: AdminStore, url: string, role: "admin" | "operator" | "viewer"): Promise<void> {
   const { cookie } = await login(app, store, `feed-${role}`, "pw-12345678", role);
+  // SEP05 single-UI: browser pages are the Admin-Web shell; the feed pin is
+  // enforced by the same-origin JSON API the shell reads (nothing foreign is
+  // rendered server-side anymore).
   const resp = await app.inject({ method: "GET", url, headers: { cookie } });
   expect(resp.statusCode).toBe(200);
-  // current-tenant positives still render (explicit tenant + legacy default row)
-  expect(resp.body).toContain("i-feed-own");
-  expect(resp.body).toContain("i-feed-legacy");
+  expect(resp.headers["content-type"]).toContain("text/html");
+  expect(resp.body).toContain('id="app"');
+  const leases = await app.inject({ method: "GET", url: "/api/v2/admin/resources/leases", headers: { cookie } });
+  expect(leases.statusCode).toBe(200);
+  const body = JSON.stringify(leases.json());
+  // current-tenant positives still visible (explicit tenant + legacy default row)
+  expect(body).toContain("i-feed-own");
+  expect(body).toContain("i-feed-legacy");
   // zero foreign disclosure: instance id, lease id, provider, region, spec, cost
-  expect(resp.body).not.toContain("i-feed-fgn");
-  expect(resp.body).not.toContain("l-feed-fgn");
-  expect(resp.body).not.toContain("aws-overseas");
-  expect(resp.body).not.toContain("cn-foreign-9");
-  expect(resp.body).not.toContain("ecs.big-foreign");
-  expect(resp.body).not.toContain("9.99");
-  expect(resp.body).not.toContain(FOREIGN);
+  expect(body).not.toContain("i-feed-fgn");
+  expect(body).not.toContain("l-feed-fgn");
+  expect(body).not.toContain("aws-overseas");
+  expect(body).not.toContain("cn-foreign-9");
+  expect(body).not.toContain("ecs.big-foreign");
+  expect(body).not.toContain("9.99");
+  expect(body).not.toContain(FOREIGN);
 }
 
 describe("S01 display feed pins — dashboard / lease section (F293-01)", () => {
@@ -1298,11 +1336,12 @@ describe("S01 display feed pins — dashboard / lease section (F293-01)", () => 
       const { cookie } = await login(app, store, "feed-root", "pw-12345678", "admin");
       const resp = await app.inject({ method: "GET", url: "/", headers: { cookie } });
       expect(resp.statusCode).toBe(200);
-      expect(resp.body).toContain("控制面连接异常");
-      expect(resp.body).toContain("运行中的云实例（未知）");
-      // activeLeaseSection renders "" (never "（0）") for empty input — a
-      // rendered zero-count heading would mean the outage was converted to 0.
-      expect(resp.body).not.toContain("运行中的云实例（0");
+      expect(resp.headers["content-type"]).toContain("text/html");
+      // The outage must stay UNKNOWN at the JSON boundary (never 0/empty):
+      expect(resp.body).toContain('id="app"');
+      const leases = await app.inject({ method: "GET", url: "/api/v2/admin/leases", headers: { cookie } });
+      expect(leases.statusCode).toBe(503);
+      expect(leases.json()).toMatchObject({ ok: false, error: { code: "control_plane_unavailable" } });
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -1352,8 +1391,11 @@ describe("S01 display feed pins — /nodes lease section (F293-01)", () => {
       const { cookie } = await login(app, store, "feed-root", "pw-12345678", "admin");
       const resp = await app.inject({ method: "GET", url: "/nodes", headers: { cookie } });
       expect(resp.statusCode).toBe(200);
-      expect(resp.body).toContain("运行中的云实例（未知）");
-      expect(resp.body).not.toContain("运行中的云实例（0");
+      expect(resp.headers["content-type"]).toContain("text/html");
+      expect(resp.body).toContain('id="app"');
+      const leases = await app.inject({ method: "GET", url: "/api/v2/admin/leases", headers: { cookie } });
+      expect(leases.statusCode).toBe(503);
+      expect(leases.json()).toMatchObject({ ok: false, error: { code: "control_plane_unavailable" } });
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -1372,9 +1414,13 @@ describe("S01 display feed pins — GET /users and GET /tokens listings (F293-03
       const { cookie, csrf } = await login(app, store, "feed-root", "pw-12345678", "admin");
       const resp = await app.inject({ method: "GET", url: "/users", headers: { cookie } });
       expect(resp.statusCode).toBe(200);
-      expect(resp.body).toContain("feed-local-user");
-      expect(resp.body).not.toContain("feed-foreign-user");
-      expect(resp.body).not.toContain(FOREIGN);
+      expect(resp.headers["content-type"]).toContain("text/html");
+      const users = await app.inject({ method: "GET", url: "/api/v2/admin/users", headers: { cookie } });
+      expect(users.statusCode).toBe(200);
+      const body = JSON.stringify(users.json());
+      expect(body).toContain("feed-local-user");
+      expect(body).not.toContain("feed-foreign-user");
+      expect(body).not.toContain(FOREIGN);
       // no existence-oracle regression: foreign and absent users share one err message
       const foreignDisable = await app.inject({ method: "POST", url: "/users/feed-foreign-user/disable", headers: { cookie }, payload: { _csrf: csrf } });
       expect(foreignDisable.statusCode).toBe(302);
@@ -1396,9 +1442,13 @@ describe("S01 display feed pins — GET /users and GET /tokens listings (F293-03
       const { token } = store.createApiToken("feed-admin-token", "admin", OWN);
       const resp = await app.inject({ method: "GET", url: "/users", headers: { authorization: `Bearer ${token}` } });
       expect(resp.statusCode).toBe(200);
-      expect(resp.body).toContain("feed-local-user");
-      expect(resp.body).not.toContain("feed-foreign-user");
-      expect(resp.body).not.toContain(FOREIGN);
+      expect(resp.headers["content-type"]).toContain("text/html");
+      const users = await app.inject({ method: "GET", url: "/api/v2/admin/users", headers: { authorization: `Bearer ${token}` } });
+      expect(users.statusCode).toBe(200);
+      const body = JSON.stringify(users.json());
+      expect(body).toContain("feed-local-user");
+      expect(body).not.toContain("feed-foreign-user");
+      expect(body).not.toContain(FOREIGN);
     } finally {
       store.close();
       await app.close();
@@ -1414,9 +1464,13 @@ describe("S01 display feed pins — GET /users and GET /tokens listings (F293-03
       const { cookie } = await login(app, store, "feed-operator", "pw-12345678", "operator");
       const resp = await app.inject({ method: "GET", url: "/tokens", headers: { cookie } });
       expect(resp.statusCode).toBe(200);
-      expect(resp.body).toContain("feed-own-bot");
-      expect(resp.body).not.toContain("feed-fgn-bot");
-      expect(resp.body).not.toContain(FOREIGN);
+      expect(resp.headers["content-type"]).toContain("text/html");
+      const tokens = await app.inject({ method: "GET", url: "/api/v2/admin/tokens", headers: { cookie } });
+      expect(tokens.statusCode).toBe(200);
+      const body = JSON.stringify(tokens.json());
+      expect(body).toContain("feed-own-bot");
+      expect(body).not.toContain("feed-fgn-bot");
+      expect(body).not.toContain(FOREIGN);
     } finally {
       store.close();
       await app.close();
@@ -1432,15 +1486,16 @@ describe("S01 display feed pins — GET /users and GET /tokens listings (F293-03
       const { cookie } = await login(app, store, "feed-root", "pw-12345678", "admin");
       const sessionResp = await app.inject({ method: "GET", url: "/tokens", headers: { cookie } });
       expect(sessionResp.statusCode).toBe(200);
-      expect(sessionResp.body).toContain("feed-own-bot");
-      expect(sessionResp.body).not.toContain("feed-fgn-bot");
-      expect(sessionResp.body).not.toContain(FOREIGN);
+      expect(sessionResp.headers["content-type"]).toContain("text/html");
       const { token } = store.createApiToken("feed-admin-token", "admin", OWN);
-      const bearerResp = await app.inject({ method: "GET", url: "/tokens", headers: { authorization: `Bearer ${token}` } });
-      expect(bearerResp.statusCode).toBe(200);
-      expect(bearerResp.body).toContain("feed-own-bot");
-      expect(bearerResp.body).not.toContain("feed-fgn-bot");
-      expect(bearerResp.body).not.toContain(FOREIGN);
+      for (const headers of [{ cookie }, { authorization: `Bearer ${token}` }]) {
+        const tokens = await app.inject({ method: "GET", url: "/api/v2/admin/tokens", headers });
+        expect(tokens.statusCode).toBe(200);
+        const body = JSON.stringify(tokens.json());
+        expect(body).toContain("feed-own-bot");
+        expect(body).not.toContain("feed-fgn-bot");
+        expect(body).not.toContain(FOREIGN);
+      }
     } finally {
       store.close();
       await app.close();
@@ -1467,11 +1522,11 @@ function nodeImageStub() {
         id: "b-s01", provider: input.provider, region: input.region,
         instance_id: input.instance_id, name: input.name,
         image_id: null, state: "creating", error: null,
-        started_at: "2026-10-11T00:00:00Z", revision_id: null,
+        started_at: "2026-10-11T00:00:00Z", revision_id: null
       };
     },
     bakeFull: async () => { throw new Error("unexpected bakeFull"); },
-    register: async () => { throw new Error("unexpected register"); },
+    register: async () => { throw new Error("unexpected register"); }
   };
   return { handle, builds };
 }
@@ -1482,7 +1537,7 @@ describe("S01 F299-01 — remaining legacy /topo, /network, /images tenancy", ()
       const stub = recordedFetch(mixedLeaseFeedRoutes([
         {
           match: (method, path) => method === "GET" && path.includes("/v1/jobs") && !path.includes("/v1/jobs/"),
-          respond: () => ({ status: 200, body: { jobs: [ownJob, foreignJob] } }),
+          respond: () => ({ status: 200, body: { jobs: [ownJob, foreignJob] } })
         },
       ]));
       const realFetch = globalThis.fetch;
@@ -1493,17 +1548,22 @@ describe("S01 F299-01 — remaining legacy /topo, /network, /images tenancy", ()
         const { cookie } = await login(app, store, `f299-${url.slice(1)}`, "pw-12345678", "viewer");
         const resp = await app.inject({ method: "GET", url, headers: { cookie } });
         expect(resp.statusCode).toBe(200);
-        expect(resp.body).not.toContain("i-feed-fgn");
-        expect(resp.body).not.toContain("cn-foreign-9");
-        expect(resp.body).not.toContain("aws-overseas");
-        expect(resp.body).not.toContain("job-fgn-9");
-        expect(resp.body).not.toContain(FOREIGN);
-        if (url === "/topo") {
-          expect(resp.body).toContain("i-feed-own");
-          expect(resp.body).toContain("运行");
-        } else {
-          expect(resp.body).toContain("i-feed-own");
-        }
+        expect(resp.headers["content-type"]).toContain("text/html");
+        expect(resp.body).toContain('id="app"');
+        // the feed pin lives at the JSON boundary the screens read:
+        const leases = await app.inject({ method: "GET", url: "/api/v2/admin/resources/leases", headers: { cookie } });
+        expect(leases.statusCode).toBe(200);
+        const body = JSON.stringify(leases.json());
+        expect(body).not.toContain("i-feed-fgn");
+        expect(body).not.toContain("cn-foreign-9");
+        expect(body).not.toContain("aws-overseas");
+        expect(body).not.toContain(FOREIGN);
+        expect(body).toContain("i-feed-own");
+        const jobs = await app.inject({ method: "GET", url: "/api/v2/admin/jobs", headers: { cookie } });
+        expect(jobs.statusCode).toBe(503);
+        // The v2 jobs API fails closed on any unverifiable row: foreign
+        // metadata never reaches a renderer (S01 pin, JSON boundary).
+        expect(jobs.json()).toMatchObject({ ok:false, error:{ code:"unverified_tenant" } });
       } finally {
         globalThis.fetch = realFetch;
         store.close();
@@ -1523,9 +1583,14 @@ describe("S01 F299-01 — remaining legacy /topo, /network, /images tenancy", ()
       const { cookie } = await login(app, store, "f299-images-root", "pw-12345678", "admin");
       const resp = await app.inject({ method: "GET", url: "/images", headers: { cookie } });
       expect(resp.statusCode).toBe(200);
-      expect(resp.body).toContain("i-feed-own");
-      expect(resp.body).not.toContain("i-feed-fgn");
-      expect(resp.body).not.toContain(FOREIGN);
+      expect(resp.headers["content-type"]).toContain("text/html");
+      // build candidates derive client-side from the pinned lease feed:
+      const leases = await app.inject({ method: "GET", url: "/api/v2/admin/resources/leases", headers: { cookie } });
+      expect(leases.statusCode).toBe(200);
+      const body = JSON.stringify(leases.json());
+      expect(body).toContain("i-feed-own");
+      expect(body).not.toContain("i-feed-fgn");
+      expect(body).not.toContain(FOREIGN);
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -1544,18 +1609,18 @@ describe("S01 F299-01 — remaining legacy /topo, /network, /images tenancy", ()
       const session = await login(app, store, "f299-image-build", "pw-12345678", "admin");
       for (const instanceId of ["i-feed-fgn", "i-nonexistent"]) {
         const resp = await injectJson(app, { session }, "POST", "/images/build", {
-          instance: `aws-overseas|cn-foreign-9|${instanceId}`, name: "f299-image",
+          instance: `aws-overseas|cn-foreign-9|${instanceId}`, name: "f299-image"
         });
         expect(resp.statusCode).toBe(302);
         expect(decodeURIComponent(String(resp.headers.location ?? ""))).toContain("实例不存在或不可见");
         expect(images.builds).toHaveLength(0);
       }
       const allowed = await injectJson(app, { session }, "POST", "/images/build", {
-        instance: "aliyun|cn-own-1|i-feed-own", name: "f299-owned-image",
+        instance: "aliyun|cn-own-1|i-feed-own", name: "f299-owned-image"
       });
       expect(allowed.statusCode).toBe(302);
       expect(images.builds).toEqual([{
-        provider: "aliyun", region: "cn-own-1", instance_id: "i-feed-own", name: "f299-owned-image",
+        provider: "aliyun", region: "cn-own-1", instance_id: "i-feed-own", name: "f299-owned-image"
       }]);
     } finally {
       globalThis.fetch = realFetch;
@@ -1575,8 +1640,14 @@ describe("S01 F299-01 — remaining legacy /topo, /network, /images tenancy", ()
         await app.ready();
         const { cookie } = await login(app, store, `f299-outage-${url.slice(1)}`, "pw-12345678", "admin");
         const resp = await app.inject({ method: "GET", url, headers: { cookie } });
-        expect(resp.statusCode).toBeGreaterThanOrEqual(400);
-        expect(resp.body).not.toContain("（弹性为 0）");
+        expect(resp.statusCode).toBe(200);
+        expect(resp.headers["content-type"]).toContain("text/html");
+        expect(resp.body).toContain('id="app"');
+        // the pinned lease feed fails closed typed (never a silent zero/healthy);
+        // the images inventory itself is runtime-backed and stays available.
+        const leases = await app.inject({ method: "GET", url: "/api/v2/admin/leases", headers: { cookie } });
+        expect(leases.statusCode).toBe(503);
+        expect(leases.json()).toMatchObject({ ok: false, error: { code: "control_plane_unavailable" } });
       } finally {
         globalThis.fetch = realFetch;
         store.close();

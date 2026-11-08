@@ -26,6 +26,7 @@ const staticTypes = {
   "/search.js": "text/javascript; charset=utf-8",
   "/legacy-route-map.js": "text/javascript; charset=utf-8",
   "/screens/jobs/create.js": "text/javascript; charset=utf-8",
+  "/screens/images/candidates.js": "text/javascript; charset=utf-8",
   "/app.css": "text/css; charset=utf-8",
   "/index.html": "text/html; charset=utf-8",
   "/screens/resources/screens.js": "text/javascript; charset=utf-8",

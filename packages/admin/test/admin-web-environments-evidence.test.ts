@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CHK001_CONTRACT_VERSION, WORKSPACE_CONTRACT_VERSION } from "@ecf/contracts";
 import { createAdminServer } from "../src/server.ts";
 import { createAdminAuthPolicy } from "../src/auth-policy.ts";
-import { registerEnvironmentsV2Routes } from "../src/api-v2/environments/registrar.ts";
 import type { ApplicationInvokeRequest, ApplicationInvokeResponse } from "../src/application-api.ts";
 
 const API_VERSION = "0.4.0-api001-r1";
@@ -21,14 +20,14 @@ function checkpoint(envId = "env-1", tenant = "default") {
     runtime: { revision_id: "rev-1", platform: "linux/amd64", manifest_digest: `sha256:${"a".repeat(64)}` },
     archive: {
       sha256: "b".repeat(64), size_bytes: 128,
-      object_ref: { storage_key: "checkpoint/archive", version_id: null },
+      object_ref: { storage_key: "checkpoint/archive", version_id: null }
     },
     manifest: {
       sha256: "c".repeat(64), size_bytes: 64, entry_count: 1,
-      object_ref: { storage_key: "checkpoint/manifest", version_id: null },
+      object_ref: { storage_key: "checkpoint/manifest", version_id: null }
     },
     produced_by: { op_id: "op-save-1", owner_id: "owner-1", generation: 1, state_version: 2 },
-    committed_at: "2026-11-04T00:00:00.000Z",
+    committed_at: "2026-11-04T00:00:00.000Z"
   };
 }
 
@@ -36,7 +35,7 @@ function summary(envId = "env-1", tenant = "default") {
   return {
     api_version: API_VERSION,
     env_id: "env-1",
-    checkpoint: { status: "current", current_checkpoint: checkpoint(envId, tenant) },
+    checkpoint: { status: "current", current_checkpoint: checkpoint(envId, tenant) }
   };
 }
 
@@ -45,7 +44,7 @@ function artifact(durableRef = "checkpoint:cp-1", signedUrl = "https://storage.i
     api_version: API_VERSION,
     durable_ref: durableRef,
     signed_url: signedUrl,
-    expires_at: new Date(Date.now() + 60_000).toISOString(),
+    expires_at: new Date(Date.now() + 60_000).toISOString()
   };
 }
 
@@ -58,21 +57,43 @@ interface Harness {
 }
 
 async function startHarness(
-  script: (request: ApplicationInvokeRequest) => ApplicationInvokeResponse | Promise<ApplicationInvokeResponse>,
+  script: (request: ApplicationInvokeRequest) => ApplicationInvokeResponse | Promise<ApplicationInvokeResponse>
 ): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "runx-env-v2-evidence-"));
   const { app, store } = createAdminServer({
     dbPath: join(dir, "admin.sqlite"),
     bootstrapPassword: "env-v2-password",
-    enableAdminWebJsonRoutes: true,
-    effectiveTenant: "default",
+    applicationAssertionSecret: "env-v2-assertion-channel-secret",
+
+    effectiveTenant: "default"
   });
   const invoke = vi.fn(async (request: ApplicationInvokeRequest): Promise<ApplicationInvokeResponse> => script(request));
-  registerEnvironmentsV2Routes(app, createAdminAuthPolicy(store), { authority: { invoke } });
+  vi.stubGlobal("fetch", vi.fn(async (_input: unknown, init?: RequestInit) => {
+    const envelope = JSON.parse(String(init?.body)) as {
+      assertion: { payload: { operation_key: string } };
+      principal: { tenant: string; role: string; subject?: unknown };
+      request: { method: string; path: string; body?: string };
+      query?: string;
+    };
+    const result = await invoke({
+      method: envelope.request.method as "GET" | "POST",
+      path: envelope.request.path,
+      body: envelope.request.body,
+      query: envelope.query,
+      operationKey: envelope.assertion.payload.operation_key,
+      effectiveTenant: envelope.principal.tenant,
+      principal: {
+        role: envelope.principal.role as "viewer" | "operator" | "admin",
+        tenant: envelope.principal.tenant,
+        subject: envelope.principal.subject as { kind: "user"; subject_id: string; username?: string | null },
+      },
+    });
+    return new Response(JSON.stringify(result.body), { status: result.status, headers: { "content-type": "application/json" } });
+  }));
   await app.ready();
   const login = await app.inject({
     method: "POST", url: "/api/v2/admin/login", headers: { origin: "http://localhost:80" },
-    payload: { username: "admin", password: "env-v2-password" },
+    payload: { username: "admin", password: "env-v2-password" }
   });
   const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
   return { app, store, invoke, cookie, dir };
@@ -97,7 +118,7 @@ describe("SEP04-B checkpoint artifact provenance and bounded access", () => {
       }
       return {
         status: 503,
-        body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } },
+        body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } }
       };
     });
     try {
@@ -105,14 +126,14 @@ describe("SEP04-B checkpoint artifact provenance and bounded access", () => {
       expect(anonymous.statusCode).toBe(401);
       expect(h.invoke).not.toHaveBeenCalled();
       const response = await h.app.inject({
-        method: "GET", url: "/api/v2/admin/environments/env-1/checkpoint/artifact", headers: { cookie: h.cookie },
+        method: "GET", url: "/api/v2/admin/environments/env-1/checkpoint/artifact", headers: { cookie: h.cookie }
       });
       expect(response.statusCode).toBe(200);
       expect(response.headers["cache-control"]).toBe("no-store");
       expect(response.json()).toMatchObject({
         ok: true,
         checkpoint_id: "cp-1",
-        artifact: { durable_ref: "checkpoint:cp-1", signed_url: "https://storage.invalid/archive?signature=SHORT_LIVED" },
+        artifact: { durable_ref: "checkpoint:cp-1", signed_url: "https://storage.invalid/archive?signature=SHORT_LIVED" }
       });
       expect(h.invoke.mock.calls.map((call) => (call[0] as ApplicationInvokeRequest).operationKey)).toEqual([
         "checkpoint:read", "transient-evidence:read",
@@ -135,11 +156,11 @@ describe("SEP04-B checkpoint artifact provenance and bounded access", () => {
       }
       return {
         status: 503,
-        body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } },
+        body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } }
       };
     });
     const get = () => h.app.inject({
-      method: "GET", url: "/api/v2/admin/environments/env-1/checkpoint/artifact", headers: { cookie: h.cookie },
+      method: "GET", url: "/api/v2/admin/environments/env-1/checkpoint/artifact", headers: { cookie: h.cookie }
     });
     try {
       summaryResult = summary("env-other");
@@ -163,7 +184,7 @@ describe("SEP04-B checkpoint artifact provenance and bounded access", () => {
 
       artifactResult = {
         ...artifact(),
-        signed_url: "https://user:password@storage.invalid/archive?signature=DO_NOT_LEAK",
+        signed_url: "https://user:password@storage.invalid/archive?signature=DO_NOT_LEAK"
       };
       const userinfo = await get();
       expect(userinfo.statusCode).toBe(503);
@@ -199,7 +220,7 @@ describe("SEP04-B execution evidence safety", () => {
       execution_id: "exec-1", env_id: "env-1", owner_id: "owner-1", generation: 1,
       agent_incarnation_id: "agent-1", op_id: "op-exec-1",
       spec: { command: ["echo", "safe"], timeout_seconds: 60, side_effects: "none", env: {}, workdir: null },
-      status: "TERMINAL", gate_id: null, stderr_ref: null, result: { exitCode: 0 },
+      status: "TERMINAL", gate_id: null, stderr_ref: null, result: { exitCode: 0 }
     };
     const h = await startHarness(async ({ path }) => {
       if (path === "/api/v1/environments/env-1/executions/exec-1") {
@@ -210,9 +231,9 @@ describe("SEP04-B execution evidence safety", () => {
             result: {
               api_version: API_VERSION,
               execution: { ...execution, stdout_ref: stdoutRef },
-              outcome: { operation_id: "op-exec-1", state: "succeeded", terminal: true, error: null },
-            },
-          },
+              outcome: { operation_id: "op-exec-1", state: "succeeded", terminal: true, error: null }
+            }
+          }
         };
       }
       if (path === "/api/v1/environments/env-1/executions/exec-1/logs") {
@@ -222,20 +243,20 @@ describe("SEP04-B execution evidence safety", () => {
             ok: true,
             result: {
               api_version: API_VERSION, env_id: "env-1", execution_id: "exec-1",
-              entries: [{ at: "2026-11-04T00:00:00.000Z", stream: "stdout", text: logText }],
-            },
-          },
+              entries: [{ at: "2026-11-04T00:00:00.000Z", stream: "stdout", text: logText }]
+            }
+          }
         };
       }
       return {
         status: 503,
-        body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } },
+        body: { ok: false, error: { code: "unavailable", message: "unexpected", operation_id: null, retryable: true } }
       };
     });
     try {
       stdoutRef = "https://storage.invalid/stdout?signature=DO_NOT_LEAK";
       const signedRef = await h.app.inject({
-        method: "GET", url: "/api/v2/admin/environments/env-1/executions/exec-1", headers: { cookie: h.cookie },
+        method: "GET", url: "/api/v2/admin/environments/env-1/executions/exec-1", headers: { cookie: h.cookie }
       });
       expect(signedRef.statusCode).toBe(503);
       expect(signedRef.json().error.code).toBe("invalid_authority_response");
@@ -243,7 +264,7 @@ describe("SEP04-B execution evidence safety", () => {
 
       logText = "x".repeat(65_537);
       const oversized = await h.app.inject({
-        method: "GET", url: "/api/v2/admin/environments/env-1/executions/exec-1/logs", headers: { cookie: h.cookie },
+        method: "GET", url: "/api/v2/admin/environments/env-1/executions/exec-1/logs", headers: { cookie: h.cookie }
       });
       expect(oversized.statusCode).toBe(503);
       expect(oversized.json().error.code).toBe("invalid_authority_response");

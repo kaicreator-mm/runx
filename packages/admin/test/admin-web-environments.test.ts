@@ -21,7 +21,7 @@ function makeEnvView(envId: string, tenant = "default", overrides: Record<string
       compute: { cpu: 2, memory_gib: 4, max_seconds: 3600 },
       state: "READY", generation: 1, state_version: 2,
       current_owner_id: null, current_checkpoint_id: null,
-      next_checkpoint_revision: 1, active_operation_id: null, deleted_at: null,
+      next_checkpoint_revision: 1, active_operation_id: null, deleted_at: null
     },
     owner: null,
     allocation: { allocated: false, allocation: null },
@@ -29,7 +29,7 @@ function makeEnvView(envId: string, tenant = "default", overrides: Record<string
     purge_pending: false,
     workspace: { root: "/workspace", excluded_metadata: FIXED_EXCLUSIONS },
     allocation_release_ambiguous: null,
-    ...overrides,
+    ...overrides
   };
 }
 
@@ -43,23 +43,45 @@ interface Harness {
 }
 
 async function startHarness(
-  script: (request: ApplicationInvokeRequest) => ApplicationInvokeResponse | Promise<ApplicationInvokeResponse>,
+  script: (request: ApplicationInvokeRequest) => ApplicationInvokeResponse | Promise<ApplicationInvokeResponse>
 ): Promise<Harness> {
   const dir = mkdtempSync(join(tmpdir(), "runx-env-v2-"));
   const { app, store } = createAdminServer({
     dbPath: join(dir, "admin.sqlite"),
     bootstrapPassword: "env-v2-password",
-    enableAdminWebJsonRoutes: true,
-    effectiveTenant: "default",
+    applicationAssertionSecret: "env-v2-assertion-channel-secret",
+
+    effectiveTenant: "default"
   });
   const invoke = vi.fn(async (request: ApplicationInvokeRequest): Promise<ApplicationInvokeResponse> =>
     script(request));
-  registerEnvironmentsV2Routes(app, createAdminAuthPolicy(store), { authority: { invoke } });
+  vi.stubGlobal("fetch", vi.fn(async (_input: unknown, init?: RequestInit) => {
+    const envelope = JSON.parse(String(init?.body)) as {
+      assertion: { payload: { operation_key: string } };
+      principal: { tenant: string; role: string; subject?: unknown };
+      request: { method: string; path: string; body?: string };
+      query?: string;
+    };
+    const result = await invoke({
+      method: envelope.request.method as "GET" | "POST",
+      path: envelope.request.path,
+      body: envelope.request.body,
+      query: envelope.query,
+      operationKey: envelope.assertion.payload.operation_key,
+      effectiveTenant: envelope.principal.tenant,
+      principal: {
+        role: envelope.principal.role as "viewer" | "operator" | "admin",
+        tenant: envelope.principal.tenant,
+        subject: envelope.principal.subject as { kind: "user"; subject_id: string; username?: string | null },
+      },
+    });
+    return new Response(JSON.stringify(result.body), { status: result.status, headers: { "content-type": "application/json" } });
+  }));
   await app.ready();
   const login = await app.inject({
     method: "POST", url: "/api/v2/admin/login",
     headers: { origin: "http://localhost:80" },
-    payload: { username: "admin", password: "env-v2-password" },
+    payload: { username: "admin", password: "env-v2-password" }
   });
   expect(login.statusCode).toBe(200);
   const cookie = String(login.headers["set-cookie"]).split(";")[0]!;
@@ -79,7 +101,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("SEP04-B environments v2: schema, list/detail reads and route uniqueness", () => {
   it("serves form schemas to viewers and rejects unknown query params (no cross-tenant selection)", async () => {
     const h = await startHarness(async () => ({
-      status: 200, body: { ok: true, result: { api_version: API_VERSION, environments: [] } },
+      status: 200, body: { ok: true, result: { api_version: API_VERSION, environments: [] } }
     }));
     const { app, invoke, cookie } = h;
     try {
@@ -98,16 +120,16 @@ describe("SEP04-B environments v2: schema, list/detail reads and route uniquenes
             save: { destructive: false },
             save_then_release: { destructive: true },
             resume_current: { destructive: false },
-            delete: { destructive: true },
-          },
-        },
+            delete: { destructive: true }
+          }
+        }
       });
       expect(body.forms.lifecycle.save_then_release.fields.some(
         (f: { name: string }) => f.name === "confirm")).toBe(true);
       expect(body.forms.lifecycle.save.fields.some(
         (f: { name: string }) => f.name === "confirm")).toBe(false);
       const withQuery = await app.inject({
-        method: "GET", url: "/api/v2/admin/environments/schema?tenant=other", headers: { cookie },
+        method: "GET", url: "/api/v2/admin/environments/schema?tenant=other", headers: { cookie }
       });
       expect(withQuery.statusCode).toBe(400);
       expect(withQuery.json().error.code).toBe("invalid_query");
@@ -166,14 +188,13 @@ describe("SEP04-B environments v2: schema, list/detail reads and route uniquenes
     } finally { await stopHarness(h); }
   });
 
-  it("registers each route exactly once (duplicate registration fails closed)", async () => {
+  it("registers each route exactly once (composition owns the single mount; re-mount fails closed)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "runx-env-v2-dup-"));
     const { app, store } = createAdminServer({
-      dbPath: join(dir, "admin.sqlite"), bootstrapPassword: "env-v2-password",
+      dbPath: join(dir, "admin.sqlite"), bootstrapPassword: "env-v2-password"
     });
     try {
       const noop = { invoke: async (): Promise<ApplicationInvokeResponse> => ({ status: 503, body: { ok: false, error: { code: "unavailable", message: "x", operation_id: null, retryable: false } } }) };
-      registerEnvironmentsV2Routes(app, createAdminAuthPolicy(store), { authority: noop });
       expect(() => registerEnvironmentsV2Routes(app, createAdminAuthPolicy(store), { authority: noop })).toThrow();
     } finally { store.close(); await app.close(); rmSync(dir, { recursive: true, force: true }); }
   });

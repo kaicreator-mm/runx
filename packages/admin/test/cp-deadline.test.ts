@@ -9,11 +9,11 @@ afterEach(()=>vi.useRealTimers());
 const principal=resolveApplicationPrincipal({user:{id:17,username:"operator",role:"operator",tenant:"tenant-a"},via:"session"});
 const applicationRequest=(method:"GET"|"POST")=>({
   method,path:"/api/v1/environments",body:method==="POST"?"{}":undefined,query:undefined,
-  principal,effectiveTenant:"tenant-a",operationKey:"environment:list",
+  principal,effectiveTenant:"tenant-a",operationKey:"environment:list"
 });
 const makeApplication=(fetchImpl:typeof fetch)=>createApplicationAssertionTransport({
   baseUrl:"http://cp.internal",channel:{secret:"cq09-test-shared-secret-0123456789"},
-  deadlineMs:10,fetchImpl,
+  deadlineMs:10,fetchImpl
 });
 const neverResponse=(signalCapture:AbortSignal[])=>async(_url:unknown,init?:RequestInit):Promise<Response>=>{
   if(init?.signal)signalCapture.push(init.signal);
