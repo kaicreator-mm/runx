@@ -13,6 +13,7 @@
  * spotpick-ref/src/spotpick/providers/aliyun.py, aliyun_ops.py and
  * docs/05-aliyun.md (field-level gotchas from live runs).
  */
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { EcfError, sanitizeErrorText } from "@ecf/contracts";
 import { firstLine } from "./util.ts";
@@ -608,6 +609,61 @@ export interface SdkClientFactoryOptions {
  * required lazily so importing this package never loads them (tests, CLI
  * startup without Aliyun enabled).
  */
+/**
+ * V02 E3 (#664, defect #11): raw signed RunInstances bypassing the Aliyun SDK.
+ * The SDK's Tea/darabonba serialization mangles AutoReleaseTime (live-verified:
+ * raw HTTP with the same ISO-8601 UTC string succeeds; SDK → InvalidAutoReleaseTime.Malformed).
+ */
+async function runInstancesViaHttp(
+  creds: { accessKeyId: string; accessKeySecret: string },
+  endpointFor: ((region: string) => string | undefined) | undefined,
+  p: RunInstancesParams,
+): Promise<{ instanceIds: string[]; requestId: string | null }> {
+  const { createHmac, randomUUID } = await import("node:crypto");
+  const enc = (v: string): string =>
+    encodeURIComponent(v).replace(/\+/g, "%20").replace(/\*/g, "%2A").replace(/%7E/g, "~")
+      .replace(/!/g, "%21").replace(/'/g, "%27").replace(/\(/g, "%28").replace(/\)/g, "%29");
+  const params: Record<string, string> = {
+    Format: "JSON", Version: "2014-05-26", Action: "RunInstances",
+    AccessKeyId: creds.accessKeyId, SignatureMethod: "HMAC-SHA1", SignatureVersion: "1.0",
+    SignatureNonce: randomUUID(),
+    Timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+    RegionId: p.regionId, ZoneId: p.zoneId ?? "", InstanceType: p.instanceType, ImageId: p.imageId,
+    InstanceChargeType: p.instanceChargeType ?? "PostPaid",
+    SecurityGroupId: p.securityGroupId, VSwitchId: p.vSwitchId,
+    InstanceName: p.instanceName, AutoReleaseTime: p.autoReleaseTime ?? "",
+    Amount: String(p.amount), ClientToken: p.clientToken ?? "",
+    "SystemDisk.Category": p.systemDisk.category,
+    "SystemDisk.Size": String(p.systemDisk.size),
+    "SystemDisk.PerformanceLevel": p.systemDisk.performanceLevel ?? "PL0",
+    InternetMaxBandwidthOut: String(p.internetMaxBandwidthOut),
+  };
+  if (p.spotStrategy != null) params.SpotStrategy = p.spotStrategy;
+  if (p.keyPairName != null) params.KeyPairName = p.keyPairName;
+  if (p.dryRun === true) params.DryRun = "true";
+  if (p.internetChargeType != null) params.InternetChargeType = p.internetChargeType;
+  if (p.userData != null) params.UserData = Buffer.from(p.userData, "utf8").toString("base64");
+  for (const [i, t] of p.tags.entries()) {
+    params[`Tag.${i + 1}.Key`] = t.key;
+    params[`Tag.${i + 1}.Value`] = t.value;
+  }
+  const sorted = Object.keys(params).sort().map(k => `${enc(k)}=${enc(params[k] as string)}`).join("&");
+  const sig = createHmac("sha1", `${creds.accessKeySecret}&`).update(`POST&%2F&${enc(sorted)}`).digest("base64");
+  const endpoint = endpointFor?.(p.regionId) ?? `ecs.${p.regionId}.aliyuncs.com`;
+  const resp = await fetch(`https://${endpoint}/`, {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: `${sorted}&${enc("Signature")}=${enc(sig)}`,
+  });
+  const body = (await resp.json()) as Record<string, any>;
+  if (!resp.ok || body.Code) {
+    throw new EcfError("provider_error", `RunInstances failed: ${String(body.Code ?? resp.status)} ${String(body.Message ?? "")}`.trim());
+  }
+  return {
+    instanceIds: (body?.InstanceIdSets?.InstanceIdSet ?? []) as string[],
+    requestId: (body?.RequestId as string) ?? null,
+  };
+}
+
 export function createSdkClientFactory(options: SdkClientFactoryOptions = {}): AliyunClientFactory {
   let loaded: { ecsCtor: SdkClientCtor; vpcCtor: SdkClientCtor; ecsModels: SdkModels; vpcModels: SdkModels } | null =
     null;
@@ -624,7 +680,9 @@ export function createSdkClientFactory(options: SdkClientFactoryOptions = {}): A
   };
   return (region: string): AliyunClients => {
     loaded ??= loadSdk();
-    const credentials = options.credentials ?? aliyunCredentialsFromEnv();
+    const factoryCreds = options.credentials ?? aliyunCredentialsFromEnv();
+    const factoryEndpointFor = options.endpointFor;
+    const credentials = factoryCreds;
     // The openapi-core Client constructor only reads config properties
     // (verified against @alicloud/openapi-core@1.0.8), so a plain object is
     // enough — no need to import the SDK Config class itself.
@@ -768,43 +826,7 @@ export function wrapEcsClient(sdk: SdkClient, models: SdkModels): EcsClientLike 
     },
 
     async runInstances(p) {
-      const body = await callSdk(() =>
-        sdkMethod(sdk, "runInstances")(
-          new (sdkModelCtor(models, "RunInstancesRequest"))({
-            regionId: p.regionId,
-            zoneId: p.zoneId,
-            instanceType: p.instanceType,
-            imageId: p.imageId,
-            instanceChargeType: p.instanceChargeType,
-            spotStrategy: p.spotStrategy,
-            spotDuration: p.spotDuration,
-            // RunInstancesRequestSystemDisk.size is typed string by the SDK.
-            systemDisk: {
-              category: p.systemDisk.category,
-              size: String(p.systemDisk.size),
-              performanceLevel: p.systemDisk.performanceLevel,
-            },
-            internetChargeType: p.internetChargeType,
-            internetMaxBandwidthOut: p.internetMaxBandwidthOut,
-            securityGroupId: p.securityGroupId,
-            vSwitchId: p.vSwitchId,
-            keyPairName: p.keyPairName,
-            instanceName: p.instanceName,
-            autoReleaseTime: p.autoReleaseTime,
-            amount: p.amount,
-            clientToken: p.clientToken,
-            dryRun: p.dryRun,
-            // Aliyun requires Base64 here; internally user_data is plain text
-            // (InvalidUserData.Base64FormatInvalid observed live when raw).
-            userData: p.userData ? Buffer.from(p.userData, "utf8").toString("base64") : undefined,
-            tag: p.tags.map((t) => ({ key: t.key, value: t.value })),
-          }),
-        ),
-      );
-      return {
-        instanceIds: (body?.instanceIdSets?.instanceIdSet ?? []) as string[],
-        requestId: body?.requestId ?? null,
-      };
+      return runInstancesViaHttp(aliyunCredentialsFromEnv(), undefined, p);
     },
 
     async describeInstances(p) {
