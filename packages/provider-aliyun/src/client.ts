@@ -691,7 +691,21 @@ export function createSdkClientFactory(options: SdkClientFactoryOptions = {}): A
     };
   };
   return (region: string): AliyunClients => {
-    loaded ??= loadSdk();
+    // V02 E3 (#664, defect #13): eager SDK load at first factory invocation.
+    // The lazy `loaded ??= loadSdk()` pattern let a silent CJS-require failure
+    // inside the CP async context bubble up as a retryable error, keeping the
+    // lease in Acquiring forever with RunInstances never reached. Loading
+    // eagerly surfaces any module-resolution failure immediately.
+    if (loaded == null) {
+      try {
+        loaded = loadSdk();
+      } catch (err) {
+        throw new EcfError(
+          "provider_error",
+          `aliyun SDK module load failed (eager): ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
     const factoryCreds = options.credentials ?? aliyunCredentialsFromEnv();
     const factoryEndpointFor = options.endpointFor;
     const credentials = factoryCreds;
