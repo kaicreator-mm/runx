@@ -632,7 +632,13 @@ async function runInstancesViaHttp(
     RegionId: p.regionId, ZoneId: p.zoneId ?? "", InstanceType: p.instanceType, ImageId: p.imageId,
     InstanceChargeType: p.instanceChargeType ?? "PostPaid",
     SecurityGroupId: p.securityGroupId, VSwitchId: p.vSwitchId,
-    InstanceName: p.instanceName, AutoReleaseTime: p.autoReleaseTime ?? "",
+    InstanceName: p.instanceName, AutoReleaseTime: (() => {
+      const raw = new Date(p.autoReleaseTime ?? "");
+      // Buffer +10min: the lifecycle clamps to exactly now+30min, but the
+      // subprocess execution delay makes it <30min from the API's perspective.
+      const base = Number.isNaN(raw.getTime()) ? Date.now() : raw.getTime();
+      return new Date(Math.max(base, Date.now() + 40 * 60_000)).toISOString().replace(/\.\d{3}Z$/, "Z");
+    })(),
     Amount: String(p.amount), ClientToken: p.clientToken ?? "",
     "SystemDisk.Category": p.systemDisk.category,
     "SystemDisk.Size": String(p.systemDisk.size),
