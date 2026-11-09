@@ -184,8 +184,9 @@ const NL = "\n";
 /** #825 — guest-side manifest validator (fail-closed; exit 3/4/5 = identity/kind/lease). */
 export function agentManifestCheckScript() {
   return [
-    "const fs = require(\"fs\");",
-    "const manifest = JSON.parse(fs.readFileSync(process.argv[2], \"utf8\"));",
+    "// .mjs module: ESM import only (a require() here crashed as ESM in the Cell E3)",
+    "import { readFileSync } from \"node:fs\";",
+    "const manifest = JSON.parse(readFileSync(process.argv[2], \"utf8\"));",
     "const kinds = [\"woodpecker-agent\", \"zcode-llm-agent\", \"cell-runtime\"];",
     "if (typeof manifest.instance_id !== \"string\" || manifest.instance_id !== process.argv[3]) process.exit(3);",
     "if (!kinds.includes(manifest.kind)) process.exit(4);",
@@ -196,8 +197,8 @@ export function agentManifestCheckScript() {
 /** #825 — guest-side manifest kind extractor. */
 export function agentManifestKindScript() {
   return [
-    "const fs = require(\"fs\");",
-    "process.stdout.write(JSON.parse(fs.readFileSync(process.argv[2], \"utf8\")).kind);",
+    "import { readFileSync } from \"node:fs\";",
+    "process.stdout.write(JSON.parse(readFileSync(process.argv[2], \"utf8\")).kind);",
   ].join(NL);
 }
 
