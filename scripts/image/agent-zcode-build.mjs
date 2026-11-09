@@ -259,6 +259,7 @@ function agentInitD() {
     'description="ECF Cell agent entry (manifest-driven bootstrap)"',
     "command=/usr/local/lib/ecf/agent-entry.sh",
     "command_background=true",
+    "pidfile=/run/ecf-agent-entry.pid",
     'output_log=/var/log/ecf-agent-entry.log',
     'error_log=/var/log/ecf-agent-entry.log',
     "depend() {",
