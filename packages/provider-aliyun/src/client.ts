@@ -657,6 +657,8 @@ async function runInstancesViaHttp(
   // reliable bypass is a child process (curl), which runs outside the
   // MCP framework's event loop entirely. Write body to a temp file to avoid
   // shell quoting issues with URL-encoded content (--data-binary @file).
+  const { promisify } = await import("node:util");
+  const execAsync = promisify((await import("node:child_process")).exec);
   const curlBody = `${sorted}&${enc("Signature")}=${enc(sig)}`;
   const bodyFile = `/tmp/runx-ri-${Date.now()}.body`;
   const { writeFileSync, unlinkSync } = await import("node:fs");
@@ -664,7 +666,7 @@ async function runInstancesViaHttp(
   const curlCmd = `curl -s --max-time 30 -X POST "https://${endpoint}/" -H "content-type: application/x-www-form-urlencoded" --data-binary @${bodyFile}`;
   let body: Record<string, any>;
   try {
-    const { stdout } = await execPromise(curlCmd, { timeout: 35_000, maxBuffer: 1024 * 1024 });
+    const { stdout } = await execAsync(curlCmd, { timeout: 35_000, maxBuffer: 1024 * 1024 });
     body = JSON.parse(stdout) as Record<string, any>;
   } catch (e: any) {
     throw new EcfError("provider_error", `RunInstances exec error: ${e.message ?? String(e)}`);
