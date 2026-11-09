@@ -14,7 +14,10 @@ import * as https from "node:https";
  * spotpick-ref/src/spotpick/providers/aliyun.py, aliyun_ops.py and
  * docs/05-aliyun.md (field-level gotchas from live runs).
  */
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
+import { exec as rawExec } from "node:child_process";
+import { promisify } from "node:util";
+const execPromise = promisify(rawExec);
 import { createRequire } from "node:module";
 import { EcfError, sanitizeErrorText } from "@ecf/contracts";
 import { firstLine } from "./util.ts";
@@ -620,7 +623,6 @@ async function runInstancesViaHttp(
   endpointFor: ((region: string) => string | undefined) | undefined,
   p: RunInstancesParams,
 ): Promise<{ instanceIds: string[]; requestId: string | null }> {
-  const { createHmac, randomUUID } = await import("node:crypto");
   const enc = (v: string): string =>
     encodeURIComponent(v).replace(/\+/g, "%20").replace(/\*/g, "%2A").replace(/%7E/g, "~")
       .replace(/!/g, "%21").replace(/'/g, "%27").replace(/\(/g, "%28").replace(/\)/g, "%29");
@@ -656,8 +658,7 @@ async function runInstancesViaHttp(
   // the identical code works perfectly in a standalone process). The only
   // reliable bypass is a child process (curl), which runs outside the
   // MCP framework's event loop entirely.
-  const { promisify } = await import("node:util");
-  const execAsync = promisify((await import("node:child_process")).exec);
+  const execAsync = execPromise;
   const curlBody = `${sorted}&${enc("Signature")}=${enc(sig)}`;
   const curlCmd = `curl -s --max-time 30 -X POST "https://${endpoint}/" -H "content-type: application/x-www-form-urlencoded" --data-binary '${curlBody.replace(/'/g, "'\\''")}'`;
   let body: Record<string, any>;
