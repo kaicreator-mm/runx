@@ -1,3 +1,4 @@
+import * as https from "node:https";
 /**
  * SDK isolation boundary (§8.2 provider adapter).
  *
@@ -650,13 +651,27 @@ async function runInstancesViaHttp(
   const sorted = Object.keys(params).sort().map(k => `${enc(k)}=${enc(params[k] as string)}`).join("&");
   const sig = createHmac("sha1", `${creds.accessKeySecret}&`).update(`POST&%2F&${enc(sorted)}`).digest("base64");
   const endpoint = endpointFor?.(p.regionId) ?? `ecs.${p.regionId}.aliyuncs.com`;
-  const resp = await fetch(`https://${endpoint}/`, {
-    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: `${sorted}&${enc("Signature")}=${enc(sig)}`,
+  // V02 E3: fetch() hangs inside the MCP server async tool handler; node:https works.
+  const body = await new Promise<Record<string, any>>((resolve, reject) => {
+    const req = https.request(`https://${endpoint}/`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      timeout: 30_000,
+    }, (res: any) => {
+      let data = "";
+      res.on("data", (chunk: Buffer) => { data += chunk.toString(); });
+      res.on("end", () => {
+        try { resolve(JSON.parse(data) as Record<string, any>); }
+        catch (e) { reject(new EcfError("provider_error", `RunInstances parse error: ${String(e)}`)); }
+      });
+    });
+    req.on("error", (e: Error) => reject(new EcfError("provider_error", `RunInstances network error: ${e.message}`)));
+    req.on("timeout", () => { req.destroy(); reject(new EcfError("provider_error", "RunInstances timeout 30s")); });
+    req.write(`${sorted}&${enc("Signature")}=${enc(sig)}`);
+    req.end();
   });
-  const body = (await resp.json()) as Record<string, any>;
-  if (!resp.ok || body.Code) {
-    throw new EcfError("provider_error", `RunInstances failed: ${String(body.Code ?? resp.status)} ${String(body.Message ?? "")}`.trim());
+  if (body.Code) {
+    throw new EcfError("provider_error", `RunInstances failed: ${String(body.Code)} ${String(body.Message ?? "")}`.trim());
   }
   return {
     instanceIds: (body?.InstanceIdSets?.InstanceIdSet ?? []) as string[],
