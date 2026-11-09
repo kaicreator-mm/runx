@@ -655,17 +655,21 @@ async function runInstancesViaHttp(
   // MCP server's async tool handler context (live-verified on the Cell CP —
   // the identical code works perfectly in a standalone process). The only
   // reliable bypass is a child process (curl), which runs outside the
-  // MCP framework's event loop entirely.
-  const { promisify } = await import("node:util");
-  const execAsync = promisify((await import("node:child_process")).exec);
+  // MCP framework's event loop entirely. Write body to a temp file to avoid
+  // shell quoting issues with URL-encoded content (--data-binary @file).
   const curlBody = `${sorted}&${enc("Signature")}=${enc(sig)}`;
-  const curlCmd = `curl -s --max-time 30 -X POST "https://${endpoint}/" -H "content-type: application/x-www-form-urlencoded" --data-binary '${curlBody.replace(/'/g, "'\\''")}'`;
+  const bodyFile = `/tmp/runx-ri-${Date.now()}.body`;
+  const { writeFileSync, unlinkSync } = await import("node:fs");
+  writeFileSync(bodyFile, curlBody, "utf8");
+  const curlCmd = `curl -s --max-time 30 -X POST "https://${endpoint}/" -H "content-type: application/x-www-form-urlencoded" --data-binary @${bodyFile}`;
   let body: Record<string, any>;
   try {
-    const { stdout } = await execAsync(curlCmd, { timeout: 35_000, maxBuffer: 1024 * 1024 });
+    const { stdout } = await execPromise(curlCmd, { timeout: 35_000, maxBuffer: 1024 * 1024 });
     body = JSON.parse(stdout) as Record<string, any>;
   } catch (e: any) {
     throw new EcfError("provider_error", `RunInstances exec error: ${e.message ?? String(e)}`);
+  } finally {
+    try { unlinkSync(bodyFile); } catch { /* best effort */ }
   }
   if (body.Code) {
     throw new EcfError("provider_error", `RunInstances failed: ${String(body.Code)} ${String(body.Message ?? "")}`.trim());
