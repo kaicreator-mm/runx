@@ -1,3 +1,4 @@
+import * as https from "node:https";
 /**
  * SDK isolation boundary (§8.2 provider adapter).
  *
@@ -656,7 +657,7 @@ async function runInstancesViaHttp(
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       timeout: 30_000,
-    }, (res) => {
+    }, (res: any) => {
       let data = "";
       res.on("data", (chunk: Buffer) => { data += chunk.toString(); });
       res.on("end", () => {
