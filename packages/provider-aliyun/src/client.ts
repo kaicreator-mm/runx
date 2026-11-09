@@ -659,19 +659,34 @@ async function runInstancesViaHttp(
   // shell quoting issues with URL-encoded content (--data-binary @file).
   const { promisify } = await import("node:util");
   const execAsync = promisify((await import("node:child_process")).exec);
-  const curlBody = `${sorted}&${enc("Signature")}=${enc(sig)}`;
-  const bodyFile = `/tmp/runx-ri-${Date.now()}.body`;
-  const { writeFileSync, unlinkSync } = await import("node:fs");
-  writeFileSync(bodyFile, curlBody, "utf8");
-  const curlCmd = `curl -s --max-time 30 -X POST "https://${endpoint}/" -H "content-type: application/x-www-form-urlencoded" --data-binary @${bodyFile}`;
+  // V02 E3: node subprocess with fetch (proven working in standalone processes;
+  // curl shell quoting and SDK async context both corrupt the request)
+  const requestUrl = `https://${endpoint}/`;
+  const requestBody = `${sorted}&${enc("Signature")}=${enc(sig)}`;
+  const scriptFile = `/tmp/runx-ri-${Date.now()}.mjs`;
+  const { writeFileSync: wf, unlinkSync: uf } = await import("node:fs");
+  wf(scriptFile, `
+    const body = ${JSON.stringify(requestBody)};
+    fetch(${JSON.stringify(requestUrl)}, {
+      method: "POST",
+      headers: {"content-type": "application/x-www-form-urlencoded"},
+      body: body
+    }).then(r => r.json()).then(j => {
+      console.log(JSON.stringify(j));
+      process.exit(0);
+    }).catch(e => {
+      console.error(e.message);
+      process.exit(1);
+    });
+  `, "utf8");
   let body: Record<string, any>;
   try {
-    const { stdout } = await execAsync(curlCmd, { timeout: 35_000, maxBuffer: 1024 * 1024 });
-    body = JSON.parse(stdout) as Record<string, any>;
+    const { stdout } = await execAsync(`node ${scriptFile}`, { timeout: 30_000, maxBuffer: 1024 * 1024 });
+    body = JSON.parse(stdout.trim()) as Record<string, any>;
   } catch (e: any) {
-    throw new EcfError("provider_error", `RunInstances exec error: ${e.message ?? String(e)}`);
+    throw new EcfError("provider_error", `RunInstances node-subprocess error: ${e.message ?? String(e)}`);
   } finally {
-    try { unlinkSync(bodyFile); } catch { /* best effort */ }
+    try { uf(scriptFile); } catch { /* best effort */ }
   }
   if (body.Code) {
     throw new EcfError("provider_error", `RunInstances failed: ${String(body.Code)} ${String(body.Message ?? "")}`.trim());
