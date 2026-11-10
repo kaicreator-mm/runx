@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { LaunchSpecSchema } from "@ecf/contracts";
-import { AgentBootPublisher, AGENT_BOOT_KINDS, pinnedHandlerDigests } from "../src/agent-boot.ts";
+import { AgentBootPublisher, AGENT_BOOT_KINDS, pinnedHandlerDigests, agentIdentityScript, pinnedAgentIdentityDigest } from "../src/agent-boot.ts";
 import { JobService } from "../src/jobs.ts";
 import { LeaseManager } from "../src/leases.ts";
 import { WorkerOperations } from "../src/worker-operations.ts";
@@ -242,6 +242,79 @@ describe("AgentBootPublisher (#830)", () => {
     expect(existsSync(join(root, "agent-boot", "i-boot-1.json"))).toBe(false);
     expect(existsSync(join(ackDir, "i-boot-1.json"))).toBe(false);
     expect(() => publisher.cleanup("i-boot-1")).not.toThrow();
+  });
+
+  // -- #847 P1-B: identity endpoint manifest + pinned guest client ------------------
+
+  it("publishes the identity endpoint only when configured (identity ref, never credentials)", () => {
+    const plain = new AgentBootPublisher({ root, defaultKind: "zcode-llm-agent", clock: clock.fn });
+    plain.publish({ instanceId: "i-idem-0", leaseId: "lease-1", nodeImageRevisionId: "rev-r6", epoch: 1 });
+    expect(JSON.parse(readFileSync(join(root, "agent-boot", "i-idem-0.json"), "utf8")).identity_endpoint).toBeNull();
+
+    const withCp = new AgentBootPublisher({ root, defaultKind: "zcode-llm-agent", clock: clock.fn, cpEndpoint: "172.30.0.10:8787" });
+    withCp.publish({ instanceId: "i-idem-1", leaseId: "lease-1", nodeImageRevisionId: "rev-r6", epoch: 1 });
+    const manifest = JSON.parse(readFileSync(join(root, "agent-boot", "i-idem-1.json"), "utf8"));
+    expect(manifest.identity_endpoint).toBe("http://172.30.0.10:8787");
+    // identity/endpoint refs ONLY — the no-secret gate still applies wholesale
+    for (const key of Object.keys(manifest)) {
+      expect(/password|secret|token|api[_-]?key|private[_-]?key/i.test(key)).toBe(false);
+    }
+    expect(() =>
+      new AgentBootPublisher({ root, defaultKind: "zcode-llm-agent", clock: clock.fn, cpEndpoint: "http://x" }),
+    ).toThrow(/cp_endpoint/);
+  });
+
+  it("stages the pinned identity client with verified digest and executable mode", () => {
+    publisher.stageHandlers();
+    const path = join(root, "agent-boot", "handlers", "agent-identity.mjs");
+    const stagedBytes = readFileSync(path, "utf8");
+    expect(stagedBytes).toBe(agentIdentityScript());
+    expect(createHash("sha256").update(stagedBytes, "utf8").digest("hex")).toBe(pinnedAgentIdentityDigest());
+    if (process.platform !== "win32") {
+      expect((statSync(path).mode & 0o111) !== 0).toBe(true);
+    }
+    // a tampered client is restaged from pinned source, never trusted
+    writeFileSync(path, "// rewritten by a compromised NFS peer\n", { mode: 0o644 });
+    publisher.stageHandlers();
+    expect(readFileSync(path, "utf8")).toBe(agentIdentityScript());
+  });
+
+  it("the pinned identity client is dependency-free Node, protocol-bounded, secret-safe", () => {
+    const script = agentIdentityScript();
+    // Node builtins only — every import starts with node:
+    for (const line of script.split("\n")) {
+      if (line.startsWith("import ")) {
+        expect(line).toMatch(/from "node:/);
+      }
+    }
+    // the real provider + product routes, hardened IMDS token, tmpfs 0600
+    expect(script).toContain("/v1/agent-identity/challenge");
+    expect(script).toContain("/v1/agent-identity/attest");
+    expect(script).toContain("/v1/agent/heartbeat");
+    expect(script).toContain("X-aliyun-ecs-metadata-token-ttl-seconds");
+    expect(script).toContain("dynamic/instance-identity/pkcs7?audience=");
+    expect(script).toContain("mode: 0o600");
+    expect(script).toContain("AbortSignal.timeout");
+    // syntax-valid under the runtime Node (the image ships Node >= 24)
+    publisher.stageHandlers();
+    const checkFile = join(root, "agent-boot", "handlers", "agent-identity.mjs");
+    const check = spawnSync(process.execPath, ["--check", checkFile], { encoding: "utf8" });
+    expect(check.status).toBe(0);
+    // no NFS persistence of the token: the only write target is the state file
+    expect(script).not.toContain("/cell/agent-state");
+  });
+
+  it("handlers drive the guest gateway heartbeat only when endpoint AND node exist", () => {
+    publisher.stageHandlers();
+    const handler = readFileSync(join(root, "agent-boot", "handlers", "zcode-llm-agent.sh"), "utf8");
+    expect(handler).toContain('IDEP=$(jsonget identity_endpoint); GATEWAY=not-configured');
+    expect(handler).toContain('if [ -n "$IDEP" ] && command -v node >/dev/null 2>&1; then');
+    expect(handler).toContain("agent-identity.mjs --manifest");
+    // the ACK reports the heartbeat capability next to the others
+    expect(handler).toContain('\\"gateway_heartbeat\\":\\"$GATEWAY\\"');
+    // ready semantics unchanged: heartbeat capability is evidence, not a ready gate
+    expect(handler).toContain('if [ "$PROXY" != ok ]; then READY=no; fi');
+    expect(handler).not.toContain('if [ "$GATEWAY" != yes ]; then READY=no; fi');
   });
 });
 

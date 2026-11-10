@@ -38,6 +38,7 @@ import type { CatalogRefresher } from "./catalog.ts";
 import { ControlPlaneConfigSchema, NodeImageRegistry, addSeconds, defaultClock } from "./config.ts";
 import type { Clock, ControlPlaneConfig } from "./config.ts";
 import { AgentBootPublisher } from "./agent-boot.ts";
+import { AgentIdentityService } from "./agent-identity.ts";
 import { EvidenceService } from "./evidence.ts";
 import { JobService } from "./jobs.ts";
 import { LeaseManager } from "./leases.ts";
@@ -304,6 +305,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
         clock,
         ...(config.agentBoot.cellProxyEndpoint != null ? { cellProxyEndpoint: config.agentBoot.cellProxyEndpoint } : {}),
         ...(config.agentBoot.cellSshEndpoint != null ? { cellSshEndpoint: config.agentBoot.cellSshEndpoint } : {}),
+        ...(config.agentBoot.cpEndpoint != null ? { cpEndpoint: config.agentBoot.cpEndpoint } : {}),
       })
     : null;
   const leases = new LeaseManager({
@@ -406,7 +408,31 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     ? new CatalogService({ store, refresher: deps.catalogRefresher, deployment: config.deployment, clock })
     : undefined;
 
-  const api = createApi({ store, jobs, leases, pool, gateway, evidence, woodpecker, config, catalog, nodeImages });
+  // #847 P1-B: guest identity attestation. Config-gated (absent = routes
+  // absent); tokens are minted with the SAME HMAC + epoch fence the gateway
+  // authenticates, so release/sweeper epoch rolls revoke them implicitly.
+  const agentIdentity = config.agentIdentity != null
+    ? new AgentIdentityService({
+        leases: store,
+        clock,
+        config: config.agentIdentity,
+        issueToken: (agentId, leaseId, epoch) => signAgentToken({ agent_id: agentId, lease_id: leaseId, epoch }, config.agentSecret),
+      })
+    : undefined;
+
+  const api = createApi({
+    store,
+    jobs,
+    leases,
+    pool,
+    gateway,
+    evidence,
+    woodpecker,
+    config,
+    catalog,
+    nodeImages,
+    ...(agentIdentity != null ? { agentIdentity } : {}),
+  });
 
   // W01: the NEW versioned successor lane is not the frozen S0 application
   // action matcher. A missing signer/explicit tenant exposes only typed 503
