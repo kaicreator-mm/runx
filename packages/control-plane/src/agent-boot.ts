@@ -404,7 +404,7 @@ export function agentIdentityScript(): string {
     "        env: {",
     "          ...process.env,",
     "          ECF_TASK_ID: task.task_id,",
-    '          ...(PROXY ? { http_proxy: `http://${PROXY.host}:${PROXY.port}`, https_proxy: `http://${PROXY.host}:${PROXY.port}`, HTTP_PROXY: `http://${PROXY.host}:${PROXY.port}`, HTTPS_PROXY: `http://${PROXY.host}:${PROXY.port}`, no_proxy: "100.100.100.200,127.0.0.1,localhost", NO_PROXY: "100.100.100.200,127.0.0.1,localhost" } : {}),',
+    '          ...(PROXY ? { NODE_USE_ENV_PROXY: "1", http_proxy: `http://${PROXY.host}:${PROXY.port}`, https_proxy: `http://${PROXY.host}:${PROXY.port}`, HTTP_PROXY: `http://${PROXY.host}:${PROXY.port}`, HTTPS_PROXY: `http://${PROXY.host}:${PROXY.port}`, no_proxy: "100.100.100.200,127.0.0.1,localhost", NO_PROXY: "100.100.100.200,127.0.0.1,localhost" } : {}),',
     "        },",
     '        stdio: ["ignore", "pipe", "pipe"],',
     "        timeout: 840_000,",
