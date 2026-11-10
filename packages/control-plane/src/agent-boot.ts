@@ -229,7 +229,11 @@ function agentHandlerScript(kind: AgentBootKind, readyGate: string, probeLines: 
 
 const ZCODE_PROBE = [
   "ZCODE=no",
-  'if command -v zcode >/dev/null 2>&1; then ZCODE=yes; fi',
+  "# A command in PATH is not proof of a working AppImage (FUSE/glibc may be absent).",
+  "# Bound the launch probe: a hung CLI must never make the worker READY.",
+  'if command -v zcode >/dev/null 2>&1 && command -v timeout >/dev/null 2>&1; then',
+  '  if timeout 15 zcode --version >/dev/null 2>&1; then ZCODE=yes; fi',
+  "fi",
 ].join("\n");
 
 /**
@@ -253,7 +257,7 @@ function pinnedHandlers(): ReadonlyArray<{ kind: AgentBootKind; script: string }
       kind: "zcode-llm-agent",
       script: agentHandlerScript(
         "zcode-llm-agent",
-        ['if [ "$ZCODE" != yes ]; then READY=no; fi', 'if [ "$PROXY" = unreachable ]; then READY=no; fi'].join("\n"),
+        ['if [ "$ZCODE" != yes ]; then READY=no; fi', 'if [ "$PROXY" != ok ]; then READY=no; fi'].join("\n"),
         ZCODE_PROBE.split("\n"),
       ),
     },

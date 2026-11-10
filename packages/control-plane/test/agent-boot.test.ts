@@ -154,6 +154,41 @@ describe("AgentBootPublisher (#830)", () => {
     }
   });
 
+  it("never reports ZCode executable readiness from PATH-only AppImage, and requires a live Cell proxy", () => {
+    publisher.stageHandlers();
+    const handler = readFileSync(join(root, "agent-boot", "handlers", "zcode-llm-agent.sh"), "utf8");
+    // E3 #637 proved a present official AppImage can fail at launch on Alpine without FUSE.
+    expect(handler).toContain("timeout 15 zcode --version");
+    expect(handler).toContain('if [ "$ZCODE" != yes ]; then READY=no; fi');
+    expect(handler).toContain('if [ "$PROXY" != ok ]; then READY=no; fi');
+    const lines = handler.split("\n");
+    const first = lines.indexOf("ZCODE=no");
+    const last = lines.indexOf("READY=yes");
+    expect(first).toBeGreaterThan(-1);
+    expect(last).toBeGreaterThan(first);
+    const probe = lines.slice(first, last).join("\n");
+    // Isolate the generated POSIX probe with a synthetic installed-but-broken binary.
+    // The complete script, including /cell IO, has a separate shell-syntax oracle.
+    if (process.platform === "win32" || spawnSync("sh", ["-c", ":"], { encoding: "utf8" }).error) return;
+    const bin = join(root, "fake-bin");
+    mkdirSync(bin, { recursive: true });
+    const command = join(bin, "zcode");
+    const run = () => spawnSync("sh", ["-c", probe + "\nprintf '%s' \"$ZCODE\""], {
+      env: { ...process.env, PATH: bin + ":" + (process.env.PATH ?? "") },
+      encoding: "utf8",
+      timeout: 20_000,
+    });
+    writeFileSync(command, "#!/bin/sh\nexit 73\n", { mode: 0o755 });
+    let result = run();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("no");
+    // A truly executable CLI can pass the first gate; the model request is checked by E3.
+    writeFileSync(command, "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 3.16.3; exit 0; fi\nexit 73\n", { mode: 0o755 });
+    result = run();
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe("yes");
+  });
+
   it("syntax-validates every pinned handler with the system POSIX shell", () => {
     const sh = spawnSync("sh", ["-c", ":"], { encoding: "utf8" });
     if (sh.error) return; // no POSIX shell on this host — the Linux CI gate covers it
