@@ -6,7 +6,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdtempSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -66,7 +66,23 @@ describe("AgentBootPublisher (#830)", () => {
     for (const key of Object.keys(manifest)) {
       expect(/password|secret|token|api[_-]?key|private[_-]?key/i.test(key)).toBe(false);
     }
-    expect(existsSync(join(root, "agent-boot", "i-boot-1.json.tmp"))).toBe(false);
+    // no partial-tmp residue under any real atomicWrite naming pattern
+    const residue = readdirSync(join(root, "agent-boot")).filter((name) => name.includes(".tmp"));
+    expect(residue).toEqual([]);
+    // a pre-existing orphan tmp never blocks publication (unique tmp names)
+    writeFileSync(join(root, "agent-boot", "i-boot-1.json.tmp-orphan"), "partial");
+    const again = publisher.publish({ instanceId: "i-boot-1", leaseId: "lease-1", nodeImageRevisionId: "rev-r6", epoch: 1 });
+    expect(again.published).toBe(true);
+    expect(JSON.parse(readFileSync(join(root, "agent-boot", "i-boot-1.json"), "utf8")).lease_id).toBe("lease-1");
+  });
+
+  it("overwrites a corrupt pre-existing manifest (self-healing republication)", () => {
+    const dir = join(root, "agent-boot");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "i-boot-1.json"), "{ not json");
+    const out = publisher.publish({ instanceId: "i-boot-1", leaseId: "lease-1", nodeImageRevisionId: "rev-r6", epoch: 1 });
+    expect(out.published).toBe(true);
+    expect(JSON.parse(readFileSync(join(dir, "i-boot-1.json"), "utf8")).lease_id).toBe("lease-1");
   });
 
   it("republishes idempotently for the same lease (delayed reconciliation)", () => {
@@ -135,6 +151,13 @@ describe("AgentBootPublisher (#830)", () => {
       const check = spawnSync("sh", ["-n", path], { encoding: "utf8" });
       expect(check.status).toBe(0);
     }
+  });
+
+  it("treats a corrupt ACK as absent (fail-closed, never ready)", () => {
+    const ackDir = join(root, "agent-boot", "ack");
+    mkdirSync(ackDir, { recursive: true });
+    writeFileSync(join(ackDir, "i-bad.json"), "{ truncated");
+    expect(publisher.readiness("i-bad")).toBeNull();
   });
 
   it("projects readiness from the handler ACK (null before, parsed after)", () => {
@@ -362,5 +385,65 @@ describe("WorkerOperations readiness projection (#830)", () => {
     const ready = operations.statusWorker({ tenant: "tenant-a", leaseId: lease.lease_id });
     expect(ready?.readiness).toMatchObject({ ok: true, ready: true, kind: "cell-runtime" });
     expect(ready?.readiness?.capabilities.nfs_rw).toBe("yes");
+  });
+
+  it("an ACK another lease wrote is stale identity, never readiness evidence", async () => {
+    const lease = leases.createWriteAhead({
+      provider: "aliyun",
+      tenant: "tenant-a",
+      node_image: { revision_id: "rev-r6", provider_image_id: "m-r6" },
+      purpose: "worker",
+    });
+    await leases.acquire(lease.lease_id, launchSpec());
+    writeAck("i-test-1", {
+      instance_id: "i-test-1",
+      lease_id: "lease-OTHER",
+      kind: "cell-runtime",
+      ready: true,
+      capabilities: { nfs_rw: "yes" },
+      handler_started_at: "2026-11-10T00:00:00Z",
+      heartbeat_at: clock.now,
+    });
+    const status = operations.statusWorker({ tenant: "tenant-a", leaseId: lease.lease_id });
+    expect(status?.readiness).toMatchObject({ ok: false, ready: null });
+    expect(status?.readiness?.reason).toContain("lease-OTHER");
+  });
+
+  it("a stale handler heartbeat downgrades ready (dead handler is NOT_READY)", async () => {
+    const lease = leases.createWriteAhead({
+      provider: "aliyun",
+      tenant: "tenant-a",
+      node_image: { revision_id: "rev-r6", provider_image_id: "m-r6" },
+      purpose: "worker",
+    });
+    await leases.acquire(lease.lease_id, launchSpec());
+    writeAck("i-test-1", {
+      instance_id: "i-test-1",
+      lease_id: lease.lease_id,
+      kind: "cell-runtime",
+      ready: true,
+      capabilities: { nfs_rw: "yes" },
+      handler_started_at: "2026-11-10T00:00:00Z",
+      heartbeat_at: clock.now,
+    });
+    clock.advance(3600); // one hour without a heartbeat
+    const status = operations.statusWorker({ tenant: "tenant-a", leaseId: lease.lease_id });
+    expect(status?.readiness).toMatchObject({ ok: true, ready: false });
+    expect(status?.readiness?.reason).toContain("stale");
+  });
+
+  it("a corrupt ACK file projects NOT_READY, never an exception", async () => {
+    const lease = leases.createWriteAhead({
+      provider: "aliyun",
+      tenant: "tenant-a",
+      node_image: { revision_id: "rev-r6", provider_image_id: "m-r6" },
+      purpose: "worker",
+    });
+    await leases.acquire(lease.lease_id, launchSpec());
+    const ackDir = join(root, "agent-boot", "ack");
+    mkdirSync(ackDir, { recursive: true });
+    writeFileSync(join(ackDir, "i-test-1.json"), "{ truncated");
+    const status = operations.statusWorker({ tenant: "tenant-a", leaseId: lease.lease_id });
+    expect(status?.readiness).toMatchObject({ ok: false, ready: null });
   });
 });

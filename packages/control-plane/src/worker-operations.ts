@@ -32,6 +32,12 @@ import type { AgentBootPublisher } from "./agent-boot.ts";
 
 const WORKER_PURPOSE = "worker";
 const DEFAULT_LIST_LIMIT = 50;
+/**
+ * #830 readiness heartbeat fence: handlers heartbeat every 30s; an ACK whose
+ * heartbeat is older than this can no longer prove a live handler, so its
+ * `ready=true` is downgraded (stale != ready — a dead handler is NOT_READY).
+ */
+const MAX_ACK_STALENESS_SECONDS = 300;
 const MAX_LIST_LIMIT = 100;
 const MAX_WORKER_TTL_SECONDS = 7 * 24 * 60 * 60;
 
@@ -237,29 +243,40 @@ export class WorkerOperations {
     if (instanceId == null || instanceId === "") {
       return null;
     }
+    const notReady = (reason: string): AgentBootReadinessProjection => ({
+      ok: false,
+      reason,
+      ready: null,
+      kind: null,
+      handler_started_at: null,
+      heartbeat_at: null,
+      heartbeat_age_seconds: null,
+      capabilities: {},
+    });
     const ack = this.agentBoot.readiness(instanceId);
     if (ack == null) {
-      return {
-        ok: false,
-        reason: "no handler ACK yet (worker not handler-ready)",
-        ready: null,
-        kind: null,
-        handler_started_at: null,
-        heartbeat_at: null,
-        heartbeat_age_seconds: null,
-        capabilities: {},
-      };
+      return notReady("no handler ACK yet (worker not handler-ready)");
     }
     if ("error" in ack) {
+      return notReady(`handler ACK unreadable: ${ack.error}`);
+    }
+    // Stale-identity fence (#830): an ACK another lease wrote — a reused
+    // provider instance id or a leftover guest still heartbeating — is never
+    // this lease's readiness evidence.
+    if (ack.lease_id != null && ack.lease_id !== lease.lease_id) {
+      return notReady(`handler ACK names lease ${ack.lease_id}, not this lease ${lease.lease_id}`);
+    }
+    const heartbeatStale = ack.heartbeat_age_seconds != null && ack.heartbeat_age_seconds > MAX_ACK_STALENESS_SECONDS;
+    if (heartbeatStale) {
       return {
-        ok: false,
-        reason: `handler ACK unreadable: ${ack.error}`,
-        ready: null,
-        kind: null,
-        handler_started_at: null,
-        heartbeat_at: null,
-        heartbeat_age_seconds: null,
-        capabilities: {},
+        ok: true,
+        reason: `handler heartbeat stale (${ack.heartbeat_age_seconds}s > ${MAX_ACK_STALENESS_SECONDS}s)`,
+        ready: false,
+        kind: ack.kind,
+        handler_started_at: ack.handler_started_at,
+        heartbeat_at: ack.heartbeat_at,
+        heartbeat_age_seconds: ack.heartbeat_age_seconds,
+        capabilities: ack.capabilities,
       };
     }
     return {

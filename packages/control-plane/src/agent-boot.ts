@@ -69,6 +69,8 @@ export type AgentBootPublishResult =
 /** Handler ACK readiness projection (written by the staged handler on NFS). */
 export interface AgentBootReadiness {
   ready: boolean;
+  /** Lease the ACK names — a mismatch against the live lease is stale identity. */
+  lease_id: string | null;
   kind: string;
   handler_started_at: string | null;
   heartbeat_at: string | null;
@@ -128,11 +130,18 @@ function atomicWrite(path: string, bytes: string, mode: 0o644 | 0o755): void {
   try {
     writeSync(fd, bytes, 0, "utf8");
     fsyncSync(fd);
-  } finally {
-    closeSync(fd);
+  } catch (error) {
+    // a failed write never leaves a partial tmp behind for a reader to race
+    try {
+      closeSync(fd);
+    } catch {
+      // already closed
+    }
+    rmSync(tmp, { force: true });
+    throw error;
   }
+  closeSync(fd);
   renameSync(tmp, path);
-  rmSync(tmp, { force: true });
 }
 
 function sha256(text: string): string {
@@ -393,6 +402,7 @@ export class AgentBootPublisher {
     }
     return {
       ready,
+      lease_id: typeof raw.lease_id === "string" ? raw.lease_id : null,
       kind: typeof raw.kind === "string" ? raw.kind : "",
       handler_started_at: typeof raw.handler_started_at === "string" ? raw.handler_started_at : null,
       heartbeat_at: heartbeatAt,

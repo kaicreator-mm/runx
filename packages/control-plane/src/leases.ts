@@ -507,13 +507,15 @@ export class LeaseManager {
 
   /**
    * #830: publish `/cell/agent-boot/<instance_id>.json` for an image-pinned
-   * Bound lease. Never moves lease state; failures are recorded on the lease.
+   * Bound lease. Never moves lease state and never throws into the acquire
+   * path — the binding is already durable; every failure (including store
+   * hiccups in the error recorder itself) is contained here.
    */
   private publishAgentBootForBoundLease(leaseId: string, instanceId: string): void {
     if (this.agentBoot == null) return;
-    const lease = this.maybeGet(leaseId);
-    if (lease == null || lease.node_image == null) return;
     try {
+      const lease = this.maybeGet(leaseId);
+      if (lease == null || lease.node_image == null) return;
       const outcome = this.agentBoot.publish({
         instanceId,
         leaseId,
@@ -528,9 +530,13 @@ export class LeaseManager {
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      this.patchLeaseIfState(leaseId, ["Bound", "Active"], {
-        last_error: `agent-boot manifest publish failed: ${message}`,
-      });
+      try {
+        this.patchLeaseIfState(leaseId, ["Bound", "Active"], {
+          last_error: `agent-boot manifest publish failed: ${message}`,
+        });
+      } catch {
+        // the binding is durable; observability must never break acquire
+      }
     }
   }
 
@@ -538,6 +544,10 @@ export class LeaseManager {
    * Bind a fixed-pool lease without any provider call (§8.1: the pool belongs
    * to the control plane — there is no external API to acquire). Walks the
    * §7.3 edges Requested→Acquiring→Bound so guards stay intact.
+   *
+   * #830: fixed-pool binds intentionally publish NO agent-boot manifest —
+   * pool machines are provisioned by the operator and boot the node agent
+   * through the legacy user-data path, not the #825 manifest image entry.
    */
   bindFixedPool(leaseId: string, opts: { resource_id: string; region?: string | null; zone?: string | null; expires_at?: Timestamp }): LeaseRecord {
     const lease = this.get(leaseId);
@@ -875,6 +885,15 @@ export class LeaseManager {
     // Active→Lost is legal; Bound→Lost is not (contracts) → park as Failed.
     const toState: LeaseState = canTransitionLease(current.state, "Lost") ? "Lost" : "Failed";
     this.patchLeaseIfState(lease.lease_id, [current.state], { state: toState, last_error: reason });
+    // #830: the provider resource is observably gone — its Cell manifest and
+    // handler ACK must not outlive the lease (best-effort, never blocks).
+    if (this.agentBoot != null && lease.resource_id != null) {
+      try {
+        this.agentBoot.cleanup(lease.resource_id);
+      } catch {
+        // observe/renew reconciliation must never fail on NFS cleanup
+      }
+    }
     this.handleAttachedJobs(lease.lease_id, reason, at);
     return true;
   }
