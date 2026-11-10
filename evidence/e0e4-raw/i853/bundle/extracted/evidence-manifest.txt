@@ -1,0 +1,11 @@
+ls: cannot access 'hostkey-heartbeat-a.sanitized.txt': No such file or directory
+ls: cannot access 'hostkey-heartbeat-b.sanitized.txt': No such file or directory
+ls: cannot access 'known_hosts-a': No such file or directory
+ls: cannot access 'known_hosts-b': No such file or directory
+-rw-r--r-- 1 root root   44 Nov 11 06:19 readiness-wA.log
+-rw-r--r-- 1 root root   44 Nov 11 06:46 readiness-wB.log
+-rw-r--r-- 1 root root   65 Nov 11 06:37 snapA.sha256
+-rw-r--r-- 1 root root 3945 Nov 11 06:54 squid-relevant.log
+-rw-r--r-- 1 root root  156 Nov 11 06:32 taskA-result.json
+-rw-r--r-- 1 root root  156 Nov 11 06:53 taskB-result.json
+{"found":true,"state":"Bound","ready":null}

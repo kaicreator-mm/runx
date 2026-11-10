@@ -1,8 +1,8 @@
 # E0–E4 sanitized raw evidence bundle — manifest
 
-- **Branch**: `evidence/i637-e0e4-raw-r1` (single evidence commit on top of `version/v0.6.3@dc87813c3576c29f2ecc390da9517d53b91322e9`, the PR #854 merge verified by Woodpecker #395 SUCCESS)
-- **Collated**: 2026-11-11 (UTC) by `zcode-local:runx-v063-i637-ssh-hostkey-r2` (claim `runx-v063-i637-ssh-hostkey-web-r1` gen 2)
-- **Scope**: sanitized raw receipts of the previous E0–E4 campaign legs (V02 / #637 incremental E3 / #847 final close), collated per #637@6780525893 handoff order 2 and reviewer P1-05. No re-run of any leg; every artifact below is an original capture, not a re-derivation.
+- **Branch**: `evidence/i637-e0e4-raw-r2` (r2 adds the i853 real-Tally lane on top of `evidence/i637-e0e4-raw-r1@9672029bdea0f0426d71e427997dfacf9c438b20`, itself a single evidence commit on `version/v0.6.3@dc87813c3576c29f2ecc390da9517d53b91322e9`, the PR #854 merge verified by Woodpecker #395 SUCCESS)
+- **Collated**: r1 2026-11-11 (UTC) by `zcode-local:runx-v063-i637-ssh-hostkey-r2` (claim `runx-v063-i637-ssh-hostkey-web-r1` gen 2); r2 2026-11-11 (UTC) by `zcode-local:runx-v063-i853-archive-r1`
+- **Scope**: sanitized raw receipts of the E0–E4 campaign legs (V02 / #637 incremental E3 / #847 final close / i853 real-Tally four-legs), collated per #637@6780525893 handoff order 2, reviewer P1-05, and #637@6781798920 handoff order 5 (publish the i853 bundle). No re-run of any leg; every artifact below is an original capture, not a re-derivation.
 - **Sanitization**: one secret redacted — DeepSeek API key `sk-bbe3…0099` (matches env `DEEPSEEK_API_KEY`) appeared in a wget command echo in `i637-e3/events.ndjson` (2×, steps `b1_task1_deepseek` @ 2026-11-10T10:23:26Z/10:39:03Z) and in local logs `e3-final7.log`/`e3-final8.log` (1× each). Replaced everywhere by `sk-REDACTED-DEEPSEEK(2c819e645a9e)`. Whole-bundle secret scan (private keys / `LTAI` / bearer tokens / signature material) CLEAN after redaction.
 - **Exclusions** (present locally, deliberately not published): live config with tokens (`ecf847.config.json`), SSH private key, presigned-URL JSONs, binaries (ZCode DEB 173MB, node tarball, out.qcow2 989MB, source tarballs), scraped HTML, and ~140 ephemeral single-purpose debug scripts from the i637-e3 working dir (the drivers that produced the evidence are included). Their identity/digests are recorded in the receipts where relevant.
 
@@ -34,6 +34,26 @@
 | `i847/receipts/*.md` | in SHA256SUMS | local drafts of the posted receipts (e3-receipt, final writeback, claims) |
 | `i847/readiness-wA.log` | `db496b7482668b5591350ac72be57b8eb9446aeb6bbec936d852a41d65da8ca3` | worker-A readiness probe from `/export/cell/i847-evidence/` |
 
+### i853 real-Tally four-legs lane (#637@6781635390 — external clone / real tally task A / snapshot+crash / fresh-B same-session resume, at version/v0.6.3@fb3f51c0)
+| artifact | sha256 | notes |
+|---|---|---|
+| `i853/bundle/i853-evidence.tar.gz` | `5b7a9cbeeac06b5b61e4f39ee3fc189412d18c19f8600a8cb1834ba2206acdd5` | the Builder-reported sanitized bundle, 11 869 B, byte-exact as digested in #637@6781635390. ALSO extracted verbatim under `i853/bundle/extracted/` for reviewability |
+| `i853/bundle/extracted/taskA-artifact.md` | in SHA256SUMS | `tally-knowledge-store-invariants.md` (10 081 B) — exactly 3 invariants w/ Go functions + enforcing tests; NFS readback `/export/cell/i853-evidence/taskA-artifact.md`, sha256 `3ba65352cfef724a4e438e1122527ae7190ae790f55f9e6488fea23416be66c7` recorded in the receipt |
+| `i853/bundle/extracted/taskB-artifact.md` | in SHA256SUMS | `tally-knowledge-regression-scenarios.md` (9 711 B, sha256 prefix `24cb3a78940aadd2`) — opens "Building on the invariants from this session", 2 scenarios anchored to A's invariants; produced by B with `--resume sess_21b12e07…` (SAME session id, cross-worker, post-SIGKILL) |
+| `i853/bundle/extracted/task{A,B}-result.json` | in SHA256SUMS | published `agent-task-results/task-bb11e9f888e6d33a4766db9e`/`task-702f3f107deb7793f602fae2` result captures (ok:true; B carries session `sess_21b12e07…`) |
+| `i853/bundle/extracted/squid-{github-a,github-b,relevant}.log` | in SHA256SUMS | Cell Squid access log: `TCP_TUNNEL/200 … CONNECT github.com:443` (A: 10.4 MB clone object; B repeat) — external private exact-SHA clone legs (`7ebb1cdd…` verified on both workers) |
+| `i853/bundle/extracted/known_hosts-{a,b}.keyscan` | in SHA256SUMS | ssh-keyscan pins (PUBLIC host keys) for 172.30.0.195 / 172.30.0.196 — A and B distinct (`DISTINCT_HOSTKEYS_AB`), each verified equal to the worker's actual `/etc/ssh/ssh_host_ed25519_key.pub`. Labeled TOFU-scan verification, NOT the CP trust channel (that gap is #854 + post-merge subleg) |
+| `i853/bundle/extracted/hostkey-channel-a.sanitized.txt` | in SHA256SUMS | sanitized CP-port capture: authenticated agent channel (Bearer iid-…:lease-…:epoch:hmac heartbeats) with ZERO `worker_ssh_host_key` reports — the honest wire proof of the pre-#854 product gap |
+| `i853/bundle/extracted/serve-journal-tail{,-sanitized}.log` | in SHA256SUMS | `[agent-task] started/published` journal tail for the 5 MCP task ops; sanitized variant redacts op UUIDs, raw and sanitized differ ONLY in those UUIDs (no secrets in either; diff recorded at collation) |
+| `i853/bundle/extracted/{readiness-wA,readiness-wB}.log` | in SHA256SUMS | worker readiness probes (`{"found":true,"state":"Bound","ready":null}`) |
+| `i853/bundle/extracted/snapA.sha256` | in SHA256SUMS | snapshot S1 digest record — full sha256 `ee093222dc294b4ce5bc5894863705f8d1105b0b56209da2db4b627932bdbd11` (22 481 382 B, `VACUUM INTO` + integrity_check ok) per the receipt |
+| `i853/bundle/extracted/evidence-manifest.txt` | in SHA256SUMS | the bundle's own in-Cell manifest (includes its `ls` errors — captured as-is) |
+| `i853/events.ndjson` | in SHA256SUMS | 54/54 parseable JSON records, 2026-11-10T22:17:41Z→22:56:28Z: cell up→deploy fb3f51c0→worker A ready→clone SHA_VERIFIED→task A→snapshot S1→A2/A3 probes→A4 SIGKILL (`ZCODE_GONE`, `EXITED_137`, 7-byte raw)→release A→worker B ready→restore S1→SHA_VERIFIED_B→resume task B→DISTINCT_HOSTKEYS_AB→E4 teardown, Cell Stopped |
+| `i853/drivers/*.mjs` (26 files) | in SHA256SUMS | the full i853 driver set (`lib.mjs` + q1…q12b): env-only credentials (`process.env.ALIBABA_CLOUD_*`, `$DEEPSEEK_API_KEY`), incl. `q7e-crash.mjs` (SIGKILL leg) and `q4b-hostkey-honest.mjs` (the honest TOFU hostkey probe). No hardcoded secrets (scanned) |
+| `i853/i637-receipt.md` | in SHA256SUMS | local draft of the posted receipt #637@6781635390 (E3_INCREMENTAL_RESULT) |
+
+**i853 lane exclusions** (present locally, deliberately not published): live config with provider keys + MCP token (`ecf853.config.local.json`), worker SSH private key (`i853-ssh`); `i853-ssh.pub` omitted as unnecessary. The GitHub token never touched disk in the driver tree (OSS-presigned → SSH-stdin → 0600 `GIT_ASKPASS` helper → shredded; per receipt leg 1).
+
 ### Referenced-but-elsewhere originals (digests for the chain, not re-published here)
 - Session snapshot A→B: sha256 `7ea4c1bf949f0c64…` (22.3 MB, secret-free, NFS-staged; recorded in #847@6779322964 and `i847/receipts/e3-receipt.md`)
 - Worker image `m-t4n3oygkkbyrx5603kn3`: out.qcow2 sha256 `de6132a3b7711e50cd798cac49e730eaf775049ce65b60c7ad71389361e999db` (942 MiB; recipe + in-image gates in `i847/build/`)
@@ -45,7 +65,10 @@
 - 2026-11-10T05:49:53Z → 12:43:43Z — #637 incremental E3 journal span (`events.ndjson` first/last)
 - 2026-11-10T10:23:26Z/10:39:03Z — DeepSeek legs whose command echo contained the redacted key
 - 2026-11-10T12:35–12:39Z — NFS `events.ndjson`/`mcp-transcript.ndjson` finalized (server-local UTC+8 mtimes 20:35/20:39)
-- 2026-11-10T22:05:06Z — builder handoff #637@6780525893; 2026-11-11 evidence collation (this branch)
+- 2026-11-10T22:05:06Z — builder handoff #637@6780525893; 2026-11-11 evidence collation (r1)
+- 2026-11-10T22:17:41Z → 22:56:28Z — i853 real-Tally four-legs journal span (`i853/events.ndjson` first/last), executed at `version/v0.6.3@fb3f51c0` (PRE-#854)
+- 2026-11-10T22:59:21Z — i853 E3_INCREMENTAL_RESULT posted (#637@6781635390), bundle digest recorded
+- 2026-11-10T23:21:04Z — builder handoff #637@6781798920 (order 5: publish i853 bundle); 2026-11-11 r2 collation (this branch)
 
 ## Verification of this bundle
-`SHA256SUMS` covers all 111 files (`sha256sum -c SHA256SUMS` from this directory). The evidence commit's parent is the exact reviewed-and-CI-verified source head; the branch adds ONLY this `evidence/e0e4-raw/` tree.
+`SHA256SUMS` covers all published files (`sha256sum -c SHA256SUMS` from this directory). r1 covered 111 files; r2 adds the `i853/` tree (44 files). The r1 evidence commit's parent is the exact reviewed-and-CI-verified source head; the r2 commit adds ONLY the `i853/` tree plus this manifest/sums update.

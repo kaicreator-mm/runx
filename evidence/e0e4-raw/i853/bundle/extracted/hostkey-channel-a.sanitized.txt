@@ -1,0 +1,3 @@
+{"agent_id":"iid-i-t4nbpjy3l2i6okhwo7su","lease_id":"<REDACTED>","epoch":1,"role":"elastic","state":"idle","running_job_id":null,"observed_at":"2026-11-11T06:22:15.543Z"}
+ {"agent_id":"iid-i-t4nbpjy3l2i6okhwo7su","lease_id":"<REDACTED>","epoch":1,"role":"elastic","state":"idle","running_job_id":null,"observed_at":"2026-11-11T06:22:45.621Z"}6
+Authorization: Bearer <REDACTED>
