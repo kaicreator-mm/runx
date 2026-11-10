@@ -77,6 +77,41 @@ describe("A03 — create binds the canonical lease and pinned revision", () => {
     } finally { store.close(); }
   });
 
+  it("binds explicit tally project_id into the canonical journal and preserves legacy claim identities", () => {
+    const { service, store } = makeService();
+    try {
+      const input = { lease_id: LEASE, request: "inspect tally knowledge.Store", project_id: "tally" };
+      const createProject = () => service.createAgentTask({
+        tenant: "tenant-a", requestKey: "proj-1", input,
+      });
+      const first = createProject();
+      expect(first.kind).toBe("created");
+      expect(first.operation.input).toMatchObject({
+        project_id: "tally", lease_id: LEASE, node_image_revision_id: REV,
+      });
+      const same = createProject();
+      expect(same.kind).toBe("replay");
+      expect(same.operation.input_fingerprint).toBe(first.operation.input_fingerprint);
+      // A project swap under an already claimed request key MUST be a conflict,
+      // even when task content, lease and NodeImageRevision remain identical.
+      expect(code(() => service.createAgentTask({
+        tenant: "tenant-a", requestKey: "proj-1",
+        input: { ...input, project_id: "other" },
+      }))).toBe("conflict");
+      // Legacy requests omit the new optional field entirely, preserving the
+      // pre-existing JSON journal shape and request-key replay fingerprints.
+      const legacy = create(service, "legacy-1", input.request);
+      expect(legacy.operation.input).not.toHaveProperty("project_id");
+      const replay = create(service, "legacy-1", input.request);
+      expect(replay.kind).toBe("replay");
+      expect(replay.operation.input_fingerprint).toBe(legacy.operation.input_fingerprint);
+      expect(() => service.createAgentTask({
+        tenant: "tenant-a", requestKey: "bad-project",
+        input: { ...input, project_id: "../escape" },
+      })).toThrow();
+    } finally { store.close(); }
+  });
+
   it("same key + identical input replays; different input is a conflict", () => {
     const { service, store } = makeService();
     try {
