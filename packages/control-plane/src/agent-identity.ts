@@ -306,7 +306,14 @@ export function verifyInstanceIdentitySignature(input: {
   pinnedCertificatePem: string;
 }): { ok: true } {
   const parsed = parseInstanceIdentitySignature(input.signature);
-  const expectedContent = Buffer.from(`${input.documentText.trimEnd()},"audience":"${input.audience}"}`, "utf8");
+  // Provider folding (official doc example `${document%?}` + `,"audience":"x"}`):
+  // the audience is inserted as the LAST JSON FIELD — the document's own
+  // trailing '}' (and any trailing newline before it) is replaced.
+  const documentBody = input.documentText.trimEnd();
+  const foldedDocument = documentBody.endsWith("}")
+    ? `${documentBody.slice(0, -1)},"audience":"${input.audience}"}`
+    : `${documentBody},"audience":"${input.audience}"}`;
+  const expectedContent = Buffer.from(foldedDocument, "utf8");
   // The provider's document text ends with '}' and the audience is folded in
   // before it: {...,"audience":"<nonce>"}. Two equally valid transports:
   // ATTACHED (encapContentInfo carries the bytes — require exact equality)
@@ -324,7 +331,11 @@ export function verifyInstanceIdentitySignature(input: {
   }
   const pinnedDer = pemToDer(input.pinnedCertificatePem);
   const pinnedFingerprint = createHash("sha256").update(pinnedDer).digest("hex");
-  if (parsed.signerCertSha256 !== pinnedFingerprint) {
+  // Provider shape (E3-captured): the blob carries NO embedded certificates —
+  // the official verification is `openssl smime -verify -certfile <pinned>`,
+  // i.e. the PIN IS the signer certificate. Fingerprint equality is enforced
+  // whenever the blob DOES embed a signer cert (self-consistency defense).
+  if (parsed.signerCertSha256 !== "" && parsed.signerCertSha256 !== pinnedFingerprint) {
     throw new Error("pkcs7: signer certificate is not the pinned official certificate");
   }
   const key = publicKeyFromPinnedDer(pinnedDer);

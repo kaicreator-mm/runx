@@ -188,19 +188,33 @@ function makeService(port: AgentIdentityLeasePort, over: Partial<ConstructorPara
 /** Sign with an arbitrary key pair: the PKCS7 embeds THAT signer's SPKI. */
 function signWithKey(pair: RsaKeyPair, nonce: string): string {
   const spki = pair.publicKey.export({ type: "spki", format: "der" }) as Buffer;
-  return signPkcs7(Buffer.from(`${DOCUMENT},"audience":"${nonce}"}`), pair.privateKey, true, spki);
+  return signPkcs7(Buffer.from(foldAudience(DOCUMENT, nonce)), pair.privateKey, true, spki);
 }
 
+/** Byte-exact provider folding: strip the trailing '}' and insert the
+ * audience as the last JSON field (E3-captured real artifact shape). */
+function foldAudience(doc: string, nonce: string): string {
+  const body = doc.endsWith("\n") ? doc.slice(0, -1) : doc;
+  return body.endsWith("}") ? `${body.slice(0, -1)},"audience":"${nonce}"}` : `${body},"audience":"${nonce}"}`;
+}
 const signFor = (nonce: string, doc: string = DOCUMENT, withAttrs = true, key = official.privateKey) =>
-  signPkcs7(Buffer.from(`${doc},"audience":"${nonce}"}`), key, withAttrs);
+  signPkcs7(Buffer.from(foldAudience(doc, nonce)), key, withAttrs);
 const signDetached = (nonce: string) =>
-  signPkcs7(Buffer.from(`${DOCUMENT},"audience":"${nonce}"}`), official.privateKey, true, officialSpki, true);
+  signPkcs7(Buffer.from(foldAudience(DOCUMENT, nonce)), official.privateKey, true, officialSpki, true);
 
 // ---------------------------------------------------------------------------
 // Verifier unit tests
 // ---------------------------------------------------------------------------
 
 describe("verifyInstanceIdentitySignature (#847 P1-B)", () => {
+  it("accepts the E3-captured real shape: document WITH trailing newline, audience folded as last field", () => {
+    const withNewline = DOCUMENT + "\n";
+    const signature = signFor("nonce-real", withNewline);
+    expect(
+      verifyInstanceIdentitySignature({ signature, documentText: withNewline, audience: "nonce-real", pinnedCertificatePem: officialPem }),
+    ).toEqual({ ok: true });
+  });
+
   it("accepts a provider-shaped signature with signedAttrs (openssl default)", () => {
     const signature = signFor("nonce-1");
     expect(
