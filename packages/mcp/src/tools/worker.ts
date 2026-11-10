@@ -8,10 +8,23 @@
 import { z } from "zod";
 import type { McpToolDefinition } from "../server.ts";
 
+/** #830 handler-ACK readiness projection (ready ≠ provider Running). */
+export interface WorkerReadinessProjection {
+  ok: boolean;
+  reason: string;
+  ready: boolean | null;
+  kind: string | null;
+  handler_started_at: string | null;
+  heartbeat_at: string | null;
+  heartbeat_age_seconds: number | null;
+  capabilities: Record<string, string>;
+}
+
 export interface WorkerSnapshot {
   lease_id: string;
   state: "Requested" | "Acquiring" | "Bound" | "Active" | "Interrupted" | "Lost" | "Failed" | "Releasing" | "Released";
   certainty: "KNOWN" | "UNKNOWN";
+  readiness: WorkerReadinessProjection | null;
   epoch: number;
   provider: string;
   resource_class: string;
@@ -59,10 +72,22 @@ const LEASE_STATE = z.enum([
 ]);
 const CERTAINTY = z.enum(["KNOWN", "UNKNOWN"]);
 
+const WORKER_READINESS = z.object({
+  ok: z.boolean(),
+  reason: z.string(),
+  ready: z.boolean().nullable(),
+  kind: z.string().nullable(),
+  handler_started_at: z.string().nullable(),
+  heartbeat_at: z.string().nullable(),
+  heartbeat_age_seconds: z.number().int().nullable(),
+  capabilities: z.record(z.string(), z.string()),
+});
+
 const WORKER_SNAPSHOT = z.object({
   lease_id: z.string(),
   state: LEASE_STATE,
   certainty: CERTAINTY,
+  readiness: WORKER_READINESS.nullable(),
   epoch: z.number().int().positive(),
   provider: z.string(),
   resource_class: z.string(),

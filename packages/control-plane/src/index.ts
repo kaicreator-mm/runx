@@ -77,6 +77,10 @@ export type { PoolHeartbeatPatch, PoolManagerDeps } from "./pool.ts";
 
 export { LeaseManager } from "./leases.ts";
 export { WorkerOperations } from "./worker-operations.ts";
+// #830 CP Cell boot-manifest producer + handler staging + readiness ACK projection.
+export { AgentBootPublisher, AGENT_BOOT_KINDS, pinnedHandlerDigests } from "./agent-boot.ts";
+export type { AgentBootKind, AgentBootManifest, AgentBootPublishResult, AgentBootPublisherDeps, AgentBootReadiness } from "./agent-boot.ts";
+export type { AgentBootReadinessProjection } from "./worker-operations.ts";
 export type { CreateWorkerInput, WorkerCreateResult, WorkerListPage, WorkerOperationsDeps, WorkerReleaseResult, WorkerSnapshot } from "./worker-operations.ts";
 export type { CreateLeaseInput, LeaseManagerConfig, LeaseManagerDeps, ObserveSummary, RenewSummary } from "./leases.ts";
 

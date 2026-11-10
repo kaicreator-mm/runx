@@ -28,6 +28,7 @@ import type { Clock, ControlPlaneConfig } from "./config.ts";
 import { buildLaunchSpec } from "./launch.ts";
 import type { LeaseManager } from "./leases.ts";
 import type { LeaseRecord, Store } from "./store/sqlite.ts";
+import type { AgentBootPublisher } from "./agent-boot.ts";
 
 const WORKER_PURPOSE = "worker";
 const DEFAULT_LIST_LIMIT = 50;
@@ -41,6 +42,8 @@ export interface WorkerOperationsDeps {
   config: ControlPlaneConfig;
   nodeImages: NodeImageRegistry;
   clock?: Clock;
+  /** #830: project the staged handler's ACK artifact as worker readiness. */
+  agentBoot?: AgentBootPublisher;
 }
 
 export interface CreateWorkerInput {
@@ -58,9 +61,30 @@ export interface CreateWorkerInput {
   sshPublicKey?: string;
 }
 
+/**
+ * #830: handler-consumed readiness projected from the Cell NFS ACK artifact.
+ * `ok=false` carries the traceable reason (missing/invalid/stale ACK).
+ */
+export interface AgentBootReadinessProjection {
+  ok: boolean;
+  reason: string;
+  ready: boolean | null;
+  kind: string | null;
+  handler_started_at: string | null;
+  heartbeat_at: string | null;
+  heartbeat_age_seconds: number | null;
+  capabilities: Record<string, string>;
+}
+
 export interface WorkerSnapshot {
   lease_id: string;
   state: LeaseState;
+  /**
+   * #830 automatic readiness: the handler ACK projection (manifest consumed +
+   * handler started + probed capabilities). Null = no ACK yet — a provider
+   * Running instance is NOT a ready worker.
+   */
+  readiness: AgentBootReadinessProjection | null;
   certainty: "KNOWN" | "UNKNOWN";
   epoch: number;
   provider: string;
@@ -101,7 +125,7 @@ function liveIdempotencyKey(tenant: string, requestKey: string): string {
   return "worker:" + tenant.length + ":" + tenant + ":" + requestKey;
 }
 
-function snapshot(lease: LeaseRecord): WorkerSnapshot {
+function leaseSnapshot(lease: LeaseRecord): Omit<WorkerSnapshot, "readiness"> {
   return {
     lease_id: lease.lease_id,
     state: lease.state,
@@ -186,6 +210,7 @@ export class WorkerOperations {
   private readonly config: ControlPlaneConfig;
   private readonly nodeImages: NodeImageRegistry;
   private readonly clock: Clock;
+  private readonly agentBoot: AgentBootPublisher | undefined;
   constructor(deps: WorkerOperationsDeps) {
     this.store = deps.store;
     this.leases = deps.leases;
@@ -193,6 +218,60 @@ export class WorkerOperations {
     this.config = deps.config;
     this.nodeImages = deps.nodeImages;
     this.clock = deps.clock ?? defaultClock;
+    this.agentBoot = deps.agentBoot;
+  }
+
+  /**
+   * #830 automatic readiness: project the staged handler's ACK artifact for
+   * the provider id of this lease. Only the CP-configured publisher path can
+   * produce ok=true; a Running instance without an ACK stays NOT_READY.
+   */
+  /** Lease snapshot + #830 readiness projection (one composition point). */
+  private snapshot(lease: LeaseRecord): WorkerSnapshot {
+    return { ...leaseSnapshot(lease), readiness: this.projectReadiness(lease) };
+  }
+
+  private projectReadiness(lease: LeaseRecord): AgentBootReadinessProjection | null {
+    if (this.agentBoot == null) return null;
+    const instanceId = lease.resource_id;
+    if (instanceId == null || instanceId === "") {
+      return null;
+    }
+    const ack = this.agentBoot.readiness(instanceId);
+    if (ack == null) {
+      return {
+        ok: false,
+        reason: "no handler ACK yet (worker not handler-ready)",
+        ready: null,
+        kind: null,
+        handler_started_at: null,
+        heartbeat_at: null,
+        heartbeat_age_seconds: null,
+        capabilities: {},
+      };
+    }
+    if ("error" in ack) {
+      return {
+        ok: false,
+        reason: `handler ACK unreadable: ${ack.error}`,
+        ready: null,
+        kind: null,
+        handler_started_at: null,
+        heartbeat_at: null,
+        heartbeat_age_seconds: null,
+        capabilities: {},
+      };
+    }
+    return {
+      ok: true,
+      reason: ack.ready ? "handler ready" : "handler reported not-ready capability",
+      ready: ack.ready,
+      kind: ack.kind,
+      handler_started_at: ack.handler_started_at,
+      heartbeat_at: ack.heartbeat_at,
+      heartbeat_age_seconds: ack.heartbeat_age_seconds,
+      capabilities: ack.capabilities,
+    };
   }
 
   /**
@@ -239,7 +318,7 @@ export class WorkerOperations {
         throw new EcfError("conflict", "worker request key was already used with a different SSH public key");
       }
       const resumed = await this.resumeExisting(existing);
-      return { kind: "replay", worker: snapshot(resumed) };
+      return { kind: "replay", worker: this.snapshot(resumed) };
     }
 
     // M05: validate the key BEFORE any durable write so a malformed input
@@ -299,7 +378,7 @@ export class WorkerOperations {
     }
 
     const worker = await this.acquireRequested(lease);
-    return { kind: "created", worker: snapshot(worker) };
+    return { kind: "created", worker: this.snapshot(worker) };
   }
 
   /**
@@ -444,7 +523,7 @@ export class WorkerOperations {
     if (tenant === "") return undefined;
     const lease = this.store.getLease(input.leaseId);
     if (lease === undefined || lease.tenant !== tenant || lease.purpose !== WORKER_PURPOSE) return undefined;
-    return snapshot(lease);
+    return this.snapshot(lease);
   }
 
   listWorkers(input: { tenant: string; limit?: number; cursor?: string | null }): WorkerListPage {
@@ -460,7 +539,7 @@ export class WorkerOperations {
       cursor: input.cursor ?? null,
     });
     return {
-      items: page.items.map(snapshot),
+      items: page.items.map((lease) => this.snapshot(lease)),
       next_cursor: page.next_cursor,
       has_more: page.has_more,
     };

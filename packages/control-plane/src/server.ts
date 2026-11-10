@@ -37,6 +37,7 @@ import { CatalogService } from "./catalog.ts";
 import type { CatalogRefresher } from "./catalog.ts";
 import { ControlPlaneConfigSchema, NodeImageRegistry, addSeconds, defaultClock } from "./config.ts";
 import type { Clock, ControlPlaneConfig } from "./config.ts";
+import { AgentBootPublisher } from "./agent-boot.ts";
 import { EvidenceService } from "./evidence.ts";
 import { JobService } from "./jobs.ts";
 import { LeaseManager } from "./leases.ts";
@@ -162,6 +163,8 @@ export interface ControlPlane {
   v06SshGrantService: ReturnType<typeof createV06SshGrantService> | null;
   /** Worker grant authority shared by the private MCP bridge and Gateway UDS. */
   workerSsh: WorkerSshBridge | null;
+  /** #830 CP Cell boot-manifest publisher + pinned handler staging (null = disabled). */
+  agentBoot: AgentBootPublisher | null;
   /** In-process operator-only explicit publish(), never an HTTP/MCP route.
    * Null unless a trusted exact-domain approval and callback are supplied. */
   v06OperatorExposure: ReturnType<typeof createV06OperatorExposurePublisher> | null;
@@ -292,9 +295,21 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     stalenessMultiplier: config.poolStalenessMultiplier,
   });
   const evidence = new EvidenceService({ store });
+  // #830: the CP-owned Cell boot-manifest producer. Config-gated (absent =
+  // disabled); the legacy user-data bootstrap path stays fully functional.
+  const agentBoot = config.agentBoot != null
+    ? new AgentBootPublisher({
+        root: config.agentBoot.root,
+        defaultKind: config.agentBoot.defaultKind,
+        clock,
+        ...(config.agentBoot.cellProxyEndpoint != null ? { cellProxyEndpoint: config.agentBoot.cellProxyEndpoint } : {}),
+        ...(config.agentBoot.cellSshEndpoint != null ? { cellSshEndpoint: config.agentBoot.cellSshEndpoint } : {}),
+      })
+    : null;
   const leases = new LeaseManager({
     store,
     engine: deps.leaseEngine,
+    ...(agentBoot != null ? { agentBoot } : {}),
     jobs,
     providers: deps.providers ?? [],
     workerLaunchPlanFactory: deps.workerLaunchPlanFactory,
@@ -856,6 +871,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     v06IngressCurrentness,
     v06SshGrantService,
     workerSsh,
+    agentBoot,
     v06OperatorExposure,
     v06OperatorIngress,
     v06IngressGuard,

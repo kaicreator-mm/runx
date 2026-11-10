@@ -1,0 +1,366 @@
+/**
+ * #830 CP Cell boot-manifest publisher tests: atomic publication, stale
+ * instance refusal, pinned handler staging with digest/mode verification,
+ * delayed Acquiring reconciliation coverage, release cleanup, readiness ACK
+ * projection and the legacy-path null publisher behavior.
+ */
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, existsSync, readFileSync, mkdirSync, rmSync, writeFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { LaunchSpecSchema } from "@ecf/contracts";
+import { AgentBootPublisher, AGENT_BOOT_KINDS, pinnedHandlerDigests } from "../src/agent-boot.ts";
+import { JobService } from "../src/jobs.ts";
+import { LeaseManager } from "../src/leases.ts";
+import { WorkerOperations } from "../src/worker-operations.ts";
+import { SqliteStore } from "../src/store/sqlite.ts";
+import { FakeLeaseEngine, TestClock, makeOffer } from "./fakes.ts";
+
+function launchSpec(overrides: Record<string, unknown> = {}) {
+  return LaunchSpecSchema.parse({
+    region: "cn-home",
+    instance_type: "ecs.g7.large",
+    billing: "spot",
+    ttl_minutes: 45,
+    labels: { "ecf:managed": "true" },
+    ...overrides,
+  });
+}
+
+describe("AgentBootPublisher (#830)", () => {
+  let root: string;
+  let clock: TestClock;
+  let publisher: AgentBootPublisher;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "ecf-agent-boot-"));
+    clock = new TestClock();
+    publisher = new AgentBootPublisher({ root, defaultKind: "cell-runtime", clock: clock.fn });
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  it("publishes the manifest atomically with identity/kind/lease fields and no tmp residue", () => {
+    const out = publisher.publish({
+      instanceId: "i-boot-1",
+      leaseId: "lease-1",
+      nodeImageRevisionId: "rev-r6",
+      epoch: 1,
+    });
+    expect(out).toMatchObject({ published: true });
+    const path = join(root, "agent-boot", "i-boot-1.json");
+    expect(existsSync(path)).toBe(true);
+    const manifest = JSON.parse(readFileSync(path, "utf8"));
+    expect(manifest).toMatchObject({
+      instance_id: "i-boot-1",
+      kind: "cell-runtime",
+      lease_id: "lease-1",
+      node_image_revision_id: "rev-r6",
+      epoch: 1,
+    });
+    // identity/endpoint refs ONLY — no credential-shaped field can appear
+    for (const key of Object.keys(manifest)) {
+      expect(/password|secret|token|api[_-]?key|private[_-]?key/i.test(key)).toBe(false);
+    }
+    expect(existsSync(join(root, "agent-boot", "i-boot-1.json.tmp"))).toBe(false);
+  });
+
+  it("republishes idempotently for the same lease (delayed reconciliation)", () => {
+    const first = publisher.publish({ instanceId: "i-boot-1", leaseId: "lease-1", nodeImageRevisionId: "rev-r6", epoch: 1 });
+    const second = publisher.publish({ instanceId: "i-boot-1", leaseId: "lease-1", nodeImageRevisionId: "rev-r6", epoch: 1 });
+    expect(first.published).toBe(true);
+    expect(second.published).toBe(true);
+  });
+
+  it("refuses to swap a manifest a different lease already owns (stale instance id)", () => {
+    publisher.publish({ instanceId: "i-boot-1", leaseId: "lease-1", nodeImageRevisionId: "rev-r6", epoch: 1 });
+    const outcome = publisher.publish({ instanceId: "i-boot-1", leaseId: "lease-OTHER", nodeImageRevisionId: "rev-r6", epoch: 1 });
+    expect(outcome).toMatchObject({ published: false, reason: "stale-manifest-for-instance" });
+    const manifest = JSON.parse(readFileSync(join(root, "agent-boot", "i-boot-1.json"), "utf8"));
+    expect(manifest.lease_id).toBe("lease-1");
+  });
+
+  it("rejects malformed identity inputs fail-closed", () => {
+    const bad = publisher.publish({ instanceId: "i bad/id", leaseId: "lease-1", nodeImageRevisionId: "rev-r6", epoch: 1 });
+    expect(bad).toMatchObject({ published: false, reason: "invalid-input" });
+    const badEpoch = publisher.publish({ instanceId: "i-boot-2", leaseId: "lease-1", nodeImageRevisionId: "rev-r6", epoch: 0 });
+    expect(badEpoch).toMatchObject({ published: false, reason: "invalid-input" });
+  });
+
+  it("maps woodpecker-purpose leases to the woodpecker-agent handler kind", () => {
+    expect(publisher.kindForLease("woodpecker")).toBe("woodpecker-agent");
+    expect(publisher.kindForLease("worker")).toBe("cell-runtime");
+    expect(publisher.kindForLease(undefined)).toBe("cell-runtime");
+  });
+
+  it("stages all three pinned handlers executable with verified digests", () => {
+    const { staged } = publisher.stageHandlers();
+    expect([...staged].sort()).toEqual([...AGENT_BOOT_KINDS].sort());
+    const digests = pinnedHandlerDigests();
+    for (const kind of AGENT_BOOT_KINDS) {
+      const path = join(root, "agent-boot", "handlers", `${kind}.sh`);
+      expect(existsSync(path)).toBe(true);
+      if (process.platform !== "win32") {
+        expect((statSync(path).mode & 0o111) !== 0).toBe(true);
+      }
+      expect(publisher.verifyHandler(kind)).toBe(true);
+      // source-pinned digest is over the exact staged bytes
+      expect(createHash("sha256").update(readFileSync(path, "utf8"), "utf8").digest("hex")).toBe(digests[kind]);
+    }
+  });
+
+  it("restages a tampered handler — worker-written handler bytes never win", () => {
+    publisher.stageHandlers();
+    const path = join(root, "agent-boot", "handlers", "cell-runtime.sh");
+    writeFileSync(path, "#!/bin/sh\nexit 0\n", { mode: 0o644 });
+    expect(publisher.verifyHandler("cell-runtime")).toBe(false);
+    const { restaged } = publisher.stageHandlers();
+    expect(restaged).toContain("cell-runtime");
+    expect(publisher.verifyHandler("cell-runtime")).toBe(true);
+    if (process.platform !== "win32") {
+      expect((statSync(path).mode & 0o111) !== 0).toBe(true);
+    }
+  });
+
+  it("syntax-validates every pinned handler with the system POSIX shell", () => {
+    const sh = spawnSync("sh", ["-c", ":"], { encoding: "utf8" });
+    if (sh.error) return; // no POSIX shell on this host — the Linux CI gate covers it
+    publisher.stageHandlers();
+    for (const kind of AGENT_BOOT_KINDS) {
+      const path = join(root, "agent-boot", "handlers", `${kind}.sh`);
+      const check = spawnSync("sh", ["-n", path], { encoding: "utf8" });
+      expect(check.status).toBe(0);
+    }
+  });
+
+  it("projects readiness from the handler ACK (null before, parsed after)", () => {
+    expect(publisher.readiness("i-boot-9")).toBeNull();
+    const ackDir = join(root, "agent-boot", "ack");
+    mkdirSync(ackDir, { recursive: true });
+    writeFileSync(
+      join(ackDir, "i-boot-9.json"),
+      JSON.stringify({
+        instance_id: "i-boot-9",
+        lease_id: "lease-1",
+        kind: "cell-runtime",
+        ready: true,
+        capabilities: { nfs_rw: "yes", proxy_connect: "not-configured" },
+        handler_started_at: "2026-11-10T00:00:00Z",
+        heartbeat_at: clock.now,
+      }),
+    );
+    const ack = publisher.readiness("i-boot-9");
+    expect(ack).not.toBeNull();
+    if (ack != null && !("error" in ack)) {
+      expect(ack.ready).toBe(true);
+      expect(ack.kind).toBe("cell-runtime");
+      expect(ack.capabilities.nfs_rw).toBe("yes");
+      expect(ack.heartbeat_age_seconds).toBe(0);
+    }
+  });
+
+  it("cleanup removes the manifest and ACK idempotently (TTL/release fence)", () => {
+    publisher.publish({ instanceId: "i-boot-1", leaseId: "lease-1", nodeImageRevisionId: "rev-r6", epoch: 1 });
+    const ackDir = join(root, "agent-boot", "ack");
+    mkdirSync(ackDir, { recursive: true });
+    writeFileSync(join(ackDir, "i-boot-1.json"), "{}");
+    publisher.cleanup("i-boot-1");
+    expect(existsSync(join(root, "agent-boot", "i-boot-1.json"))).toBe(false);
+    expect(existsSync(join(ackDir, "i-boot-1.json"))).toBe(false);
+    expect(() => publisher.cleanup("i-boot-1")).not.toThrow();
+  });
+});
+
+describe("LeaseManager agent-boot publication (#830)", () => {
+  let root: string;
+  let store: SqliteStore;
+  let clock: TestClock;
+  let engine: FakeLeaseEngine;
+  let jobs: JobService;
+  let leases: LeaseManager;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "ecf-agent-boot-lm-"));
+    store = new SqliteStore(":memory:");
+    clock = new TestClock();
+    engine = new FakeLeaseEngine(clock);
+    jobs = new JobService({ store, clock: clock.fn });
+    leases = new LeaseManager({
+      store,
+      engine,
+      jobs,
+      clock: clock.fn,
+      config: { deployment: "test-deploy", leaseTtlSeconds: 3600, renewLeadSeconds: 600, retryOnInterrupt: true },
+      agentBoot: new AgentBootPublisher({ root, defaultKind: "zcode-llm-agent", clock: clock.fn }),
+    });
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  function manifestFor(instanceId: string): Record<string, unknown> {
+    return JSON.parse(readFileSync(join(root, "agent-boot", `${instanceId}.json`), "utf8"));
+  }
+
+  it("publishes the manifest for an image-pinned lease exactly once Bound", async () => {
+    const lease = leases.createWriteAhead({
+      provider: "aliyun",
+      offer: makeOffer(),
+      node_image: { revision_id: "rev-r6", provider_image_id: "m-r6-cn-home" },
+      purpose: "worker",
+    });
+    await leases.acquire(lease.lease_id, launchSpec());
+    const bound = leases.get(lease.lease_id);
+    expect(bound.state).toBe("Bound");
+    expect(bound.resource_id).toBe("i-test-1");
+    expect(manifestFor("i-test-1")).toMatchObject({
+      instance_id: "i-test-1",
+      lease_id: lease.lease_id,
+      node_image_revision_id: "rev-r6",
+      kind: "zcode-llm-agent",
+    });
+  });
+
+  it("delayed Acquiring reconciliation publishes on the resumed acquire too", async () => {
+    const lease = leases.createWriteAhead({
+      provider: "aliyun",
+      node_image: { revision_id: "rev-r6", provider_image_id: "m-r6" },
+      purpose: "worker",
+    });
+    engine.acquireResults.push({ status: "retry_later", message: "throttled" });
+    await leases.acquire(lease.lease_id, launchSpec());
+    expect(leases.get(lease.lease_id).state).toBe("Acquiring");
+    expect(existsSync(join(root, "agent-boot", "i-test-1.json"))).toBe(false);
+
+    engine.acquireResults.push({ status: "acquired", resource_id: "i-late-1" });
+    await leases.resumeAcquire(lease.lease_id, launchSpec());
+    expect(leases.get(lease.lease_id).state).toBe("Bound");
+    expect(manifestFor("i-late-1")).toMatchObject({ lease_id: lease.lease_id, kind: "zcode-llm-agent" });
+  });
+
+  it("never publishes for leases without a pinned image (legacy user-data path untouched)", async () => {
+    const lease = leases.createWriteAhead({ provider: "aliyun" });
+    await leases.acquire(lease.lease_id, launchSpec());
+    expect(leases.get(lease.lease_id).state).toBe("Bound");
+    expect(existsSync(join(root, "agent-boot", "i-test-1.json"))).toBe(false);
+  });
+
+  it("a publish failure keeps the lease Bound with a traceable last_error", async () => {
+    // A FILE at the agent-boot path makes every mkdir/write fail deterministically.
+    const wall = join(root, "agent-boot");
+    writeFileSync(wall, "not a directory");
+    const lease = leases.createWriteAhead({
+      provider: "aliyun",
+      node_image: { revision_id: "rev-r6", provider_image_id: "m-r6" },
+      purpose: "worker",
+    });
+    await leases.acquire(lease.lease_id, launchSpec());
+    const bound = leases.get(lease.lease_id);
+    expect(bound.state).toBe("Bound");
+    expect(bound.last_error ?? "").toContain("agent-boot manifest");
+  });
+
+  it("release cleans the manifest and ACK of the released instance", async () => {
+    const lease = leases.createWriteAhead({
+      provider: "aliyun",
+      node_image: { revision_id: "rev-r6", provider_image_id: "m-r6" },
+      purpose: "worker",
+    });
+    await leases.acquire(lease.lease_id, launchSpec());
+    expect(existsSync(join(root, "agent-boot", "i-test-1.json"))).toBe(true);
+    await leases.release(lease.lease_id);
+    expect(leases.get(lease.lease_id).state).toBe("Released");
+    expect(existsSync(join(root, "agent-boot", "i-test-1.json"))).toBe(false);
+  });
+
+  it("no publisher configured: acquire/release run unchanged (no silent default)", async () => {
+    const bare = new LeaseManager({
+      store,
+      engine,
+      jobs,
+      clock: clock.fn,
+      config: { deployment: "test-deploy", leaseTtlSeconds: 3600, renewLeadSeconds: 600, retryOnInterrupt: true },
+    });
+    const lease = bare.createWriteAhead({ provider: "aliyun" });
+    await bare.acquire(lease.lease_id, launchSpec());
+    expect(bare.get(lease.lease_id).state).toBe("Bound");
+  });
+});
+
+describe("WorkerOperations readiness projection (#830)", () => {
+  let root: string;
+  let store: SqliteStore;
+  let clock: TestClock;
+  let engine: FakeLeaseEngine;
+  let leases: LeaseManager;
+  let operations: WorkerOperations;
+  let publisher: AgentBootPublisher;
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "ecf-agent-boot-wo-"));
+    store = new SqliteStore(":memory:");
+    clock = new TestClock();
+    engine = new FakeLeaseEngine(clock);
+    const jobs = new JobService({ store, clock: clock.fn });
+    publisher = new AgentBootPublisher({ root, defaultKind: "cell-runtime", clock: clock.fn });
+    leases = new LeaseManager({
+      store,
+      engine,
+      jobs,
+      clock: clock.fn,
+      config: { deployment: "test-deploy", leaseTtlSeconds: 3600, renewLeadSeconds: 600, retryOnInterrupt: true },
+      agentBoot: publisher,
+    });
+    // statusWorker only reads the store and the publisher; the untouched
+    // deps (offer engine/registry/config) are structurally nulled for focus.
+    operations = new WorkerOperations({
+      store,
+      leases,
+      offerEngine: null as never,
+      config: null as never,
+      nodeImages: null as never,
+      agentBoot: publisher,
+    });
+  });
+
+  afterEach(() => {
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  function writeAck(instanceId: string, body: Record<string, unknown>): void {
+    const ackDir = join(root, "agent-boot", "ack");
+    mkdirSync(ackDir, { recursive: true });
+    writeFileSync(join(ackDir, `${instanceId}.json`), JSON.stringify(body));
+  }
+
+  it("statusWorker projects handler readiness from the ACK (NOT_READY before it)", async () => {
+    const lease = leases.createWriteAhead({
+      provider: "aliyun",
+      tenant: "tenant-a",
+      node_image: { revision_id: "rev-r6", provider_image_id: "m-r6" },
+      purpose: "worker",
+    });
+    await leases.acquire(lease.lease_id, launchSpec());
+    // before any ACK: ok=false with the traceable NOT_READY reason
+    const early = operations.statusWorker({ tenant: "tenant-a", leaseId: lease.lease_id });
+    expect(early?.readiness).toMatchObject({ ok: false, ready: null });
+
+    writeAck("i-test-1", {
+      instance_id: "i-test-1",
+      lease_id: lease.lease_id,
+      kind: "cell-runtime",
+      ready: true,
+      capabilities: { nfs_rw: "yes", proxy_connect: "not-configured" },
+      handler_started_at: "2026-11-10T00:00:00Z",
+      heartbeat_at: clock.now,
+    });
+    const ready = operations.statusWorker({ tenant: "tenant-a", leaseId: lease.lease_id });
+    expect(ready?.readiness).toMatchObject({ ok: true, ready: true, kind: "cell-runtime" });
+    expect(ready?.readiness?.capabilities.nfs_rw).toBe("yes");
+  });
+});

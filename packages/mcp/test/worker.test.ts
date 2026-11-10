@@ -12,6 +12,7 @@ const worker: WorkerSnapshot = {
   lease_id: "lease-mcp-1",
   state: "Acquiring",
   certainty: "UNKNOWN",
+  readiness: null,
   epoch: 1,
   provider: "aliyun",
   resource_class: "elastic",

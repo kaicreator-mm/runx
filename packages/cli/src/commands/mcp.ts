@@ -86,6 +86,9 @@ export async function run(
       offerEngine: system.offerEngine,
       config: system.cp.config,
       nodeImages: system.cp.nodeImages,
+      // #830: surface the handler-ACK readiness projection on the SAME
+      // WorkerOperations lease authority (null = manifest path disabled).
+      ...(system.cp.agentBoot != null ? { agentBoot: system.cp.agentBoot } : {}),
     });
     const workerTools = createWorkerOperationTools(workerOperations, tenant);
     // M05 Worker SSH: the worker_ssh_info tool is registered by the REAL

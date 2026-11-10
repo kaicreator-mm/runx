@@ -40,6 +40,7 @@ import type {
 import { addSeconds, defaultClock, secondsBetween } from "./config.ts";
 import type { Clock } from "./config.ts";
 import { committedAcquireResourceId, isDefinitiveAcquireError } from "./acquire-recovery.ts";
+import type { AgentBootPublisher } from "./agent-boot.ts";
 import type { JobService } from "./jobs.ts";
 import type { LeaseFilter, LeaseRecord, Store } from "./store/sqlite.ts";
 import { compileCellProxyLaunchPlanFromWorkerPlan, parseWorkerLaunchPlanSnapshot } from "./cell-network.ts";
@@ -96,6 +97,8 @@ export interface LeaseManagerDeps {
   workerLaunchPlanFactory?: (leaseId: string) => WorkerLaunchPlan;
   clock?: Clock;
   config: LeaseManagerConfig;
+  /** #830: publish the Cell agent-boot manifest once the provider id is Bound. */
+  agentBoot?: AgentBootPublisher;
 }
 
 export interface RenewSummary {
@@ -120,6 +123,7 @@ export class LeaseManager {
   private readonly workerLaunchPlanFactory: ((leaseId: string) => WorkerLaunchPlan) | undefined;
   private readonly clock: Clock;
   private readonly config: LeaseManagerConfig;
+  private readonly agentBoot: AgentBootPublisher | undefined;
 
   constructor(deps: LeaseManagerDeps) {
     this.store = deps.store;
@@ -129,6 +133,7 @@ export class LeaseManager {
     this.workerLaunchPlanFactory = deps.workerLaunchPlanFactory;
     this.clock = deps.clock ?? defaultClock;
     this.config = deps.config;
+    this.agentBoot = deps.agentBoot;
   }
 
   /**
@@ -473,6 +478,12 @@ export class LeaseManager {
           last_error: null,
         },
       );
+      // #830: the provider id is persistently Bound — publish the Cell
+      // agent-boot manifest for this exact instance (idempotent; covers the
+      // delayed Acquiring reconciliation path too, which re-enters here).
+      // A publish failure keeps the lease Bound and records the traceable
+      // error: the guest fails closed on its own boot budget without it.
+      this.publishAgentBootForBoundLease(leaseId, committedId);
       return result;
     }
     if (result.status === "acquired" || result.status === "already_exists") {
@@ -492,6 +503,35 @@ export class LeaseManager {
         break;
     }
     return result;
+  }
+
+  /**
+   * #830: publish `/cell/agent-boot/<instance_id>.json` for an image-pinned
+   * Bound lease. Never moves lease state; failures are recorded on the lease.
+   */
+  private publishAgentBootForBoundLease(leaseId: string, instanceId: string): void {
+    if (this.agentBoot == null) return;
+    const lease = this.maybeGet(leaseId);
+    if (lease == null || lease.node_image == null) return;
+    try {
+      const outcome = this.agentBoot.publish({
+        instanceId,
+        leaseId,
+        nodeImageRevisionId: lease.node_image.revision_id,
+        epoch: lease.epoch,
+        ...(lease.purpose != null ? { purpose: lease.purpose } : {}),
+      });
+      if (!outcome.published) {
+        this.patchLeaseIfState(leaseId, ["Bound", "Active"], {
+          last_error: `agent-boot manifest not published: ${outcome.message}`,
+        });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.patchLeaseIfState(leaseId, ["Bound", "Active"], {
+        last_error: `agent-boot manifest publish failed: ${message}`,
+      });
+    }
   }
 
   /**
@@ -724,6 +764,11 @@ export class LeaseManager {
       if (done) {
         // N002 F1: released lease → no live gate bindings may survive it.
         this.store.markLeaseEnforcementBindingsStale(leaseId, "lease released", this.clock());
+        // #830: idempotent TTL/release cleanup — the manifest and handler ACK
+        // of the released instance never outlive their lease.
+        if (this.agentBoot != null && releasing.resource_id != null) {
+          this.agentBoot.cleanup(releasing.resource_id);
+        }
       }
     } else {
       this.patchLeaseIfState(leaseId, ["Releasing"], { last_error: result.message ?? "release failed" });
