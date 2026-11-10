@@ -91,6 +91,12 @@ describe("v0.6.3 E3 product parity — all witnesses here are synthetic, NOT E3"
     refuses((p,e) => p.worker_private_only = false, "plan:worker_not_private"));
   it("rejects unapproved external proxy and private address mistakes", () =>
     refuses((p,e) => p.cell_proxy = "http://8.8.8.8:3128", "plan:cell_proxy_private"));
+  it("rejects a public host masquerading as a Cell registry (10.evil.com)", () =>
+    refuses((p,e) => p.registry_endpoint = "http://10.evil.com:4873", "plan:registry_cell_address"));
+  it("rejects non-DNS junk hosts in external endpoints", () => {
+    refuses((p,e) => p.external_git_url = "https://github.com%20.evil.org/x.git", "plan:external_git_url");
+    refuses((p,e) => p.deepseek_endpoint = "https://api_deepseek.example/", "plan:deepseek_endpoint");
+  });
   it("rejects secret-like extra fields (fail closed)", () =>
     refuses((p,e) => e.token = "not-allowed", "evidence:unexpected_token"));
   it("rejects unsupported proof references and no digest", () => {

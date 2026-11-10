@@ -25,6 +25,8 @@ function publicHttps(value, code) {
   const match = /^https:\/\/([^/@?#:]+)(?::443)?(?:[/?#]|$)/i.exec(value);
   if (!match || value.includes("@") || value.includes("#")) reject(code + ":https");
   const host = match[1].toLowerCase();
+  // DNS hostname charset only — spaces/underscores/look-alike junk never pass
+  if (!/^[a-z0-9.-]+$/.test(host)) reject(code + ":host_charset");
   if (host === "localhost" || host === "::1" ||
       /\.(?:local|internal|test|invalid|localhost)$/.test(host) ||
       /^(?:127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host) ||
@@ -61,8 +63,15 @@ export function checkPlan(plan) {
   if (plan.registry_location === "external") {
     publicHttps(plan.registry_endpoint, "plan:registry_endpoint");
   } else if (plan.registry_location === "cell") {
-    if (!/^https?:\/\/(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(plan.registry_endpoint))
-      reject("plan:registry_cell_address");
+    // Exact RFC1918 IPv4 literal only — a public host that merely STARTS with
+    // "10." (e.g. 10.evil.com) is not a Cell address.
+    const m = /^https?:\/\/(\d+\.\d+\.\d+\.\d+)(?::\d{1,5})?(?:[/?#]|$)/.exec(plan.registry_endpoint);
+    const ok = m != null && (() => {
+      const o = m[1].split(".").map(Number);
+      if (o.some(n => n > 255)) return false;
+      return o[0] === 10 || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) || (o[0] === 192 && o[1] === 168);
+    })();
+    if (!ok) reject("plan:registry_cell_address");
   } else reject("plan:registry_location");
   privateProxy(plan.cell_proxy);
   if (plan.worker_private_only !== true) reject("plan:worker_not_private");
