@@ -304,6 +304,33 @@ describe("AgentBootPublisher (#830)", () => {
     expect(script).not.toContain("/cell/agent-state");
   });
 
+  it("the pinned identity client also carries the #847 P1-C task channel, bounded", () => {
+    const script = agentIdentityScript();
+    // authenticated task pull + bounded execution + result report
+    expect(script).toContain("/v1/agent/task-next");
+    expect(script).toContain("/v1/agent/task-result");
+    expect(script).toContain('spawn("/bin/sh", ["-c", task.request]');
+    expect(script).toContain("timeout: 840_000");
+    // review #851 fixes: fresh-guest cwd provisioning, hard kill, BYTE-aware
+    // success cap (a capped success must stay under the CP board bound)
+    expect(script).toContain('mkdirSync("/root/run", { recursive: true })');
+    expect(script).toContain('killSignal: "SIGKILL"');
+    expect(script).toContain('Buffer.byteLength(output, "utf8") >= 65280');
+    // task-next reuses the refreshed token after a re-attest
+    expect(script).toContain("Bearer ${identity ? identity.agent_token : token}");
+    // task execution runs only AFTER an epoch_ok heartbeat; report failures
+    // never fail the heartbeat pass itself
+    const fenced = script.indexOf('fail("fenced"');
+    const taskPoll = script.indexOf("/v1/agent/task-next");
+    expect(fenced).toBeGreaterThan(-1);
+    expect(taskPoll).toBeGreaterThan(fenced);
+    expect(script).toContain('stage: "task-poll"');
+    // syntax-valid with the task channel too
+    publisher.stageHandlers();
+    const check = spawnSync(process.execPath, ["--check", join(root, "agent-boot", "handlers", "agent-identity.mjs")], { encoding: "utf8" });
+    expect(check.status).toBe(0);
+  });
+
   it("handlers drive the guest gateway heartbeat only when endpoint AND node exist", () => {
     publisher.stageHandlers();
     const handler = readFileSync(join(root, "agent-boot", "handlers", "zcode-llm-agent.sh"), "utf8");

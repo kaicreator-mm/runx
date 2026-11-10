@@ -84,6 +84,9 @@ export type { AgentBootKind, AgentBootManifest, AgentBootPublishResult, AgentBoo
 // #847 P1-B guest identity attestation (provider-signed PKCS#7 + one-time audience).
 export { AgentIdentityService, verifyInstanceIdentitySignature, parseInstanceIdentitySignature } from "./agent-identity.ts";
 export { AgentIdentityConfigSchema } from "./config.ts";
+// #847 P1-C in-process agent-task dispatch board (runner ↔ lease-bound worker).
+export { AgentTaskDispatchBoard } from "./agent-task-dispatch.ts";
+export type { AgentTaskOfferPayload, AgentTaskResultInput, AgentTaskDispatchBoardOptions } from "./agent-task-dispatch.ts";
 export type {
   AgentIdentityConfig,
   AgentIdentityDeps,
