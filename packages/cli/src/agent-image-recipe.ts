@@ -28,21 +28,44 @@ export const SIZE_TOLERANCE_GIB = 1;
 /** FullSnapshotSizeInBytes is exact byte evidence; do not reuse the 1 GiB capacity tolerance. */
 export const SNAPSHOT_DATA_TOLERANCE_GIB = 0.01;
 
-/** Official ZCode artifact pin (https://zcode.z.ai/en#all-downloads). */
-export const AgentImageArtifactSchema = z.object({
-  kind: z.literal("appimage"),
-  arch: z.literal("x86_64"),
-  version: z.string().min(1),
-  url: z.string().url().refine((u) => u.startsWith("https://"), "artifact URL must be https"),
-  /**
-   * sha256 measured over the artifact bytes at VERIFIED DOWNLOAD time. The
-   * publisher publishes no sidecar checksums for these artifacts, so the
-   * digest is a measured transport fact, not a publisher claim; the build
-   * driver fail-closes when it is missing.
-   */
-  sha256: z.string().regex(SHA256_RE),
-  checksum_source: z.string().default("measured at verified download; publisher publishes no sidecar checksum"),
-});
+/**
+ * Official ZCode artifact pin (https://zcode.z.ai/en#all-downloads).
+ * kind selects the Linux packaging route: "appimage" (Alpine r6 lane, kept as
+ * historical evidence — it proved musl/FUSE-incompatible) or "deb" (#847 P1-A:
+ * the glibc lane; the official DEB bundles the headless agent CLI under
+ * resources/glm/zcode.cjs, locally proven on Ubuntu 24.04 + Node 24).
+ */
+export const AgentImageArtifactSchema = z
+  .object({
+    kind: z.enum(["appimage", "deb"]),
+    arch: z.literal("x86_64"),
+    version: z.string().min(1),
+    url: z.string().url().refine((u) => u.startsWith("https://"), "artifact URL must be https"),
+    /**
+     * sha256 measured over the artifact bytes at VERIFIED DOWNLOAD time. The
+     * publisher publishes no sidecar checksums for these artifacts, so the
+     * digest is a measured transport fact, not a publisher claim; the build
+     * driver fail-closes when it is missing.
+     */
+    sha256: z.string().regex(SHA256_RE),
+    checksum_source: z.string().default("measured at verified download; publisher publishes no sidecar checksum"),
+  })
+  .refine(
+    (a) => {
+      let parsed: URL;
+      try {
+        parsed = new URL(a.url);
+      } catch {
+        return false;
+      }
+      if (parsed.hostname !== "cdn-zcode.z.ai") return false;
+      return (
+        parsed.pathname ===
+        `/zcode/electron/releases/${a.version}/linux-x64/ZCode-${a.version}-linux-x64.${a.kind === "deb" ? "deb" : "AppImage"}`
+      );
+    },
+    { message: "artifact URL must match the official cdn-zcode.z.ai release path for the pinned version, architecture and packaging kind" },
+  );
 export type AgentImageArtifact = z.infer<typeof AgentImageArtifactSchema>;
 
 /** Publisher-verified Alpine cloud base pin (I001 trust model). */
@@ -54,6 +77,35 @@ export const AgentImageBaseSchema = z.object({
   publisher_key_file: z.string().min(1),
 });
 export type AgentImageBase = z.infer<typeof AgentImageBaseSchema>;
+
+/**
+ * Publisher-verified Ubuntu minimal cloud base pin (#847 P1-A glibc lane).
+ * Dated, immutable release directory (never the moving release/ pointer);
+ * SHA256SUMS is GPG-signed by the UEC image signing key.
+ */
+export const AgentImageUbuntuBaseSchema = z
+  .object({
+    version: z.string().min(1),
+    url: z.string().url(),
+    trusted_sha256: z.string().regex(SHA256_RE),
+    publisher_key_fingerprint: z.string().regex(GPG_FPR_RE),
+    publisher_key_file: z.string().min(1),
+  })
+  .refine(
+    (b) => {
+      try {
+        const parsed = new URL(b.url);
+        return (
+          parsed.hostname === "cloud-images.ubuntu.com" &&
+          /^\/minimal\/releases\/noble\/release-\d{8}\/ubuntu-24\.04-minimal-cloudimg-amd64\.img$/.test(parsed.pathname)
+        );
+      } catch {
+        return false;
+      }
+    },
+    { message: "ubuntu_base.url must be the dated official minimal noble cloud image (release-YYYYMMDD), not a moving pointer" },
+  );
+export type AgentImageUbuntuBase = z.infer<typeof AgentImageUbuntuBaseSchema>;
 
 /**
  * Cell worker bootstrap entry (#825): the baked openrc service + dispatcher
@@ -84,24 +136,54 @@ export const AgentImageEntrySchema = z
   .strict();
 export type AgentImageEntry = z.infer<typeof AgentImageEntrySchema>;
 
-/** The single frozen build recipe for the ZCode agent image (§7.5 sizing). */
-export const AgentImageRecipeSchema = z.object({
-  recipe_id: z.string().min(1).regex(/^[a-z0-9][a-z0-9._-]*$/),
-  alpine_base: AgentImageBaseSchema,
-  node: z.object({
-    version: z.string().min(1),
-    sha256: z.string().regex(SHA256_RE),
-    checksum_source: z.string().min(1),
-  }),
-  zcode: AgentImageArtifactSchema,
-  /** Compressed qcow2 virtual size ceiling — keeps the rootfs small. */
-  qcow2_virtual_max_gib: z.number().positive().max(NODE_IMAGE_SYSTEM_DISK_TARGET_GIB).default(3),
-  /** ImportImage DiskImageSize — the documented provider floor for Linux. */
-  import_disk_gib: z.literal(NODE_IMAGE_SYSTEM_DISK_TARGET_GIB),
-  /** #825: manifest-driven Cell bootstrap entry (absent = legacy A01 image). */
-  agent_entry: AgentImageEntrySchema.optional(),
-  notes: z.string().default(""),
-});
+/**
+ * The single frozen build recipe for the ZCode agent image (§7.5 sizing).
+ * Exactly one base lane: alpine_base (musl/AppImage, historical r6 evidence)
+ * or ubuntu_base (glibc + official DEB, #847 P1-A). The Node tarball flavor
+ * follows the lane: musl for Alpine, glibc x64 for Ubuntu.
+ */
+export const AgentImageRecipeSchema = z
+  .object({
+    recipe_id: z.string().min(1).regex(/^[a-z0-9][a-z0-9._-]*$/),
+    alpine_base: AgentImageBaseSchema.optional(),
+    ubuntu_base: AgentImageUbuntuBaseSchema.optional(),
+    node: z.object({
+      version: z.string().min(1),
+      sha256: z.string().regex(SHA256_RE),
+      checksum_source: z.string().min(1),
+    }),
+    zcode: AgentImageArtifactSchema,
+    /** Compressed qcow2 virtual size ceiling — keeps the rootfs small. */
+    qcow2_virtual_max_gib: z.number().positive().max(NODE_IMAGE_SYSTEM_DISK_TARGET_GIB).default(3),
+    /** ImportImage DiskImageSize — the documented provider floor for Linux. */
+    import_disk_gib: z.literal(NODE_IMAGE_SYSTEM_DISK_TARGET_GIB),
+    /** #825: manifest-driven Cell bootstrap entry (absent = legacy A01 image). */
+    agent_entry: AgentImageEntrySchema.optional(),
+    notes: z.string().default(""),
+  })
+  .superRefine((r, ctx) => {
+    if ((r.alpine_base ? 1 : 0) + (r.ubuntu_base ? 1 : 0) !== 1) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["alpine_base"],
+        message: "exactly one of alpine_base or ubuntu_base must be pinned",
+      });
+    }
+    if (r.ubuntu_base != null && r.zcode.kind !== "deb") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["zcode"],
+        message: "the ubuntu_base (glibc) lane requires the official DEB packaging (kind=deb)",
+      });
+    }
+    if (r.alpine_base != null && r.zcode.kind !== "appimage") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["zcode"],
+        message: "the alpine_base lane pins the historical AppImage packaging (kind=appimage)",
+      });
+    }
+  });
 export type AgentImageRecipe = z.infer<typeof AgentImageRecipeSchema>;
 
 export const IMAGE_BUILD_PATHS = ["importimage_qcow2", "createimage_from_instance"] as const;
