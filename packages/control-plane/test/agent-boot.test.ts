@@ -327,8 +327,13 @@ describe("AgentBootPublisher (#830)", () => {
       '"/etc/ssh/ssh_host_ed25519_key.pub"',
       JSON.stringify(tempPub),
     );
+    // The guest parser relies on the script-wide fs import (present in the
+    // full generated script); the extracted snippet alone must re-declare it,
+    // otherwise readFileSync throws ReferenceError that the parser's own
+    // catch swallows and every fixture would return null for the wrong reason.
     const probe = () => spawnSync(process.execPath, [
       "--input-type=module", "-e",
+      'import { readFileSync } from "node:fs";\n' +
       snippet + "\nprocess.stdout.write(JSON.stringify(readWorkerHostKey()))",
     ], { encoding: "utf8", timeout: 10_000 });
     // File absent -> no host trust, so the gateway invalidates prior binding.
