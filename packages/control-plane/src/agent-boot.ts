@@ -47,6 +47,8 @@ const KIND_SET: ReadonlySet<string> = new Set(AGENT_BOOT_KINDS);
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,255}$/;
 const ENDPOINT_REF = /^[A-Za-z0-9.][A-Za-z0-9._-]*:[0-9]{1,5}$/;
+/** One authorized_keys PUBLIC line; never private material. */
+const SSH_PUBLIC_KEY = /^(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+) [A-Za-z0-9+/=]{40,}(?: [A-Za-z0-9@.+_-]{1,64})?$/;
 
 /** Manifest payload — identity/endpoint refs only, never credentials. */
 export interface AgentBootManifest {
@@ -60,6 +62,13 @@ export interface AgentBootManifest {
   cell_proxy_endpoint: string | null;
   /** Optional Cell SSH endpoint ref (host:port) probed by handlers. */
   cell_ssh_endpoint: string | null;
+  /**
+   * Operator SSH PUBLIC management key (one authorized_keys line, from the
+   * same trusted config the legacy user-data path uses). PUBLIC material
+   * only — the handler installs it for worker admission (#637 E1); a fresh
+   * worker gets a fresh host key, so every login is host-key-pinned TOFU.
+   */
+  ssh_public_key: string | null;
 }
 
 export type AgentBootPublishResult =
@@ -172,6 +181,15 @@ function agentHandlerScript(kind: AgentBootKind, readyGate: string, probeLines: 
     `if [ -z "$IID" ] || [ -z "$LEASE" ] || [ "$KIND" != "${kind}" ]; then fatal "manifest identity/kind mismatch"; fi`,
     'case "$IID" in *[!A-Za-z0-9._-]*) fatal "unsafe instance id";; esac',
     'case "$LEASE" in *[!A-Za-z0-9._-]*) fatal "unsafe lease id";; esac',
+    "# operator PUBLIC management key from the manifest — worker admission (#637 E1).",
+    'SSHKEY=$(jsonget ssh_public_key)',
+    'if [ -n "$SSHKEY" ]; then',
+    '  if printf \'%s\' "$SSHKEY" | grep -Eq \'^[A-Za-z0-9@.+/_ =:-]+$\' && printf \'%s\' "$SSHKEY" | grep -Eq \'(^| )(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp[0-9]+) \'; then',
+    '    if mkdir -p /root/.ssh; then chmod 700 /root/.ssh; printf \'%s\\n\' "$SSHKEY" > /root/.ssh/authorized_keys && chmod 600 /root/.ssh/authorized_keys && log "ssh public key installed"; fi',
+    '  else',
+    '    fatal "ssh_public_key failed the public-line charset gate"',
+    '  fi',
+    'fi',
     "",
     "# capability probes — ready is ONLY these real checks, never provider Running.",
     'NFSOK=no; PROBE="/cell/agent-state/.ecf-probe-$IID"',
@@ -308,6 +326,8 @@ export class AgentBootPublisher {
     nodeImageRevisionId: string;
     epoch: number;
     purpose?: string;
+    /** Per-lease M05 PUBLIC management key from the frozen WorkerLaunchPlan. */
+    sshPublicKey?: string | null;
   }): AgentBootPublishResult {
     const instanceId = input.instanceId?.trim() ?? "";
     const leaseId = input.leaseId?.trim() ?? "";
@@ -317,6 +337,10 @@ export class AgentBootPublisher {
     }
     if (!Number.isSafeInteger(input.epoch) || input.epoch < 1) {
       return { published: false, reason: "invalid-input", message: "epoch must be an integer >= 1" };
+    }
+    const sshPublicKey = input.sshPublicKey != null && input.sshPublicKey !== "" ? input.sshPublicKey : null;
+    if (sshPublicKey != null && !SSH_PUBLIC_KEY.test(sshPublicKey)) {
+      return { published: false, reason: "invalid-input", message: "sshPublicKey must be ONE public authorized_keys line (no private material)" };
     }
 
     const manifest: AgentBootManifest = {
@@ -328,6 +352,7 @@ export class AgentBootPublisher {
       published_at: new Date(this.clock()).toISOString(),
       cell_proxy_endpoint: this.cellProxyEndpoint,
       cell_ssh_endpoint: this.cellSshEndpoint,
+      ssh_public_key: sshPublicKey,
     };
     assertNoSecretMaterial(manifest, new Set());
 

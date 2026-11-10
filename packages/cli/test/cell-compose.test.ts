@@ -37,6 +37,22 @@ function config(overrides: Record<string, unknown> = {}) {
   }).config;
 }
 
+describe("#830 agent-boot producer composition (config file → serving CP)", () => {
+  it("an agentBoot block in the config file reaches the composed CP publisher; absent = disabled", () => {
+    const withBoot = buildSystem(config({
+      agentBoot: { root: "/export/cell", defaultKind: "zcode-llm-agent", cellProxyEndpoint: "172.30.0.10:3128" },
+    }), { inertCpMemoryStore: true });
+    expect(withBoot.cp.agentBoot).not.toBeNull();
+    expect(withBoot.cp.agentBoot?.root).toBe("/export/cell");
+    expect(withBoot.cp.agentBoot?.kindForLease("worker")).toBe("zcode-llm-agent");
+    withBoot.dispose();
+
+    const withoutBoot = buildSystem(config(), { inertCpMemoryStore: true });
+    expect(withoutBoot.cp.agentBoot).toBeNull();
+    withoutBoot.dispose();
+  });
+});
+
 describe("C05 Cell composition", () => {
   it("captures one stable revision, redacts effective diagnostics and freezes the launch snapshot", () => {
     const authority = resolveEffectiveCell(config())!;

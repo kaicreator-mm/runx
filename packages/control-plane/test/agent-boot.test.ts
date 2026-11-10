@@ -76,6 +76,18 @@ describe("AgentBootPublisher (#830)", () => {
     expect(JSON.parse(readFileSync(join(root, "agent-boot", "i-boot-1.json"), "utf8")).lease_id).toBe("lease-1");
   });
 
+  it("carries the per-lease M05 PUBLIC management key; rejects private-looking material", () => {
+    const pub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIi637TestPublicKeyMaterial0123456789abcdef op@i637";
+    const ok = publisher.publish({ instanceId: "i-ssh-1", leaseId: "lease-1", nodeImageRevisionId: "rev-r6", epoch: 1, sshPublicKey: pub });
+    expect(ok.published).toBe(true);
+    const manifest = JSON.parse(readFileSync(join(root, "agent-boot", "i-ssh-1.json"), "utf8"));
+    expect(manifest.ssh_public_key).toBe(pub);
+    // malformed / private-looking key material never reaches the NFS
+    const bad = publisher.publish({ instanceId: "i-ssh-2", leaseId: "lease-1", nodeImageRevisionId: "rev-r6", epoch: 1, sshPublicKey: "-----BEGIN OPENSSH PRIVATE KEY-----" });
+    expect(bad).toMatchObject({ published: false, reason: "invalid-input" });
+    expect(existsSync(join(root, "agent-boot", "i-ssh-2.json"))).toBe(false);
+  });
+
   it("overwrites a corrupt pre-existing manifest (self-healing republication)", () => {
     const dir = join(root, "agent-boot");
     mkdirSync(dir, { recursive: true });

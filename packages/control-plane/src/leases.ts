@@ -516,12 +516,18 @@ export class LeaseManager {
     try {
       const lease = this.maybeGet(leaseId);
       if (lease == null || lease.node_image == null) return;
+      // M05: the per-request PUBLIC management key was frozen into the
+      // persisted WorkerLaunchPlan BEFORE acquire — the manifest installs
+      // exactly that key for this instance (never a request-time value).
+      const planSshKey = (lease.worker_launch_plan as { ssh?: { authorized_key?: unknown } } | null | undefined)
+        ?.ssh?.authorized_key;
       const outcome = this.agentBoot.publish({
         instanceId,
         leaseId,
         nodeImageRevisionId: lease.node_image.revision_id,
         epoch: lease.epoch,
         ...(lease.purpose != null ? { purpose: lease.purpose } : {}),
+        ...(typeof planSshKey === "string" && planSshKey !== "" ? { sshPublicKey: planSshKey } : {}),
       });
       if (!outcome.published) {
         this.patchLeaseIfState(leaseId, ["Bound", "Active"], {

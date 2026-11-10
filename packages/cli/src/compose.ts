@@ -351,6 +351,9 @@ export function controlPlaneConfig(
   if (config.build != null) raw.build = config.build;
   if (config.principalChannel != null) raw.principalChannel = config.principalChannel;
   if (config.environments != null) raw.environments = config.environments;
+  // #830: the agent-boot producer block must survive the CLI whitelist —
+  // without it the serving CP silently composes without the publisher.
+  if (config.agentBoot != null) raw.agentBoot = config.agentBoot;
   const t = config.tuning;
   if (t.intervals) raw.intervals = t.intervals;
   if (t.heartbeatIntervalSeconds != null) raw.heartbeatIntervalSeconds = t.heartbeatIntervalSeconds;
