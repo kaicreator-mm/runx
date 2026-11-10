@@ -33,6 +33,7 @@ const CQ10_AND_GUARD = [
   "scripts/quality/cq10-source-quality.test.mjs",
   "scripts/quality/cq10-storage-integrity.test.mjs",
   "scripts/quality/contracts-import-guard.test.mjs",
+  "verify/v0.6.3/product-parity/check-product-parity.test.mjs",
 ];
 
 const PROFILES = {
