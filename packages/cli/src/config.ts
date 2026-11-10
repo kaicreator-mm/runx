@@ -24,6 +24,7 @@ import {
   type CellProfile,
 } from "@ecf/contracts";
 import { CliV06OperatorConfigSchema } from "./v06-product-config.ts";
+import { AgentBootConfigSchema } from "@ecf/control-plane";
 
 // ---------------------------------------------------------------------------
 // Schema
@@ -246,6 +247,12 @@ export const CliConfigSchema = z.object({
    * migrateLegacyCellConfig.
    */
   cell: CellProfileSchema.nullish(),
+  /**
+   * #830 CP Cell boot-manifest producer settings (shared schema with the CP
+   * layer; absent = disabled). Without this field the CLI loader would strip
+   * the block and the serving CP would silently lose the producer.
+   */
+  agentBoot: AgentBootConfigSchema.nullish(),
   /**
    * v0.6 U01 operator-facing safe references only. No tenant selector,
    * filesystem path, provider secret, raw proxy command or Worker endpoint.

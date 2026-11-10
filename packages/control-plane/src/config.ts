@@ -165,6 +165,24 @@ export const EnvironmentsCapabilityConfigSchema = z
   .strict();
 export type EnvironmentsCapabilityConfig = z.infer<typeof EnvironmentsCapabilityConfigSchema>;
 
+/**
+ * #830 agent-boot producer settings — shared verbatim by the CLI config layer
+ * so a config-file `agentBoot` block reaches the serving CP (the CLI schema
+ * strips unknown keys; without this shared schema the block would silently
+ * disappear before composition).
+ */
+export const AgentBootConfigSchema = z.object({
+  /** Local path of the Cell-owned NFS export root (e.g. /export/cell). */
+  root: z.string().min(1).max(4096),
+  /** Handler kind assigned to image-pinned non-woodpecker leases. */
+  defaultKind: z.enum(["woodpecker-agent", "zcode-llm-agent", "cell-runtime"]).default("cell-runtime"),
+  /** Optional Cell HTTPS proxy endpoint ref (host:port) — never credentials. */
+  cellProxyEndpoint: z.string().regex(/^[A-Za-z0-9.][A-Za-z0-9._-]*:[0-9]{1,5}$/).nullish(),
+  /** Optional Cell SSH endpoint ref (host:port) — never credentials. */
+  cellSshEndpoint: z.string().regex(/^[A-Za-z0-9.][A-Za-z0-9._-]*:[0-9]{1,5}$/).nullish(),
+});
+export type AgentBootConfig = z.infer<typeof AgentBootConfigSchema>;
+
 export const ControlPlaneConfigSchema = z.object({
   deployment: z.string().min(1),
   /** W01 / v0.5.1 security successor: explicit resolved effective tenant;
@@ -223,18 +241,7 @@ export const ControlPlaneConfigSchema = z.object({
    * handler staging stay disabled (the legacy user-data bootstrap path is
    * untouched and remains the only path — no silent default).
    */
-  agentBoot: z
-    .object({
-      /** Local path of the Cell-owned NFS export root (e.g. /export/cell). */
-      root: z.string().min(1).max(4096),
-      /** Handler kind assigned to image-pinned non-woodpecker leases. */
-      defaultKind: z.enum(["woodpecker-agent", "zcode-llm-agent", "cell-runtime"]).default("cell-runtime"),
-      /** Optional Cell HTTPS proxy endpoint ref (host:port) — never credentials. */
-      cellProxyEndpoint: z.string().regex(/^[A-Za-z0-9.][A-Za-z0-9._-]*:[0-9]{1,5}$/).nullish(),
-      /** Optional Cell SSH endpoint ref (host:port) — never credentials. */
-      cellSshEndpoint: z.string().regex(/^[A-Za-z0-9.][A-Za-z0-9._-]*:[0-9]{1,5}$/).nullish(),
-    })
-    .nullish(),
+  agentBoot: AgentBootConfigSchema.nullish(),
   intervals: IntervalsSchema.prefault({}),
 });
 export type ControlPlaneConfig = z.infer<typeof ControlPlaneConfigSchema>;

@@ -10,7 +10,8 @@
  */
 export { ControlPlaneConfigSchema, NodeImageRegistry, addSeconds, canonicalNodeImageJson, defaultClock, secondsBetween, defineConfig } from "./config.ts";
 export type { Clock, ControlPlaneConfig, Intervals, NetworkTopology, NodeImagePersistence, StorageTopology } from "./config.ts";
-export { GateConfigSchema } from "./config.ts";
+export { GateConfigSchema, AgentBootConfigSchema } from "./config.ts";
+export type { AgentBootConfig } from "./config.ts";
 export type { GateConfig } from "./config.ts";
 export { BuildBackendConfigSchema, PrincipalChannelConfigSchema, EnvironmentsCapabilityConfigSchema } from "./config.ts";
 export type { BuildBackendConfig, PrincipalChannelConfig, EnvironmentsCapabilityConfig } from "./config.ts";
