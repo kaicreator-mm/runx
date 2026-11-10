@@ -1,14 +1,22 @@
 #!/usr/bin/env node
 // agent-zcode-build.mjs — A01 official ZCode agent image build recipe (Node 24).
 //
-// The pinned, repeatable build for the small Alpine + Node>=24 ZCode headless
-// agent image (#633/#650), replacing the #634 CreateImage path that expanded a
-// ~1.1 GiB rootfs into a 40 GiB provider snapshot. The chain is:
+// The pinned, repeatable build for the small ZCode headless agent image
+// (#633/#650), replacing the #634 CreateImage path that expanded a
+// ~1.1 GiB rootfs into a 40 GiB provider snapshot. Two mutually exclusive
+// lanes (#847 P1-A): the historical Alpine/musl + AppImage lane (kept as
+// evidence — the #637 E3 proved the AppImage unlaunchable there without
+// FUSE/glibc) and the glibc lane: Ubuntu minimal 24.04 base + the official
+// publisher DEB (headless agent CLI at resources/glm/zcode.cjs under Node 24,
+// locally proven headless incl. --resume) + a systemd port of the same
+// #825 ecf-agent-entry protocol. The chain is:
 //
-//   publisher-verified Alpine cloud qcow2 (I001 trust model)
-//   → guest install of the sha256-pinned official Node 24 musl tarball and the
-//     official ZCode AppImage (digest measured at verified download — the
-//     publisher publishes no sidecar checksums)
+//   publisher-verified Alpine cloud qcow2 (I001 trust model, musl lane)
+//   or the GPG-signed dated Ubuntu minimal 24.04 cloud image (glibc lane)
+//   → guest install of the sha256-pinned official Node 24 tarball (musl for
+//     Alpine, glibc x64 for Ubuntu) and the official ZCode artifact (AppImage
+//     for the historical lane, DEB for the glibc lane; digest measured at
+//     verified download — the publisher publishes no sidecar checksums)
 //   → secret-hygiene scrub (no keys, no host identity, empty logs)
 //   → qemu-img convert -c -O qcow2, virtual size ≤ recipe ceiling
 //   → ImportImage at the documented provider floor (DiskImageSize=5), which
@@ -37,6 +45,9 @@ const SHA512_RE = /^[a-f0-9]{128}$/;
 const GPG_FPR_RE = /^[0-9A-F]{40}$/;
 const QCOW2_VIRTUAL_MAX_GIB_DEFAULT = 3;
 const IMPORT_DISK_GIB = 5;
+/** #847 P1-A: the glibc lane — official DEB + Ubuntu minimal base. */
+const UBUNTU_BASE_URL_RE =
+  /^\/minimal\/releases\/noble\/release-(\d{8})\/ubuntu-24\.04-minimal-cloudimg-amd64\.img$/;
 
 function parseOfficialHttpsUrl(value, label) {
   let parsed;
@@ -90,24 +101,52 @@ export function validateRecipe(doc) {
   };
   if (typeof doc !== "object" || doc === null) fail("recipe must be a JSON object");
   if (!/^[a-z0-9][a-z0-9._-]*$/.test(String(doc.recipe_id ?? ""))) fail("recipe_id missing or invalid");
-  const base = doc.alpine_base ?? {};
-  if (typeof base.version !== "string") fail("alpine_base.version missing");
-  const baseVersion = /^(\d+)\.(\d+)\.(\d+)-(x86_64|aarch64)-uefi-cloudinit-r(\d+)$/.exec(base.version);
-  if (!baseVersion) fail("alpine_base.version must pin a cloud UEFI release and architecture");
-  const baseUrl = parseOfficialHttpsUrl(String(base.url ?? ""), "alpine_base.url");
-  const expectedBasePath = "/alpine/v" + baseVersion[1] + "." + baseVersion[2] +
-    "/releases/cloud/nocloud_alpine-" + base.version + ".qcow2";
-  if (baseUrl.hostname !== "dl-cdn.alpinelinux.org" || baseUrl.pathname !== expectedBasePath) {
-    fail("alpine_base.url must match the pinned official Alpine cloud UEFI release path");
+  const hasAlpine = doc.alpine_base !== undefined;
+  const hasUbuntu = doc.ubuntu_base !== undefined;
+  if (hasAlpine === hasUbuntu) {
+    fail("exactly one of alpine_base or ubuntu_base must be pinned (mutually exclusive build lanes)");
   }
-  if (!SHA512_RE.test(String(base.trusted_sha512 ?? ""))) fail("alpine_base.trusted_sha512 must be 128 hex");
-  if (!GPG_FPR_RE.test(String(base.publisher_key_fingerprint ?? ""))) {
-    fail("alpine_base.publisher_key_fingerprint must be a 40-hex uppercase GPG fingerprint");
+  let baseVersion = null;
+  if (hasAlpine) {
+    const base = doc.alpine_base ?? {};
+    if (typeof base.version !== "string") fail("alpine_base.version missing");
+    baseVersion = /^(\d+)\.(\d+)\.(\d+)-(x86_64|aarch64)-uefi-cloudinit-r(\d+)$/.exec(base.version);
+    if (!baseVersion) fail("alpine_base.version must pin a cloud UEFI release and architecture");
+    const baseUrl = parseOfficialHttpsUrl(String(base.url ?? ""), "alpine_base.url");
+    const expectedBasePath = "/alpine/v" + baseVersion[1] + "." + baseVersion[2] +
+      "/releases/cloud/nocloud_alpine-" + base.version + ".qcow2";
+    if (baseUrl.hostname !== "dl-cdn.alpinelinux.org" || baseUrl.pathname !== expectedBasePath) {
+      fail("alpine_base.url must match the pinned official Alpine cloud UEFI release path");
+    }
+    if (!SHA512_RE.test(String(base.trusted_sha512 ?? ""))) fail("alpine_base.trusted_sha512 must be 128 hex");
+    if (!GPG_FPR_RE.test(String(base.publisher_key_fingerprint ?? ""))) {
+      fail("alpine_base.publisher_key_fingerprint must be a 40-hex uppercase GPG fingerprint");
+    }
+    if (typeof base.publisher_key_file !== "string" ||
+        !/^scripts\/image\/trust\/[A-Za-z0-9._/-]+$/.test(base.publisher_key_file) ||
+        base.publisher_key_file.split("/").includes("..")) {
+      fail("alpine_base.publisher_key_file must be a safe path under scripts/image/trust");
+    }
   }
-  if (typeof base.publisher_key_file !== "string" ||
-      !/^scripts\/image\/trust\/[A-Za-z0-9._/-]+$/.test(base.publisher_key_file) ||
-      base.publisher_key_file.split("/").includes("..")) {
-    fail("alpine_base.publisher_key_file must be a safe path under scripts/image/trust");
+  if (hasUbuntu) {
+    const base = doc.ubuntu_base ?? {};
+    if (typeof base.version !== "string" || !/^24\.04-release-\d{8}$/.test(base.version)) {
+      fail("ubuntu_base.version must pin a dated minimal noble release (24.04-release-YYYYMMDD)");
+    }
+    const baseUrl = parseOfficialHttpsUrl(String(base.url ?? ""), "ubuntu_base.url");
+    const m = UBUNTU_BASE_URL_RE.exec(baseUrl.pathname);
+    if (baseUrl.hostname !== "cloud-images.ubuntu.com" || !m || m[1] !== base.version.slice(-8)) {
+      fail("ubuntu_base.url must be the dated official minimal noble cloud image path matching the pinned version");
+    }
+    if (!SHA256_RE.test(String(base.trusted_sha256 ?? ""))) fail("ubuntu_base.trusted_sha256 must be 64 hex");
+    if (!GPG_FPR_RE.test(String(base.publisher_key_fingerprint ?? ""))) {
+      fail("ubuntu_base.publisher_key_fingerprint must be a 40-hex uppercase GPG fingerprint");
+    }
+    if (typeof base.publisher_key_file !== "string" ||
+        !/^scripts\/image\/trust\/[A-Za-z0-9._/-]+$/.test(base.publisher_key_file) ||
+        base.publisher_key_file.split("/").includes("..")) {
+      fail("ubuntu_base.publisher_key_file must be a safe path under scripts/image/trust");
+    }
   }
   const node = doc.node ?? {};
   if (!SHA256_RE.test(String(node.sha256 ?? ""))) fail("node.sha256 must be a 64-hex digest");
@@ -119,12 +158,20 @@ export function validateRecipe(doc) {
     fail("node.checksum_source must be the official checksum manifest for the pinned Node version");
   }
   const z = doc.zcode ?? {};
-  if (z.kind !== "appimage") fail("A01 requires the official ZCode AppImage artifact");
+  if (z.kind !== "appimage" && z.kind !== "deb") {
+    fail("A01 requires an official ZCode artifact: kind=appimage (Alpine/musl lane, historical) or kind=deb (#847 P1-A glibc lane)");
+  }
   if (z.arch !== "x86_64") {
     fail("A01 currently pins x86_64: the official Node 24 release publishes a Linux x64 musl binary, but no Linux arm64 musl binary");
   }
-  if (baseVersion[4] !== "x86_64") {
+  if (hasAlpine && baseVersion[4] !== "x86_64") {
     fail("A01 Alpine base architecture must match the pinned x86_64 ZCode/Node musl toolchain");
+  }
+  if (hasUbuntu && z.kind !== "deb") {
+    fail("the ubuntu_base (glibc) lane requires the official DEB packaging (kind=deb)");
+  }
+  if (hasAlpine && z.kind !== "appimage") {
+    fail("the alpine_base lane pins the historical AppImage packaging (kind=appimage)");
   }
   if (typeof z.version !== "string" || !/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.test(z.version)) {
     fail("zcode.version must be a pinned semantic version");
@@ -133,9 +180,9 @@ export function validateRecipe(doc) {
   const zcodeArch = z.arch === "arm64" ? "arm64" : "x64";
   const expectedZcodePath =
     "/zcode/electron/releases/" + z.version + "/linux-" + zcodeArch +
-    "/ZCode-" + z.version + "-linux-" + zcodeArch + ".AppImage";
+    "/ZCode-" + z.version + "-linux-" + zcodeArch + "." + (z.kind === "deb" ? "deb" : "AppImage");
   if (zcodeUrl.hostname !== "cdn-zcode.z.ai" || zcodeUrl.pathname !== expectedZcodePath) {
-    fail("zcode.url must match the official cdn-zcode.z.ai release path for the pinned version and architecture");
+    fail("zcode.url must match the official cdn-zcode.z.ai release path for the pinned version, architecture and packaging kind");
   }
   if (!SHA256_RE.test(String(z.sha256 ?? ""))) {
     fail("zcode.sha256 must be the digest MEASURED at verified download time (publisher publishes no sidecar checksum) — download the artifact in the authorized E3, record sha256, then re-run plan");
@@ -175,7 +222,13 @@ export function validateRecipe(doc) {
       fail("agent_entry.boot_timeout_seconds must be an integer in [30, 600]");
     }
   }
-  return { ...doc, qcow2_virtual_max_gib: maxGib, import_disk_gib: IMPORT_DISK_GIB };
+  return {
+    ...doc,
+    base_lane: hasUbuntu ? "ubuntu" : "alpine",
+    node_flavor: hasUbuntu ? "glibc" : "musl",
+    qcow2_virtual_max_gib: maxGib,
+    import_disk_gib: IMPORT_DISK_GIB,
+  };
 }
 
 /** Newline constant for generated guest file templates. */
@@ -207,9 +260,15 @@ export function agentManifestKindScript() {
  * busybox wget + Node 24). Star topology: the Cell runx instance is the ONLY
  * network + storage peer. Fail-closed at every hop; no cloud-vendor
  * user-data/cloud-init anywhere.
+ * #847 P1-A: lane "ubuntu" images fetch the metadata primitive with curl
+ * (glibc minimal base) instead of busybox wget; everything else is identical.
  */
-export function agentEntryScript(entry) {
+export function agentEntryScript(entry, lane = "alpine") {
   const timeout = entry.boot_timeout_seconds ?? 120;
+  const metaFetch =
+    lane === "ubuntu"
+      ? 'curl -fsS --max-time 5'
+      : 'wget -qO- -T 5';
   return [
     "#!/bin/sh",
     "# ecf-agent-entry (v" + entry.entry_version + ") — Cell worker bootstrap entry (#825).",
@@ -232,7 +291,7 @@ export function agentEntryScript(entry) {
     'i=0',
     'while [ -z "$IID" ]; do',
     '  if [ "$i" -ge 15 ]; then break; fi',
-    '  IID=$(wget -qO- -T 5 http://100.100.100.200/latest/meta-data/instance-id 2>/dev/null || true)',
+    '  IID=$(' + metaFetch + ' http://100.100.100.200/latest/meta-data/instance-id 2>/dev/null || true)',
     '  i=$((i + 1))',
     '  if [ -z "$IID" ]; then sleep 2; fi',
     'done',
@@ -289,13 +348,42 @@ function agentInitD() {
   ].join(NL);
 }
 
-/** The four generated guest files for the entry (name -> content). */
-export function emitEntryFiles(entry) {
+/**
+ * #847 P1-A — the systemd unit port of the same #825 entry protocol for the
+ * glibc lane. Semantics identical to the OpenRC service: run the entry once
+ * at boot after the network, keep its own log, no cloud-init dependency.
+ */
+function agentSystemdUnit() {
+  return [
+    "[Unit]",
+    "# ecf-agent-entry — Cell worker bootstrap (#825, systemd port per #847 P1-A).",
+    "Description=ECF Cell agent entry (manifest-driven bootstrap)",
+    "Wants=network-online.target",
+    "After=network-online.target",
+    "",
+    "[Service]",
+    "Type=oneshot",
+    "ExecStart=/usr/local/lib/ecf/agent-entry.sh",
+    "RemainAfterExit=yes",
+    "StandardOutput=append:/var/log/ecf-agent-entry.log",
+    "StandardError=append:/var/log/ecf-agent-entry.log",
+    "TimeoutStartSec=600",
+    "",
+    "[Install]",
+    "WantedBy=multi-user.target",
+    "",
+  ].join(NL);
+}
+
+/** The four generated guest files for the entry (name -> content), by lane. */
+export function emitEntryFiles(entry, lane = "alpine") {
   return {
-    "agent-entry.sh": agentEntryScript(entry),
+    "agent-entry.sh": agentEntryScript(entry, lane),
     "manifest-check.mjs": agentManifestCheckScript(),
     "manifest-kind.mjs": agentManifestKindScript(),
-    "ecf-agent-entry.initd": agentInitD(),
+    ...(lane === "ubuntu"
+      ? { "ecf-agent-entry.service": agentSystemdUnit() }
+      : { "ecf-agent-entry.initd": agentInitD() }),
   };
 }
 
@@ -306,25 +394,30 @@ function cmdEmitEntry(rest) {
   const doc = JSON.parse(readFileSync(args.recipe, "utf8"));
   const recipe = validateRecipe(doc);
   if (recipe.agent_entry === undefined) die("recipe carries no agent_entry");
-  const files = emitEntryFiles(recipe.agent_entry);
+  const files = emitEntryFiles(recipe.agent_entry, recipe.base_lane);
   const report = [];
   for (const [name, content] of Object.entries(files)) {
     const path = join(args.out, name);
     writeFileSync(path, content, "utf8");
     report.push({ name, sha256: createHash("sha256").update(content, "utf8").digest("hex"), bytes: Buffer.byteLength(content, "utf8") });
   }
-  console.log(JSON.stringify({ out: args.out, entry_version: recipe.agent_entry.entry_version, cell_nfs_endpoint: recipe.agent_entry.cell_nfs_endpoint, files: report }, null, 2));
+  console.log(JSON.stringify({ out: args.out, entry_version: recipe.agent_entry.entry_version, lane: recipe.base_lane, cell_nfs_endpoint: recipe.agent_entry.cell_nfs_endpoint, files: report }, null, 2));
 }
-/** #825 plan steps: install nfs client (build-time apk) + bake the entry. */
+/** #825 plan steps: install nfs client (build-time) + bake the entry. #847 P1-A: lane-dependent init system. */
 function buildAgentEntrySteps(recipe) {
   if (recipe.agent_entry === undefined) return [];
   const entry = recipe.agent_entry;
   const timeout = entry.boot_timeout_seconds ?? 120;
+  const ubuntu = recipe.base_lane === "ubuntu";
   return [
     {
       id: "agent-entry-packages",
-      cmd: "chroot rootfs-mountpoint apk add nfs-utils",
-      gate: "NFS client present in the guest (the entry mounts the Cell NFS export at boot)",
+      cmd: ubuntu
+        ? "chroot rootfs-mountpoint apt-get install -y --no-install-recommends nfs-common curl"
+        : "chroot rootfs-mountpoint apk add nfs-utils",
+      gate: ubuntu
+        ? "NFS client + curl present in the guest (the entry mounts the Cell NFS export at boot and reads the metadata service)"
+        : "NFS client present in the guest (the entry mounts the Cell NFS export at boot)",
     },
     {
       id: "agent-entry-install",
@@ -338,15 +431,24 @@ function buildAgentEntrySteps(recipe) {
             "--upload entry-files/agent-entry.sh:/usr/local/lib/ecf/agent-entry.sh",
             "--upload entry-files/manifest-check.mjs:/usr/local/lib/ecf/manifest-check.mjs",
             "--upload entry-files/manifest-kind.mjs:/usr/local/lib/ecf/manifest-kind.mjs",
-            "--upload entry-files/ecf-agent-entry.initd:/etc/init.d/ecf-agent-entry",
-            "--run-command " + shellQuote("chmod 0755 /usr/local/lib/ecf/agent-entry.sh /usr/local/lib/ecf/manifest-check.mjs /usr/local/lib/ecf/manifest-kind.mjs /etc/init.d/ecf-agent-entry"),
-            "--run-command " + shellQuote("rc-update add ecf-agent-entry default"),
+            ...(ubuntu
+              ? [
+                  "--upload entry-files/ecf-agent-entry.service:/etc/systemd/system/ecf-agent-entry.service",
+                  "--run-command " + shellQuote("chmod 0755 /usr/local/lib/ecf/agent-entry.sh /usr/local/lib/ecf/manifest-check.mjs /usr/local/lib/ecf/manifest-kind.mjs"),
+                  "--run-command " + shellQuote("systemctl enable ecf-agent-entry.service"),
+                ]
+              : [
+                  "--upload entry-files/ecf-agent-entry.initd:/etc/init.d/ecf-agent-entry",
+                  "--run-command " + shellQuote("chmod 0755 /usr/local/lib/ecf/agent-entry.sh /usr/local/lib/ecf/manifest-check.mjs /usr/local/lib/ecf/manifest-kind.mjs /etc/init.d/ecf-agent-entry"),
+                  "--run-command " + shellQuote("rc-update add ecf-agent-entry default"),
+                ]),
           ].join(" "),
       ].join(" && "),
       gate:
         "emit-entry generates the exact guest files (digests in its output); entry v" +
         entry.entry_version +
-        " baked and enabled (rc-update default); boot budget " +
+        (ubuntu ? " baked and enabled (systemctl enable)" : " baked and enabled (rc-update default)") +
+        "; boot budget " +
         timeout +
         "s; fail-closed chain metadata->nfs4 mount(" +
         entry.cell_nfs_endpoint +
@@ -358,27 +460,59 @@ function buildAgentEntrySteps(recipe) {
 /** The exact ordered E3 command list — the pinned repeatable build (#634 fix). */
 export function buildPlan(input) {
   const recipe = validateRecipe(input);
+  const ubuntu = recipe.base_lane === "ubuntu";
+  const base = ubuntu ? recipe.ubuntu_base : recipe.alpine_base;
+  const baseFile = new URL(base.url).pathname.split("/").at(-1);
+  const nodeArch = recipe.zcode.arch === "arm64" ? "arm64" : "x64";
+  const nodeTarball = "node-v" + recipe.node.version + "-linux-" + nodeArch + (ubuntu ? "" : "-musl") + ".tar.xz";
+  const zcodeFile = ubuntu ? "ZCode.deb" : "ZCode.AppImage";
+  const fetchBase = ubuntu
+    ? {
+        id: "fetch-base",
+        cmd:
+          "curl -fsSLO " + shellQuote(base.url) +
+          " && curl -fsSLO " + shellQuote(new URL(base.url).href.replace(/[^/]*$/, "") + "SHA256SUMS") +
+          " && curl -fsSLO " + shellQuote(new URL(base.url).href.replace(/[^/]*$/, "") + "SHA256SUMS.gpg"),
+        gate: `grep ' ${baseFile}$' SHA256SUMS must equal pinned ${base.trusted_sha256} for ${baseFile}; gpg --no-default-keyring --keyring ${shellQuote(base.publisher_key_file)} --verify SHA256SUMS.gpg SHA256SUMS shows 'Good signature' and primary key fingerprint ${base.publisher_key_fingerprint} BEFORE any mutation`,
+      }
+    : {
+        id: "fetch-base",
+        cmd:
+          "curl -fsSLO " + shellQuote(base.url) + " && curl -fsSLO " + shellQuote(base.url + ".sha512") + " && curl -fsSLO " + shellQuote(base.url + ".asc"),
+        gate: `sha512sum -c ${shellQuote(baseFile + ".sha512")} must equal pinned ${base.trusted_sha512}; gpgv --keyring ${shellQuote(base.publisher_key_file)} ${shellQuote(baseFile + ".asc")} ${shellQuote(baseFile)}; confirm publisher fingerprint ${base.publisher_key_fingerprint} BEFORE any mutation`,
+      };
+  const buildRootfs = ubuntu
+    ? {
+        id: "build-rootfs",
+        cmd:
+          `qemu-img create -f qcow2 root.qcow2 ${recipe.qcow2_virtual_max_gib}G && guestfish (or losetup+mount) copy-in base, resize root fs to <= ${recipe.qcow2_virtual_max_gib}G, chroot: ` +
+          "apt-get install -y --no-install-recommends openssh-server libasound2t64; " +
+          "apt-get install -y ./ZCode.deb; " +
+          "tar -C /usr/local -xJf node tarball --strip-components=1; " +
+          "mkdir -p /opt/ZCode/resources/glm/provider && ln -sf ../../config/provider/zcode-builtin.json /opt/ZCode/resources/glm/provider/zcode-builtin.json; " +
+          "printf '#!/bin/sh\\nexec /usr/local/bin/node /opt/ZCode/resources/glm/zcode.cjs \"$@\"\\n' > /usr/local/bin/zcode && chmod 0755 /usr/local/bin/zcode; " +
+          "systemctl enable ssh",
+        gate:
+          `chroot 'node --version' == v${recipe.node.version}; chroot 'timeout 15 zcode --version' exits 0 (the /usr/local/bin/zcode wrapper execs the bundled headless agent CLI under Node — /usr/bin/zcode is the Electron desktop main and is NOT the headless surface); the provider symlink points at the DEB's own resources/config/provider/zcode-builtin.json`,
+      }
+    : {
+        id: "build-rootfs",
+        cmd: `qemu-img create -f qcow2 root.qcow2 ${recipe.qcow2_virtual_max_gib}G && guestfish (or losetup+mount) copy-in base, resize root fs to <= ${recipe.qcow2_virtual_max_gib}G, chroot: apk add openssh sudo e2fsprogs; tar -C /usr -xf node tarball; install -m755 ZCode.AppImage /opt/zcode/ZCode.AppImage; ln -s /opt/zcode/ZCode.AppImage /usr/local/bin/zcode; rc-update add sshd`,
+        gate: `chroot 'node --version' == v${recipe.node.version}; chroot 'zcode --version' == ${recipe.zcode.version}`,
+      };
   const steps = [
-    {
-      id: "fetch-base",
-      cmd: "curl -fsSLO " + shellQuote(recipe.alpine_base.url) + " && curl -fsSLO " + shellQuote(recipe.alpine_base.url + ".sha512") + " && curl -fsSLO " + shellQuote(recipe.alpine_base.url + ".asc"),
-      gate: `sha512sum -c ${shellQuote(new URL(recipe.alpine_base.url).pathname.split("/").at(-1) + ".sha512")} must equal pinned ${recipe.alpine_base.trusted_sha512}; gpgv --keyring ${shellQuote(recipe.alpine_base.publisher_key_file)} ${shellQuote(new URL(recipe.alpine_base.url).pathname.split("/").at(-1) + ".asc")} ${shellQuote(new URL(recipe.alpine_base.url).pathname.split("/").at(-1))}; confirm publisher fingerprint ${recipe.alpine_base.publisher_key_fingerprint} BEFORE any mutation`,
-    },
+    fetchBase,
     {
       id: "fetch-node",
-      cmd: "curl -fsSLO " + shellQuote("https://nodejs.org/dist/v" + recipe.node.version + "/node-v" + recipe.node.version + "-linux-" + (recipe.zcode.arch === "arm64" ? "arm64" : "x64") + "-musl.tar.xz"),
-      gate: `sha256 == ${recipe.node.sha256} (cross-check ${recipe.node.checksum_source})`,
+      cmd: "curl -fsSLO " + shellQuote("https://nodejs.org/dist/v" + recipe.node.version + "/" + nodeTarball),
+      gate: `sha256(${nodeTarball}) == ${recipe.node.sha256} (cross-check ${recipe.node.checksum_source}); flavor ${recipe.node_flavor} follows the base lane`,
     },
     {
       id: "fetch-zcode",
-      cmd: "curl -fsSLo ZCode.AppImage " + shellQuote(recipe.zcode.url),
-      gate: `sha256sum ZCode.AppImage == ${recipe.zcode.sha256} (${recipe.zcode.checksum_source})`,
+      cmd: "curl -fsSLo " + zcodeFile + " " + shellQuote(recipe.zcode.url),
+      gate: `sha256sum ${zcodeFile} == ${recipe.zcode.sha256} (${recipe.zcode.checksum_source})`,
     },
-    {
-      id: "build-rootfs",
-      cmd: `qemu-img create -f qcow2 root.qcow2 ${recipe.qcow2_virtual_max_gib}G && guestfish (or losetup+mount) copy-in base, resize root fs to <= ${recipe.qcow2_virtual_max_gib}G, chroot: apk add openssh sudo e2fsprogs; tar -C /usr -xf node tarball; install -m755 ZCode.AppImage /opt/zcode/ZCode.AppImage; ln -s /opt/zcode/ZCode.AppImage /usr/local/bin/zcode; rc-update add sshd`,
-      gate: `chroot 'node --version' == v${recipe.node.version}; chroot 'zcode --version' == ${recipe.zcode.version}`,
-    },
+    buildRootfs,
     ...buildAgentEntrySteps(recipe),
     {
       id: "secret-hygiene",
@@ -414,6 +548,7 @@ export function buildPlan(input) {
   ];
   return {
     recipe_id: recipe.recipe_id,
+    base_lane: recipe.base_lane,
     node_version: recipe.node.version,
     zcode: `${recipe.zcode.kind} ${recipe.zcode.version} (${recipe.zcode.arch})`,
     qcow2_virtual_max_gib: recipe.qcow2_virtual_max_gib,
@@ -424,7 +559,7 @@ export function buildPlan(input) {
             entry_version: recipe.agent_entry.entry_version,
             cell_nfs_endpoint: recipe.agent_entry.cell_nfs_endpoint,
             boot_timeout_seconds: recipe.agent_entry.boot_timeout_seconds ?? 120,
-            entry_script_sha256: createHash("sha256").update(agentEntryScript(recipe.agent_entry), "utf8").digest("hex"),
+            entry_script_sha256: createHash("sha256").update(agentEntryScript(recipe.agent_entry, recipe.base_lane), "utf8").digest("hex"),
           },
         }
       : {}),
@@ -600,6 +735,168 @@ export async function selftest() {
       threw = true;
     }
     assert(threw, "publisher key path must remain under the pinned trust directory");
+
+    // ---- #847 P1-A: the glibc lane (Ubuntu minimal + official DEB + systemd) ----
+    const ubuntuFixture = {
+      recipe_id: "a01-ubuntu-selftest-fixture",
+      ubuntu_base: {
+        version: "24.04-release-20261105",
+        url: "https://cloud-images.ubuntu.com/minimal/releases/noble/release-20261105/ubuntu-24.04-minimal-cloudimg-amd64.img",
+        trusted_sha256: "d".repeat(64),
+        publisher_key_fingerprint: "D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81",
+        publisher_key_file: "scripts/image/trust/ubuntu-cloud-image-signing-key.asc",
+      },
+      node: fixtureRecipe.node,
+      zcode: {
+        kind: "deb",
+        arch: "x86_64",
+        version: "3.16.3",
+        url: "https://cdn-zcode.z.ai/zcode/electron/releases/3.16.3/linux-x64/ZCode-3.16.3-linux-x64.deb",
+        sha256: "e".repeat(64),
+        checksum_source: "fixture digest (synthetic, not a real artifact pin)",
+      },
+      qcow2_virtual_max_gib: 3,
+      import_disk_gib: 5,
+    };
+
+    // positive: the ubuntu/deb lane validates and plans with its own steps
+    const ubuntu = validateRecipe(structuredClone(ubuntuFixture));
+    assert(ubuntu.base_lane === "ubuntu" && ubuntu.node_flavor === "glibc", "ubuntu recipe must resolve lane=glibc");
+    const ubuntuPlan = buildPlan(ubuntu);
+    assert(ubuntuPlan.base_lane === "ubuntu", "plan must carry base_lane=ubuntu");
+    assert(ubuntuPlan.steps.length === 8, `ubuntu plan must emit the same 8 frozen steps (got ${ubuntuPlan.steps.length})`);
+    const ubuntuFetch = ubuntuPlan.steps.find((step) => step.id === "fetch-base");
+    assert(ubuntuFetch.cmd.includes("SHA256SUMS.gpg"), "ubuntu base fetch must verify the GPG-signed SHA256SUMS");
+    assert(ubuntuFetch.gate.includes("Good signature"), "ubuntu base gate must require the Good-signature verdict");
+    const ubuntuNode = ubuntuPlan.steps.find((step) => step.id === "fetch-node");
+    assert(ubuntuNode.cmd.includes("node-v" + ubuntuFixture.node.version + "-linux-x64.tar.xz"),
+      "ubuntu fetch-node must use the glibc tarball (no -musl suffix)");
+    assert(!ubuntuNode.cmd.includes("-musl"), "ubuntu fetch-node must never emit the musl tarball");
+    const ubuntuZcode = ubuntuPlan.steps.find((step) => step.id === "fetch-zcode");
+    assert(ubuntuZcode.cmd.includes("ZCode.deb"), "ubuntu fetch-zcode must download the DEB artifact name");
+    const ubuntuRootfs = ubuntuPlan.steps.find((step) => step.id === "build-rootfs");
+    assert(ubuntuRootfs.cmd.includes("apt-get install -y ./ZCode.deb"), "ubuntu rootfs must install the official DEB");
+    assert(ubuntuRootfs.cmd.includes("libasound2t64"), "ubuntu rootfs must preinstall the one DEB runtime dep proven missing locally");
+    assert(ubuntuRootfs.cmd.includes("/opt/ZCode/resources/glm/zcode.cjs"),
+      "ubuntu rootfs must expose the bundled headless agent CLI as the zcode command");
+    assert(ubuntuRootfs.cmd.includes("resources/glm/provider/zcode-builtin.json"),
+      "ubuntu rootfs must link the DEB's builtin provider config into the CLI probe path");
+    assert(ubuntuRootfs.gate.includes("timeout 15 zcode --version"),
+      "ubuntu rootfs gate must prove the wrapper under the same bounded probe the handler uses");
+    assert(!ubuntuRootfs.cmd.includes("apk add"), "ubuntu rootfs must not emit alpine apk commands");
+
+    // positive: the ubuntu entry lane emits a systemd unit with the same fail-closed protocol
+    ubuntuFixture.agent_entry = {
+      entry_version: "1",
+      cell_nfs_endpoint: "cell-runx.internal:/export/cell",
+      boot_timeout_seconds: 120,
+    };
+    const ubuntuEntryPlan = buildPlan(validateRecipe(structuredClone(ubuntuFixture)));
+    const ubuntuEntrySteps = ubuntuEntryPlan.steps.filter((st) => st.id.startsWith("agent-entry"));
+    assert(ubuntuEntrySteps[0].cmd.includes("nfs-common curl"), "ubuntu entry packages must include nfs client + curl");
+    const ubuntuInstall = ubuntuEntrySteps[1];
+    assert(ubuntuInstall.cmd.includes("ecf-agent-entry.service"), "ubuntu entry must upload a systemd unit");
+    assert(ubuntuInstall.cmd.includes("systemctl enable ecf-agent-entry.service"), "ubuntu entry must be enabled via systemctl");
+    assert(!ubuntuInstall.cmd.includes("rc-update"), "ubuntu entry must not emit openrc commands");
+    const ubuntuFiles = emitEntryFiles(ubuntuFixture.agent_entry, "ubuntu");
+    assert(!("ecf-agent-entry.initd" in ubuntuFiles) && "ecf-agent-entry.service" in ubuntuFiles,
+      "ubuntu entry files carry the service unit, never the openrc initd");
+    const unit = ubuntuFiles["ecf-agent-entry.service"];
+    assert(unit.includes("[Unit]") && unit.includes("[Install]") && unit.includes("ExecStart=/usr/local/lib/ecf/agent-entry.sh"),
+      "systemd unit must run the same entry script");
+    assert(!unit.includes("cloud-init") && !unit.includes("user-data"), "no cloud vendor bootstrap channel in the unit");
+    const ubuntuEntryScript = agentEntryScript(ubuntuFixture.agent_entry, "ubuntu");
+    assert(ubuntuEntryScript.includes("curl -fsS --max-time 5"), "ubuntu entry must fetch the metadata primitive with curl");
+    assert(!ubuntuEntryScript.includes("wget"), "ubuntu entry must not rely on busybox wget");
+    assert(ubuntuEntryScript.includes("fatal \"no bootstrap manifest"), "missing manifest must fail closed on both lanes");
+    assert(agentEntryScript(ubuntuFixture.agent_entry, "alpine").includes("wget -qO- -T 5"), "alpine entry keeps the busybox wget fetch");
+
+    // negative: both bases pinned
+    const bothBases = structuredClone(ubuntuFixture);
+    bothBases.alpine_base = fixtureRecipe.alpine_base;
+    threw = false;
+    try {
+      validateRecipe(bothBases);
+    } catch (e) {
+      threw = /mutually exclusive/.test(e.message);
+    }
+    assert(threw, "pinning both alpine_base and ubuntu_base must be rejected");
+
+    // negative: no base at all
+    const noBase = structuredClone(ubuntuFixture);
+    delete noBase.ubuntu_base;
+    threw = false;
+    try {
+      validateRecipe(noBase);
+    } catch (e) {
+      threw = /exactly one/.test(e.message);
+    }
+    assert(threw, "a recipe with no base lane must be rejected");
+
+    // negative: ubuntu lane with the appimage packaging
+    const ubuntuAppImage = structuredClone(ubuntuFixture);
+    ubuntuAppImage.zcode = structuredClone(fixtureRecipe.zcode);
+    threw = false;
+    try {
+      validateRecipe(ubuntuAppImage);
+    } catch (e) {
+      threw = /glibc.*lane requires the official DEB/.test(e.message);
+    }
+    assert(threw, "the ubuntu lane must fail closed on appimage packaging");
+
+    // negative: alpine lane with the deb packaging
+    const alpineDeb = structuredClone(fixtureRecipe);
+    alpineDeb.zcode = structuredClone(ubuntuFixture.zcode);
+    threw = false;
+    try {
+      validateRecipe(alpineDeb);
+    } catch (e) {
+      threw = /alpine_base lane pins the historical AppImage/.test(e.message);
+    }
+    assert(threw, "the alpine lane must fail closed on deb packaging");
+
+    // negative: deb kind with an AppImage URL shape (and vice versa)
+    const debWrongExt = structuredClone(ubuntuFixture);
+    debWrongExt.zcode.url = "https://cdn-zcode.z.ai/zcode/electron/releases/3.16.3/linux-x64/ZCode-3.16.3-linux-x64.AppImage";
+    threw = false;
+    try {
+      validateRecipe(debWrongExt);
+    } catch (e) {
+      threw = /packaging kind/.test(e.message);
+    }
+    assert(threw, "deb packaging with an AppImage URL path must be rejected");
+
+    // negative: ubuntu base must be the dated minimal image, not a moving pointer or wrong host
+    const movingPointer = structuredClone(ubuntuFixture);
+    movingPointer.ubuntu_base.url = "https://cloud-images.ubuntu.com/minimal/releases/noble/release/ubuntu-24.04-minimal-cloudimg-amd64.img";
+    threw = false;
+    try {
+      validateRecipe(movingPointer);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "a moving release/ pointer must be rejected — only dated immutable releases pin");
+
+    const ubuntuWrongHost = structuredClone(ubuntuFixture);
+    ubuntuWrongHost.ubuntu_base.url = "https://evil.example/minimal/releases/noble/release-20261105/ubuntu-24.04-minimal-cloudimg-amd64.img";
+    threw = false;
+    try {
+      validateRecipe(ubuntuWrongHost);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "non-publisher ubuntu base host must be rejected");
+
+    const ubuntuBadVersion = structuredClone(ubuntuFixture);
+    ubuntuBadVersion.ubuntu_base.version = "24.04-release-20261105";
+    ubuntuBadVersion.ubuntu_base.url = ubuntuFixture.ubuntu_base.url.replace("release-20261105", "release-20261104");
+    threw = false;
+    try {
+      validateRecipe(ubuntuBadVersion);
+    } catch {
+      threw = true;
+    }
+    assert(threw, "ubuntu base version/url date mismatch must be rejected");
 
     const wrongNodeChecksumSource = structuredClone(fixtureRecipe);
     wrongNodeChecksumSource.node.checksum_source = "https://evil.example/SHASUMS256.txt";
