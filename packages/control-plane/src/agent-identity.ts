@@ -146,6 +146,13 @@ const OID_SIGNED_DATA = "1.2.840.113549.1.7.2";
 const OID_DATA = "1.2.840.113549.1.7.1";
 const OID_MESSAGE_DIGEST = "1.2.840.113549.1.9.4";
 const OID_RSA_ENCRYPTION = "1.2.840.113549.1.1.1";
+/** The RSA PKCS#1 v1.5 signature family (bare + digest-qualified forms). */
+const OID_RSA_SIGNATURE_FAMILY: ReadonlySet<string> = new Set([
+  "1.2.840.113549.1.1.1", // rsaEncryption
+  "1.2.840.113549.1.1.11", // sha256WithRSAEncryption
+  "1.2.840.113549.1.1.12", // sha384WithRSAEncryption
+  "1.2.840.113549.1.1.13", // sha512WithRSAEncryption
+]);
 const DIGEST_BY_OID: Record<string, string> = {
   "2.16.840.1.101.3.4.2.1": "sha256",
   "2.16.840.1.101.3.4.2.2": "sha384",
@@ -228,10 +235,9 @@ export function parseInstanceIdentitySignature(input: string): ParsedInstanceIde
   // sid and the two AlgorithmIdentifiers are all SEQUENCEs; the signature
   // algorithm is the LAST one.
   const sigAlgoField = siFields.filter((f) => f.tag === 0x30).at(-1);
-  if (sigAlgoField != null) {
-    const sigOid = decodeOid(req(derChildren(sigAlgoField)[0], "pkcs7: signatureAlgorithm without OID").value);
-    if (sigOid !== OID_RSA_ENCRYPTION) throw new Error(`pkcs7: unsupported signature algorithm ${sigOid}`);
-  }
+  if (sigAlgoField == null) throw new Error("pkcs7: signatureAlgorithm missing");
+  const sigOid = decodeOid(req(derChildren(sigAlgoField)[0], "pkcs7: signatureAlgorithm without OID").value);
+  if (!OID_RSA_SIGNATURE_FAMILY.has(sigOid)) throw new Error(`pkcs7: unsupported signature algorithm ${sigOid}`);
   const signatureField = siFields.find((f) => f.tag === 0x04);
   if (signatureField == null) throw new Error("pkcs7: signature OCTET STRING missing");
   const signature = signatureField.value;
@@ -302,11 +308,20 @@ export function verifyInstanceIdentitySignature(input: {
   const parsed = parseInstanceIdentitySignature(input.signature);
   const expectedContent = Buffer.from(`${input.documentText.trimEnd()},"audience":"${input.audience}"}`, "utf8");
   // The provider's document text ends with '}' and the audience is folded in
-  // before it: {...,"audience":"<nonce>"} — accept the exact reconstruction.
-  const contentOk =
-    parsed.content.length === expectedContent.length &&
-    timingSafeEqual(parsed.content, expectedContent);
-  if (!contentOk) throw new Error("pkcs7: signed content does not match document+audience");
+  // before it: {...,"audience":"<nonce>"}. Two equally valid transports:
+  // ATTACHED (encapContentInfo carries the bytes — require exact equality)
+  // and DETACHED (the provider's openssl -content form — the signedAttrs
+  // messageDigest over the locally reconstructed bytes is the binding, which
+  // the attrs branch below enforces cryptographically).
+  if (parsed.content.length > 0) {
+    const contentOk =
+      parsed.content.length === expectedContent.length &&
+      timingSafeEqual(parsed.content, expectedContent);
+    if (!contentOk) throw new Error("pkcs7: signed content does not match document+audience");
+  }
+  if (parsed.content.length === 0 && !parsed.hasSignedAttrs) {
+    throw new Error("pkcs7: detached signature without signedAttrs cannot bind the document");
+  }
   const pinnedDer = pemToDer(input.pinnedCertificatePem);
   const pinnedFingerprint = createHash("sha256").update(pinnedDer).digest("hex");
   if (parsed.signerCertSha256 !== pinnedFingerprint) {

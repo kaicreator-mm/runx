@@ -91,6 +91,7 @@ function signPkcs7(
   key: KeyObject,
   withSignedAttrs: boolean,
   signerSpki: Buffer = officialSpki,
+  detached = false,
 ): string {
   let signature: Buffer;
   let signedAttrsEncoded: Buffer | null = null;
@@ -113,7 +114,10 @@ function signPkcs7(
     signature = signer.sign(key);
   }
   const digestAlgo = derSeq(derOid(OID_SHA256), derNull());
-  const encap = derSeq(derOid(OID_DATA), der(0xa0, derOctet(content)));
+  // DETACHED transport (the provider's real shape): no embedded content.
+  const encap = detached
+    ? derSeq(derOid(OID_DATA))
+    : derSeq(derOid(OID_DATA), der(0xa0, derOctet(content)));
   const signerInfoFields: Buffer[] = [
     der(0x02, Buffer.from([1])), // version
     derSeq(derSeq(derOid("2.5.4.6"), der(0x13, Buffer.from("Unknown"))), der(0x02, Buffer.from([1]))), // issuer+serial
@@ -189,6 +193,8 @@ function signWithKey(pair: RsaKeyPair, nonce: string): string {
 
 const signFor = (nonce: string, doc: string = DOCUMENT, withAttrs = true, key = official.privateKey) =>
   signPkcs7(Buffer.from(`${doc},"audience":"${nonce}"}`), key, withAttrs);
+const signDetached = (nonce: string) =>
+  signPkcs7(Buffer.from(`${DOCUMENT},"audience":"${nonce}"}`), official.privateKey, true, officialSpki, true);
 
 // ---------------------------------------------------------------------------
 // Verifier unit tests
@@ -208,6 +214,24 @@ describe("verifyInstanceIdentitySignature (#847 P1-B)", () => {
     expect(
       verifyInstanceIdentitySignature({ signature: armored, documentText: DOCUMENT, audience: "nonce-2", pinnedCertificatePem: officialPem }),
     ).toEqual({ ok: true });
+  });
+
+  it("accepts the DETACHED provider transport (no embedded content; messageDigest binds)", () => {
+    const signature = signDetached("nonce-d1");
+    expect(
+      verifyInstanceIdentitySignature({ signature, documentText: DOCUMENT, audience: "nonce-d1", pinnedCertificatePem: officialPem }),
+    ).toEqual({ ok: true });
+  });
+
+  it("rejects a detached signature whose audience/document does not match the messageDigest", () => {
+    const signature = signDetached("nonce-d2");
+    expect(() =>
+      verifyInstanceIdentitySignature({ signature, documentText: DOCUMENT, audience: "wrong", pinnedCertificatePem: officialPem }),
+    ).toThrow(/messageDigest/);
+    const tampered = DOCUMENT.replace("es4test", "es4evil");
+    expect(() =>
+      verifyInstanceIdentitySignature({ signature, documentText: tampered, audience: "nonce-d2", pinnedCertificatePem: officialPem }),
+    ).toThrow(/messageDigest/);
   });
 
   it("rejects a wrong audience (content binds the nonce)", () => {
