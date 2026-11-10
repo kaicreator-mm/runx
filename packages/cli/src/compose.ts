@@ -354,6 +354,8 @@ export function controlPlaneConfig(
   // #830: the agent-boot producer block must survive the CLI whitelist —
   // without it the serving CP silently composes without the publisher.
   if (config.agentBoot != null) raw.agentBoot = config.agentBoot;
+  // #847 P1-B: the guest identity trust block survives the whitelist too.
+  if (config.agentIdentity != null) raw.agentIdentity = config.agentIdentity;
   const t = config.tuning;
   if (t.intervals) raw.intervals = t.intervals;
   if (t.heartbeatIntervalSeconds != null) raw.heartbeatIntervalSeconds = t.heartbeatIntervalSeconds;

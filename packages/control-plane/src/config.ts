@@ -180,8 +180,36 @@ export const AgentBootConfigSchema = z.object({
   cellProxyEndpoint: z.string().regex(/^[A-Za-z0-9.][A-Za-z0-9._-]*:[0-9]{1,5}$/).nullish(),
   /** Optional Cell SSH endpoint ref (host:port) — never credentials. */
   cellSshEndpoint: z.string().regex(/^[A-Za-z0-9.][A-Za-z0-9._-]*:[0-9]{1,5}$/).nullish(),
+  /**
+   * #847 P1-B: the CP API endpoint (host:port) published into manifests as
+   * the guests' identity/heartbeat rendezvous. Absent = identity bootstrap
+   * disabled (legacy ACK-only behavior, no silent default).
+   */
+  cpEndpoint: z.string().regex(/^[A-Za-z0-9.][A-Za-z0-9._-]*:[0-9]{1,5}$/).nullish(),
 });
 export type AgentBootConfig = z.infer<typeof AgentBootConfigSchema>;
+
+/**
+ * #847 P1-B guest identity trust settings. Absent = the identity routes stay
+ * disabled; the pinned official Alibaba certificate is mandatory — a missing
+ * or malformed pin fails composition rather than degrading to any leniency.
+ */
+export const AgentIdentityConfigSchema = z
+  .object({
+    /** The official Alibaba instance-identity certificate (PEM), pinned verbatim. */
+    pinnedCertificatePem: z.string().min(1),
+    allowedOwnerAccountIds: z.array(z.string().min(1)).optional(),
+    allowedRegions: z.array(z.string().min(1)).optional(),
+    allowedZones: z.array(z.string().min(1)).optional(),
+    allowedImageIds: z.array(z.string().min(1)).optional(),
+    challengeTtlSeconds: z.number().int().min(10).max(600).optional(),
+  })
+  .strict()
+  .refine((v) => /BEGIN CERTIFICATE/.test(v.pinnedCertificatePem), {
+    message: "pinnedCertificatePem must be a PEM certificate",
+    path: ["pinnedCertificatePem"],
+  });
+export type AgentIdentityConfigParsed = z.infer<typeof AgentIdentityConfigSchema>;
 
 export const ControlPlaneConfigSchema = z.object({
   deployment: z.string().min(1),
@@ -242,6 +270,8 @@ export const ControlPlaneConfigSchema = z.object({
    * untouched and remains the only path — no silent default).
    */
   agentBoot: AgentBootConfigSchema.nullish(),
+  /** #847 P1-B: guest identity attestation trust (absent = routes disabled). */
+  agentIdentity: AgentIdentityConfigSchema.nullish(),
   intervals: IntervalsSchema.prefault({}),
 });
 export type ControlPlaneConfig = z.infer<typeof ControlPlaneConfigSchema>;

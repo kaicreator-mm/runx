@@ -24,7 +24,7 @@ import {
   type CellProfile,
 } from "@ecf/contracts";
 import { CliV06OperatorConfigSchema } from "./v06-product-config.ts";
-import { AgentBootConfigSchema } from "@ecf/control-plane";
+import { AgentBootConfigSchema, AgentIdentityConfigSchema } from "@ecf/control-plane";
 
 // ---------------------------------------------------------------------------
 // Schema
@@ -253,6 +253,11 @@ export const CliConfigSchema = z.object({
    * the block and the serving CP would silently lose the producer.
    */
   agentBoot: AgentBootConfigSchema.nullish(),
+  /**
+   * #847 P1-B guest identity trust (shared schema with the CP layer; absent =
+   * disabled). Same whitelist-survival requirement as agentBoot above.
+   */
+  agentIdentity: AgentIdentityConfigSchema.nullish(),
   /**
    * v0.6 U01 operator-facing safe references only. No tenant selector,
    * filesystem path, provider secret, raw proxy command or Worker endpoint.

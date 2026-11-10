@@ -79,8 +79,19 @@ export type { PoolHeartbeatPatch, PoolManagerDeps } from "./pool.ts";
 export { LeaseManager } from "./leases.ts";
 export { WorkerOperations } from "./worker-operations.ts";
 // #830 CP Cell boot-manifest producer + handler staging + readiness ACK projection.
-export { AgentBootPublisher, AGENT_BOOT_KINDS, pinnedHandlerDigests } from "./agent-boot.ts";
+export { AgentBootPublisher, AGENT_BOOT_KINDS, pinnedHandlerDigests, agentIdentityScript, pinnedAgentIdentityDigest } from "./agent-boot.ts";
 export type { AgentBootKind, AgentBootManifest, AgentBootPublishResult, AgentBootPublisherDeps, AgentBootReadiness } from "./agent-boot.ts";
+// #847 P1-B guest identity attestation (provider-signed PKCS#7 + one-time audience).
+export { AgentIdentityService, verifyInstanceIdentitySignature, parseInstanceIdentitySignature } from "./agent-identity.ts";
+export { AgentIdentityConfigSchema } from "./config.ts";
+export type {
+  AgentIdentityConfig,
+  AgentIdentityDeps,
+  IdentityChallenge,
+  IdentityAttestationInput,
+  IdentityAttestationResult,
+  InstanceIdentityDocument,
+} from "./agent-identity.ts";
 export type { AgentBootReadinessProjection } from "./worker-operations.ts";
 // A03 production MCP binding: expose only the trusted CP service, not a second journal.
 export { AgentTaskOperations } from "./agent-task-service.ts";

@@ -69,6 +69,13 @@ export interface AgentBootManifest {
    * worker gets a fresh host key, so every login is host-key-pinned TOFU.
    */
   ssh_public_key: string | null;
+  /**
+   * #847 P1-B: the CP API base URL (http://host:port on the private Cell
+   * network) the guest uses for instance-identity attestation + the real
+   * gateway heartbeat. Identity/endpoint ref only — never credentials.
+   * Absent (null) keeps the legacy ACK-only handler behavior.
+   */
+  identity_endpoint: string | null;
 }
 
 export type AgentBootPublishResult =
@@ -97,6 +104,11 @@ export interface AgentBootPublisherDeps {
   /** Optional endpoint refs copied into manifests (validated, no credentials). */
   cellProxyEndpoint?: string | null;
   cellSshEndpoint?: string | null;
+  /**
+   * #847 P1-B: the CP API endpoint (host:port) copied into manifests as the
+   * guest's identity/heartbeat rendezvous. Absent = no identity bootstrap.
+   */
+  cpEndpoint?: string | null;
 }
 
 /**
@@ -204,6 +216,10 @@ function agentHandlerScript(kind: AgentBootKind, readyGate: string, probeLines: 
     '  SH=${SSH_EP%%:*}; SP=${SSH_EP##*:}',
     '  if nc -w 5 -z "$SH" "$SP" 2>/dev/null; then SSHPROBE=ok; else SSHPROBE=unreachable; fi',
     'fi',
+    "# #847 P1-B: guest-owned gateway heartbeat — provider-signed instance",
+    "# identity attested against the CP's one-time challenge; the minted token",
+    "# never touches the shared NFS (tmpfs only, 0600, inside the .mjs).",
+    'IDEP=$(jsonget identity_endpoint); GATEWAY=not-configured',
     ...probeLines,
     "",
     "READY=yes",
@@ -219,8 +235,14 @@ function agentHandlerScript(kind: AgentBootKind, readyGate: string, probeLines: 
     'log "ack written (ready=$READY nfs=$NFSOK proxy=$PROXY ssh=$SSHPROBE)"',
     "",
     "# heartbeat: a live handler keeps heartbeat_at current until the lease ends.",
+    "# every beat also drives ONE real CP gateway heartbeat when the identity",
+    "# endpoint is configured (#847 P1-B): attestation failure or an epoch",
+    "# fence downgrades the capability, never silently reports yes.",
     "while :; do",
     "  sleep 30",
+    '  if [ -n "$IDEP" ] && command -v node >/dev/null 2>&1; then',
+    '    if node /cell/agent-boot/handlers/agent-identity.mjs --manifest "$MANIFEST" >>"$LOG" 2>&1; then GATEWAY=yes; else GATEWAY=no; fi',
+    "  fi",
     "  if write_ack; then :; else log 'heartbeat write failed'; fi",
     "done",
     "",
@@ -243,7 +265,7 @@ const ZCODE_PROBE = [
  */
 function ackWriterLine(kind: AgentBootKind): string {
   const zcode = kind === "zcode-llm-agent" ? `,\\"zcode_cli\\":\\"$ZCODE\\"` : "";
-  return `write_ack(){ printf '%s\\n' "{\\"instance_id\\":\\"$IID\\",\\"lease_id\\":\\"$LEASE\\",\\"kind\\":\\"${kind}\\",\\"ready\\":$RD,\\"capabilities\\":{\\"nfs_rw\\":\\"$NFSOK\\",\\"proxy_connect\\":\\"$PROXY\\",\\"ssh_endpoint\\":\\"$SSHPROBE\\"${zcode}},\\"handler_started_at\\":\\"$STARTED\\",\\"heartbeat_at\\":\\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\\"}" > "$ACKDIR/.$IID.tmp" && mv -f "$ACKDIR/.$IID.tmp" "$ACKDIR/$IID.json"; }`;
+  return `write_ack(){ printf '%s\\n' "{\\"instance_id\\":\\"$IID\\",\\"lease_id\\":\\"$LEASE\\",\\"kind\\":\\"${kind}\\",\\"ready\\":$RD,\\"capabilities\\":{\\"nfs_rw\\":\\"$NFSOK\\",\\"proxy_connect\\":\\"$PROXY\\",\\"ssh_endpoint\\":\\"$SSHPROBE\\",\\"gateway_heartbeat\\":\\"$GATEWAY\\"${zcode}},\\"handler_started_at\\":\\"$STARTED\\",\\"heartbeat_at\\":\\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\\"}" > "$ACKDIR/.$IID.tmp" && mv -f "$ACKDIR/.$IID.tmp" "$ACKDIR/$IID.json"; }`;
 }
 
 /** The three pinned handlers, in-source and digest-frozen at module load. */
@@ -279,12 +301,133 @@ export function pinnedHandlerDigests(): Readonly<Record<AgentBootKind, string>> 
   return out;
 }
 
+/**
+ * #847 P1-B — the pinned GUEST identity bootstrap + gateway heartbeat client.
+ * One bounded pass: (re)attest the ECS instance identity against the CP's
+ * one-time audience challenge, keep the minted epoch-fenced agent token on
+ * tmpfs (0600, never on the shared NFS), then send ONE real gateway
+ * heartbeat. Runs under the worker image's Node (>=24, builtins only). The
+ * handler loop calls this every beat; every fetch is deadline-bounded.
+ */
+export function agentIdentityScript(): string {
+  return [
+    "// ecf-agent-identity (CP-pinned, #847 P1-B) — guest-owned heartbeat trust.",
+    "// argv: --manifest <path>  [--state <token-file> (default /run/ecf-agent-token)]",
+    "// exit 0 = heartbeat acked (epoch_ok); 3 = identity/bootstrap failure; 4 = fenced.",
+    'import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";',
+    'import { dirname } from "node:path";',
+    "",
+    "const argv = process.argv.slice(2);",
+    "const manifestPath = argv[(argv.indexOf(\"--manifest\") + 1) || argv.length];",
+    "const stateArg = argv[(argv.indexOf(\"--state\") + 1) || argv.length];",
+    "const statePath = stateArg ?? \"/run/ecf-agent-token\";",
+    "const FETCH_MS = 10_000;",
+    "const fetchJson = async (url, init = {}) => {",
+    "  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(FETCH_MS) });",
+    "  if (!res.ok) throw new Error(`${init.method ?? \"GET\"} ${url} -> ${res.status}`);",
+    "  return res.json();",
+    "};",
+    "const fail = (stage, detail) => {",
+    "  process.stdout.write(JSON.stringify({ ok: false, stage, error: String(detail).slice(0, 160) }) + \"\\n\");",
+    "  process.exit(stage === \"fenced\" ? 4 : 3);",
+    "};",
+    "",
+    "const manifest = JSON.parse(readFileSync(manifestPath, \"utf8\"));",
+    "const base = manifest.identity_endpoint;",
+    "if (typeof base !== \"string\" || base === \"\") fail(\"no-identity-endpoint\", \"manifest carries no identity_endpoint\");",
+    "const iid = manifest.instance_id;",
+    "",
+    "const imdsGet = async (token, path) => {",
+    "  const res = await fetch(`http://100.100.100.200/latest/${path}`, {",
+    "    headers: { \"X-aliyun-ecs-metadata-token\": token },",
+    "    signal: AbortSignal.timeout(FETCH_MS),",
+    "  });",
+    "  if (!res.ok) throw new Error(`imds ${path} -> ${res.status}`);",
+    "  return res.text();",
+    "};",
+    "",
+    "const attest = async () => {",
+    "  const { audience } = await fetchJson(`${base}/v1/agent-identity/challenge`, {",
+    "    method: \"POST\",",
+    "    headers: { \"content-type\": \"application/json\" },",
+    "    body: JSON.stringify({ instance_id: iid }),",
+    "  });",
+    "  const tokenRes = await fetch(\"http://100.100.100.200/latest/api/token\", {",
+    "    method: \"PUT\",",
+    "    headers: { \"X-aliyun-ecs-metadata-token-ttl-seconds\": \"300\" },",
+    "    signal: AbortSignal.timeout(FETCH_MS),",
+    "  });",
+    "  if (!tokenRes.ok) throw new Error(`imds token -> ${tokenRes.status}`);",
+    "  const imdsToken = await tokenRes.text();",
+    "  const document = await imdsGet(imdsToken, \"dynamic/instance-identity/document\");",
+    "  const signature = await imdsGet(imdsToken, `dynamic/instance-identity/pkcs7?audience=${encodeURIComponent(audience)}`);",
+    "  const identity = await fetchJson(`${base}/v1/agent-identity/attest`, {",
+    "    method: \"POST\",",
+    "    headers: { \"content-type\": \"application/json\" },",
+    "    body: JSON.stringify({ instance_id: iid, document, signature, audience }),",
+    "  });",
+    "  mkdirSync(dirname(statePath), { recursive: true });",
+    "  writeFileSync(statePath, `${identity.agent_token}\\n`, { mode: 0o600 });",
+    "  chmodSync(statePath, 0o600);",
+    "  return identity;",
+    "};",
+    "",
+    "try {",
+    "  let identity = null;",
+    "  let token = existsSync(statePath) ? readFileSync(statePath, \"utf8\").trim() : \"\";",
+    "  if (token === \"\") {",
+    "    identity = await attest();",
+    "    token = identity.agent_token;",
+    "  }",
+    "  const beat = {",
+    "    agent_id: identity ? identity.agent_id : `iid-${iid}`,",
+    "    lease_id: manifest.lease_id,",
+    "    epoch: identity ? identity.epoch : manifest.epoch,",
+    "    role: \"elastic\",",
+    "    state: \"idle\",",
+    "    running_job_id: null,",
+    "    observed_at: new Date().toISOString(),",
+    "  };",
+    "  let ack = await fetchJson(`${base}/v1/agent/heartbeat`, {",
+    "    method: \"POST\",",
+    "    headers: { authorization: `Bearer ${token}`, \"content-type\": \"application/json\" },",
+    "    body: JSON.stringify(beat),",
+    "  }).catch(async (err) => {",
+    "    if (String(err).includes(\"-> 401\")) {",
+    "      identity = await attest();",
+    "      return fetchJson(`${base}/v1/agent/heartbeat`, {",
+    "        method: \"POST\",",
+    "        headers: { authorization: `Bearer ${identity.agent_token}`, \"content-type\": \"application/json\" },",
+    "        body: JSON.stringify({ ...beat, agent_id: identity.agent_id, epoch: identity.epoch }),",
+    "      });",
+    "    }",
+    "    throw err;",
+    "  });",
+    "  if (ack.epoch_ok === false) fail(\"fenced\", \"heartbeat epoch_ok=false — agent must stop\");",
+    "  process.stdout.write(JSON.stringify({",
+    "    ok: true,",
+    "    agent_id: (identity && identity.agent_id) || `iid-${iid}`,",
+    "    lease_id: manifest.lease_id,",
+    "  }) + \"\\n\");",
+    "} catch (err) {",
+    "  fail(\"error\", err && err.message ? err.message : err);",
+    "}",
+    "",
+  ].join("\n");
+}
+
+/** sha256 of the pinned identity client (asserted by staging, exposed for audits). */
+export function pinnedAgentIdentityDigest(): string {
+  return sha256(agentIdentityScript());
+}
+
 export class AgentBootPublisher {
   readonly root: string;
   private readonly defaultKind: AgentBootKind;
   private readonly clock: Clock;
   private readonly cellProxyEndpoint: string | null;
   private readonly cellSshEndpoint: string | null;
+  private readonly cpEndpoint: string | null;
 
   constructor(deps: AgentBootPublisherDeps) {
     if (typeof deps.root !== "string" || deps.root.length < 1) {
@@ -293,7 +436,11 @@ export class AgentBootPublisher {
     if (!KIND_SET.has(deps.defaultKind)) {
       throw new EcfError("validation", `agent_boot.default_kind must be one of: ${AGENT_BOOT_KINDS.join(", ")}`);
     }
-    for (const [label, endpoint] of [["cell_proxy_endpoint", deps.cellProxyEndpoint], ["cell_ssh_endpoint", deps.cellSshEndpoint]] as const) {
+    for (const [label, endpoint] of [
+      ["cell_proxy_endpoint", deps.cellProxyEndpoint],
+      ["cell_ssh_endpoint", deps.cellSshEndpoint],
+      ["cp_endpoint", deps.cpEndpoint],
+    ] as const) {
       if (endpoint != null && endpoint !== "" && !ENDPOINT_REF.test(endpoint)) {
         throw new EcfError("validation", `agent_boot.${label} must be host:port without credentials`);
       }
@@ -303,6 +450,7 @@ export class AgentBootPublisher {
     this.clock = deps.clock ?? defaultClock;
     this.cellProxyEndpoint = deps.cellProxyEndpoint ?? null;
     this.cellSshEndpoint = deps.cellSshEndpoint ?? null;
+    this.cpEndpoint = deps.cpEndpoint ?? null;
   }
 
   /** Kind resolution: woodpecker-purpose leases get their own handler. */
@@ -357,6 +505,7 @@ export class AgentBootPublisher {
       cell_proxy_endpoint: this.cellProxyEndpoint,
       cell_ssh_endpoint: this.cellSshEndpoint,
       ssh_public_key: sshPublicKey,
+      identity_endpoint: this.cpEndpoint != null ? `http://${this.cpEndpoint}` : null,
     };
     assertNoSecretMaterial(manifest, new Set());
 
@@ -408,6 +557,19 @@ export class AgentBootPublisher {
       }
       staged.push(kind);
       restaged.push(kind);
+    }
+    // #847 P1-B: stage the pinned identity client with the same digest+mode
+    // discipline (an NFS-rewritten client is restaged, never trusted).
+    const identityPath = join(dir, "agent-identity.mjs");
+    const identityScript = agentIdentityScript();
+    const identityDigest = sha256(identityScript);
+    const identityCurrent = existsSync(identityPath) ? readFileSync(identityPath, "utf8") : null;
+    const identityModeOk = existsSync(identityPath) && (statSync(identityPath).mode & 0o111) !== 0;
+    if (identityCurrent !== identityScript || !identityModeOk) {
+      atomicWrite(identityPath, identityScript, 0o755);
+      if (sha256(readFileSync(identityPath, "utf8")) !== identityDigest) {
+        throw new EcfError("internal", "staged agent-identity.mjs digest mismatch after write");
+      }
     }
     return { staged, restaged };
   }

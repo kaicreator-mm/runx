@@ -34,6 +34,7 @@ import { z } from "zod";
 import type { ControlPlaneConfig } from "./config.ts";
 import type { NodeImageRegistry } from "./config.ts";
 import type { AgentGateway } from "./agent-gateway.ts";
+import type { AgentIdentityService } from "./agent-identity.ts";
 import type { CatalogService } from "./catalog.ts";
 import type { EvidenceService } from "./evidence.ts";
 import type { JobService } from "./jobs.ts";
@@ -53,6 +54,8 @@ export interface ApiDeps {
   woodpecker: WoodpeckerService;
   config: ControlPlaneConfig;
   catalog?: CatalogService;
+  /** #847 P1-B: guest identity attestation service (absent = routes 404). */
+  agentIdentity?: AgentIdentityService;
   /** Node-image registry (AC5); admin API exposes list/register for the
    * standalone admin console (`ecf admin` without --dev). */
   nodeImages?: NodeImageRegistry;
@@ -107,6 +110,7 @@ function invalid(details: unknown): EcfError {
 
 export function createApi(deps: ApiDeps): FastifyInstance {
   const { store, jobs, leases, pool, gateway, evidence, woodpecker, config } = deps;
+  const agentIdentity = deps.agentIdentity;
   const app = Fastify({ logger: false });
 
   app.setErrorHandler((err, _req, reply) => {
@@ -323,6 +327,33 @@ export function createApi(deps: ApiDeps): FastifyInstance {
       maxRows: body.data.max_rows,
     });
   });
+
+  // -- guest identity (#847 P1-B): provider-signed attestation IS the auth. --------
+  // No Bearer: the one-time audience challenge + pinned-cert PKCS#7 verify +
+  // lease binding mint the SAME epoch-fenced agent token /v1/agent/* takes.
+
+  if (agentIdentity != null) {
+    app.post("/v1/agent-identity/challenge", async (req) => {
+      const body = z.object({ instance_id: z.string().min(1).max(128) }).safeParse(req.body);
+      if (!body.success) throw invalid(body.error.issues);
+      return agentIdentity.createChallenge(body.data);
+    });
+
+    app.post("/v1/agent-identity/attest", async (req) => {
+      const body = z
+        .object({
+          instance_id: z.string().min(1).max(128),
+          document: z.string().min(1),
+          signature: z.string().min(1),
+          audience: z.string().min(1).max(256),
+        })
+        .safeParse(req.body);
+      if (!body.success) throw invalid(body.error.issues);
+      // The minted token is returned to the attesting guest ONLY; it is
+      // never logged and never persisted by the CP.
+      return agentIdentity.attest(body.data);
+    });
+  }
 
   // -- agent protocol (§11): Bearer agent-token authed, epoch fenced (§17.3) --------
 
