@@ -20,7 +20,7 @@ export interface AgentTaskOperationsPort {
   createAgentTask(input: {
     tenant: string;
     requestKey: string;
-    input: { task_id?: string; lease_id: string; request: string; note?: string };
+    input: { task_id?: string; project_id?: string; lease_id: string; request: string; note?: string };
   }): { kind: "created" | "replay"; operation: AgentTaskOperationSnapshot };
   statusAgentTask(input: { tenant: string; opId?: string; requestKey?: string }): AgentTaskOperationSnapshot | undefined;
   resultAgentTask(input: { tenant: string; opId?: string; requestKey?: string }): {
@@ -103,6 +103,7 @@ export function createAgentTaskTools(operations: AgentTaskOperationsPort, tenant
         lease_id: z.string().min(1).max(256),
         request: z.string().min(1).max(8192),
         task_id: z.string().min(1).max(256).optional(),
+        project_id: z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_.-]*$/).optional(),
         note: z.string().max(512).optional(),
         ...forbiddenAuthorityFields,
       },
@@ -124,6 +125,7 @@ export function createAgentTaskTools(operations: AgentTaskOperationsPort, tenant
             lease_id: String(args["lease_id"]),
             request: String(args["request"]),
             ...(typeof args["task_id"] === "string" ? { task_id: args["task_id"] } : {}),
+            ...(typeof args["project_id"] === "string" ? { project_id: args["project_id"] } : {}),
             ...(typeof args["note"] === "string" ? { note: args["note"] } : {}),
           },
         });
