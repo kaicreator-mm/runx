@@ -304,6 +304,63 @@ describe("AgentBootPublisher (#830)", () => {
     expect(script).not.toContain("/cell/agent-state");
   });
 
+  it("reports only a real runtime Ed25519 HOST PUBLIC key through authenticated guest heartbeat", () => {
+    const script = agentIdentityScript();
+    // Host-key provenance: the SSH server's current .pub, never private-key bytes.
+    expect(script).toContain('readFileSync("/etc/ssh/ssh_host_ed25519_key.pub"');
+    expect(script).not.toContain('readFileSync("/etc/ssh/ssh_host_ed25519_key"');
+    expect(script).toContain("worker_ssh_host_key: workerHostKey");
+    expect(script).toContain("workerHostKey === null ? {} :");
+    const keyAt = script.indexOf("const workerHostKey = readWorkerHostKey()");
+    const beatAt = script.indexOf("const beat = {");
+    const heartbeatAt = script.indexOf("/v1/agent/heartbeat", beatAt);
+    expect(keyAt).toBeGreaterThan(-1);
+    expect(keyAt).toBeLessThan(beatAt);
+    expect(beatAt).toBeLessThan(heartbeatAt);
+    // Exercise the ACTUAL generated guest parser, not a duplicate test implementation.
+    const start = script.indexOf("const readWorkerHostKey = () => {");
+    const stop = script.indexOf("\n\ntry {", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(stop).toBeGreaterThan(start);
+    const tempPub = join(root, "runtime-host-key.pub");
+    const snippet = script.slice(start, stop).replace(
+      '"/etc/ssh/ssh_host_ed25519_key.pub"',
+      JSON.stringify(tempPub),
+    );
+    // The guest parser relies on the script-wide fs import (present in the
+    // full generated script); the extracted snippet alone must re-declare it,
+    // otherwise readFileSync throws ReferenceError that the parser's own
+    // catch swallows and every fixture would return null for the wrong reason.
+    const probe = () => spawnSync(process.execPath, [
+      "--input-type=module", "-e",
+      'import { readFileSync } from "node:fs";\n' +
+      snippet + "\nprocess.stdout.write(JSON.stringify(readWorkerHostKey()))",
+    ], { encoding: "utf8", timeout: 10_000 });
+    // File absent -> no host trust, so the gateway invalidates prior binding.
+    let out = probe();
+    expect(out.status).toBe(0);
+    expect(out.stdout).toBe("null");
+    const wire = Buffer.alloc(51, 0x71);
+    wire.writeUInt32BE(11, 0);
+    wire.write("ssh-ed25519", 4, "ascii");
+    wire.writeUInt32BE(32, 15);
+    const pub = "ssh-ed25519 " + wire.toString("base64");
+    writeFileSync(tempPub, pub + " worker@host\n");
+    out = probe();
+    expect(out.status).toBe(0);
+    expect(out.stdout).toBe(JSON.stringify(pub));
+    // Private key material is never transported as host public key.
+    writeFileSync(tempPub, "-----BEGIN OPENSSH PRIVATE KEY-----\ninvalid\n");
+    out = probe();
+    expect(out.status).toBe(0);
+    expect(out.stdout).toBe("null");
+    // Truncated / malformed Ed25519 wire encoding is also rejected locally.
+    writeFileSync(tempPub, "ssh-ed25519 " + Buffer.alloc(51).toString("base64"));
+    out = probe();
+    expect(out.status).toBe(0);
+    expect(out.stdout).toBe("null");
+  });
+
   it("the pinned identity client also carries the #847 P1-C task channel, bounded", () => {
     const script = agentIdentityScript();
     // authenticated task pull + bounded execution + result report
