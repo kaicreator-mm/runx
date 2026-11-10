@@ -39,6 +39,7 @@ import { ControlPlaneConfigSchema, NodeImageRegistry, addSeconds, defaultClock }
 import type { Clock, ControlPlaneConfig } from "./config.ts";
 import { AgentBootPublisher } from "./agent-boot.ts";
 import { AgentIdentityService } from "./agent-identity.ts";
+import { AgentTaskDispatchBoard } from "./agent-task-dispatch.ts";
 import { EvidenceService } from "./evidence.ts";
 import { JobService } from "./jobs.ts";
 import { LeaseManager } from "./leases.ts";
@@ -166,6 +167,10 @@ export interface ControlPlane {
   workerSsh: WorkerSshBridge | null;
   /** #830 CP Cell boot-manifest publisher + pinned handler staging (null = disabled). */
   agentBoot: AgentBootPublisher | null;
+  /** #847 P1-B/P1-C: guest identity service (null = routes disabled). */
+  agentIdentity: AgentIdentityService | null;
+  /** #847 P1-C: in-process agent-task dispatch board (null = channel off). */
+  agentTaskDispatch: AgentTaskDispatchBoard | null;
   /** In-process operator-only explicit publish(), never an HTTP/MCP route.
    * Null unless a trusted exact-domain approval and callback are supplied. */
   v06OperatorExposure: ReturnType<typeof createV06OperatorExposurePublisher> | null;
@@ -420,6 +425,11 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       })
     : undefined;
 
+  // #847 P1-C: the in-process agent-task dispatch board. Always composed with
+  // the serving API when identity is configured — the runner side (CLI serve
+  // composition) and the guest channel share this exact instance.
+  const agentTaskDispatch = agentIdentity != null ? new AgentTaskDispatchBoard() : undefined;
+
   const api = createApi({
     store,
     jobs,
@@ -432,6 +442,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     catalog,
     nodeImages,
     ...(agentIdentity != null ? { agentIdentity } : {}),
+    ...(agentTaskDispatch != null ? { agentTaskDispatch } : {}),
   });
 
   // W01: the NEW versioned successor lane is not the frozen S0 application
@@ -898,6 +909,8 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     v06SshGrantService,
     workerSsh,
     agentBoot,
+    agentIdentity: agentIdentity ?? null,
+    agentTaskDispatch: agentTaskDispatch ?? null,
     v06OperatorExposure,
     v06OperatorIngress,
     v06IngressGuard,

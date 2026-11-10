@@ -35,6 +35,7 @@ import type { ControlPlaneConfig } from "./config.ts";
 import type { NodeImageRegistry } from "./config.ts";
 import type { AgentGateway } from "./agent-gateway.ts";
 import type { AgentIdentityService } from "./agent-identity.ts";
+import type { AgentTaskDispatchBoard } from "./agent-task-dispatch.ts";
 import type { CatalogService } from "./catalog.ts";
 import type { EvidenceService } from "./evidence.ts";
 import type { JobService } from "./jobs.ts";
@@ -56,6 +57,8 @@ export interface ApiDeps {
   catalog?: CatalogService;
   /** #847 P1-B: guest identity attestation service (absent = routes 404). */
   agentIdentity?: AgentIdentityService;
+  /** #847 P1-C: in-process agent-task dispatch board (absent = routes 404). */
+  agentTaskDispatch?: AgentTaskDispatchBoard;
   /** Node-image registry (AC5); admin API exposes list/register for the
    * standalone admin console (`ecf admin` without --dev). */
   nodeImages?: NodeImageRegistry;
@@ -111,6 +114,7 @@ function invalid(details: unknown): EcfError {
 export function createApi(deps: ApiDeps): FastifyInstance {
   const { store, jobs, leases, pool, gateway, evidence, woodpecker, config } = deps;
   const agentIdentity = deps.agentIdentity;
+  const agentTaskDispatch = deps.agentTaskDispatch;
   const app = Fastify({ logger: false });
 
   app.setErrorHandler((err, _req, reply) => {
@@ -391,6 +395,52 @@ export function createApi(deps: ApiDeps): FastifyInstance {
     if (!parsed.success) throw invalid(parsed.error.issues);
     return gateway.networkReport(parsed.data, token);
   });
+
+  // -- agent-task worker channel (#847 P1-C): Bearer agent-token authed,
+  // lease-bound, epoch-fenced. The dispatch board is process-local state;
+  // journal transitions stay with AgentTaskOperations in this same process.
+
+  if (agentTaskDispatch != null) {
+    const fence = (req: FastifyRequest) => {
+      const token = gateway.authenticate(req.headers.authorization);
+      if (token.lease_id === "") {
+        throw new EcfError("unauthorized", "agent-task channel requires a lease-bound agent token");
+      }
+      const lease = leases.maybeGet(token.lease_id);
+      const currentEpoch = lease ? lease.epoch : undefined;
+      if (lease == null || currentEpoch !== token.epoch) {
+        throw new EcfError("unauthorized", "agent-task channel token epoch is stale — re-attest");
+      }
+      return token;
+    };
+
+    app.post("/v1/agent/task-next", async (req) => {
+      const token = fence(req);
+      const parsed = z
+        .object({ lease_id: z.string().optional() })
+        .safeParse(req.body ?? {});
+      if (!parsed.success) throw invalid(parsed.error.issues);
+      if (parsed.data.lease_id != null && parsed.data.lease_id !== token.lease_id) {
+        throw new EcfError("unauthorized", "task-next lease_id does not match the authenticated agent token");
+      }
+      const payload = agentTaskDispatch.pollNext(token.lease_id);
+      return payload == null ? { none: true } : { none: false, ...payload };
+    });
+
+    app.post("/v1/agent/task-result", async (req) => {
+      const token = fence(req);
+      const parsed = z
+        .object({
+          task_id: z.string().min(1).max(256),
+          ok: z.boolean(),
+          output: z.string().max(128 * 1024).optional(),
+          error: z.string().max(8 * 1024).optional(),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) throw invalid(parsed.error.issues);
+      return agentTaskDispatch.submit(token.lease_id, parsed.data);
+    });
+  }
 
   return app;
 }
