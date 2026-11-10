@@ -12,7 +12,7 @@
  * ever be needed for publication (the #637 E3 gap this closes).
  */
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { AgentTaskOperations, WorkerOperations } from "@ecf/control-plane";
 import { AgentTaskRunner } from "@ecf/node-agent";
 import type { AgentTaskRunnerPort } from "@ecf/node-agent";
@@ -44,7 +44,9 @@ export class FsAgentTaskResultSink {
   }
   private path(ref: string): string {
     const full = join(this.root, ref);
-    if (!full.startsWith(this.root)) throw new Error("result ref escapes the sink root");
+    if (full !== this.root && !full.startsWith(this.root + sep)) {
+      throw new Error("result ref escapes the sink root");
+    }
     return full;
   }
   async write(ref: string, bytes: Uint8Array): Promise<void> {

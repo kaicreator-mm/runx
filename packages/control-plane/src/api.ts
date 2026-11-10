@@ -411,6 +411,12 @@ export function createApi(deps: ApiDeps): FastifyInstance {
       if (lease == null || currentEpoch !== token.epoch) {
         throw new EcfError("unauthorized", "agent-task channel token epoch is stale — re-attest");
       }
+      // A released/lost lease keeps its epoch until re-bind: the task channel
+      // additionally requires a LIVE lease, so a post-release token cannot
+      // claim or execute work the CP has already given up on.
+      if (lease.state !== "Bound" && lease.state !== "Active") {
+        throw new EcfError("unauthorized", `agent-task channel requires a live lease (lease is ${lease.state})`);
+      }
       return token;
     };
 

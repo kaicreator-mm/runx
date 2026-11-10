@@ -311,7 +311,13 @@ describe("AgentBootPublisher (#830)", () => {
     expect(script).toContain("/v1/agent/task-result");
     expect(script).toContain('spawn("/bin/sh", ["-c", task.request]');
     expect(script).toContain("timeout: 840_000");
-    expect(script).toContain("65536");
+    // review #851 fixes: fresh-guest cwd provisioning, hard kill, BYTE-aware
+    // success cap (a capped success must stay under the CP board bound)
+    expect(script).toContain('mkdirSync("/root/run", { recursive: true })');
+    expect(script).toContain('killSignal: "SIGKILL"');
+    expect(script).toContain('Buffer.byteLength(output, "utf8") >= 65280');
+    // task-next reuses the refreshed token after a re-attest
+    expect(script).toContain("Bearer ${identity ? identity.agent_token : token}");
     // task execution runs only AFTER an epoch_ok heartbeat; report failures
     // never fail the heartbeat pass itself
     const fenced = script.indexOf('fail("fenced"');

@@ -38,6 +38,13 @@ export interface McpFacadeComposition {
   workerSshStatus: string;
 }
 
+/** Structural port-injection surface (mirrors the standalone command's
+ * M02OperationPorts without importing it — kept loose for composition). */
+export interface McpFacadeTrustedPorts {
+  imageTools?: readonly unknown[];
+  workerTools?: readonly unknown[];
+}
+
 /**
  * Compose the full MCP tool set over an ALREADY-BUILT system (never a second
  * buildSystem — the store stays singular). Mirrors the standalone command's
@@ -47,6 +54,7 @@ export function composeMcpFacadeTools(
   system: System,
   env: McpFacadeEnv,
   tenant: string,
+  trustedPorts?: McpFacadeTrustedPorts | null,
 ): McpFacadeComposition {
   const imageOperations: ImageOperationsPort = system.cp.nodeImageOperations;
   const imageTools = createImageOperationTools(imageOperations, tenant);
@@ -89,8 +97,9 @@ export function composeMcpFacadeTools(
       );
   const sshTools = createWorkerSshTools(workerSshGateway, tenant);
   const tools = composeM02McpTools(system.cp, {
-    imageTools,
-    workerTools: [...workerTools, ...sshTools, ...agentTaskTools],
+    ...(trustedPorts ?? {}),
+    imageTools: [...imageTools, ...((trustedPorts?.imageTools as typeof imageTools) ?? [])],
+    workerTools: [...workerTools, ...sshTools, ...agentTaskTools, ...((trustedPorts?.workerTools as typeof workerTools) ?? [])],
   });
   return {
     tools,
