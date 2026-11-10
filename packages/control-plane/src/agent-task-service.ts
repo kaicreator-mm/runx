@@ -32,6 +32,8 @@ import type { AgentTaskResultPointer } from "./store/store-contract.ts";
 export const AgentTaskOperationInputSchema = z
   .object({
     task_id: z.string().min(1).max(256),
+    /** Optional project namespace; if present it is included in the immutable task fingerprint. */
+    project_id: z.string().min(1).max(128).regex(/^[a-z0-9][a-z0-9_.-]*$/).optional(),
     lease_id: z.string().min(1).max(256),
     node_image_revision_id: z.string().min(1).max(256),
     /** The immutable tally task specification (command/prompt bundle). */
@@ -75,6 +77,7 @@ export interface CreateAgentTaskInput {
   /** Caller task spec; `task_id` and the pinned revision derive here when absent. */
   input: {
     task_id?: string;
+    project_id?: string;
     lease_id: string;
     request: string;
     note?: string;
@@ -172,6 +175,7 @@ export class AgentTaskOperations {
       // Deterministic when absent: a caller retrying the SAME request key
       // with the same task spec must replay, not conflict, on the minted id.
       task_id: input.input.task_id ?? deterministicTaskId(input.tenant, input.requestKey),
+      ...(input.input.project_id === undefined ? {} : { project_id: input.input.project_id }),
       lease_id: input.input.lease_id,
       node_image_revision_id: worker.node_image_revision_id,
       request: input.input.request,
