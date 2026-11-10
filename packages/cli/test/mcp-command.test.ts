@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { WorkerOperations } from "@ecf/control-plane";
+import { AgentTaskOperations, WorkerOperations } from "@ecf/control-plane";
 
 const mocks = vi.hoisted(() => ({
   loadConfig: vi.fn(),
   buildSystem: vi.fn(),
   createImageOperationTools: vi.fn(),
   createWorkerOperationTools: vi.fn(),
+  createAgentTaskTools: vi.fn(),
   createWorkerSshTools: vi.fn(),
   startMcpHttpServer: vi.fn(),
 }));
@@ -15,6 +16,7 @@ vi.mock("../src/compose.ts", () => ({ buildSystem: mocks.buildSystem }));
 vi.mock("@ecf/mcp", () => ({
   createImageOperationTools: mocks.createImageOperationTools,
   createWorkerOperationTools: mocks.createWorkerOperationTools,
+  createAgentTaskTools: mocks.createAgentTaskTools,
   createWorkerSshTools: mocks.createWorkerSshTools,
   startMcpHttpServer: mocks.startMcpHttpServer,
 }));
@@ -49,6 +51,10 @@ describe("M04 production ecf mcp command wiring", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.loadConfig.mockReturnValue({ config: {}, source: "test" });
+    // Every composition has the same three A03 MCP tools; no cloud I/O.
+    mocks.createAgentTaskTools.mockReturnValue([
+      tool("agent_task_create"), tool("agent_task_status"), tool("agent_task_result"),
+    ]);
   });
 
   it("constructs WorkerOperations from the one real CP and registers worker tools on the production command", async () => {
@@ -103,6 +109,13 @@ describe("M04 production ecf mcp command wiring", () => {
     const [operations, tenant] = mocks.createWorkerOperationTools.mock.calls[0] as [unknown, string];
     expect(operations).toBeInstanceOf(WorkerOperations);
     expect(tenant).toBe(TENANT);
+    expect(mocks.createAgentTaskTools).toHaveBeenCalledTimes(1);
+    const [agentService, agentTenant] = mocks.createAgentTaskTools.mock.calls[0] as [unknown, string];
+    expect(agentService).toBeInstanceOf(AgentTaskOperations);
+    expect(agentTenant).toBe(TENANT);
+    // The service consumes the exact worker operations instance created above,
+    // never a second lease authority or request-supplied provider/tenant.
+    expect((agentService as unknown as { leases: unknown }).leases).toBe(operations);
 
     const serverOptions = mocks.startMcpHttpServer.mock.calls[0]?.[0] as {
       tools: Array<{ name: string }>;
@@ -116,6 +129,9 @@ describe("M04 production ecf mcp command wiring", () => {
       "worker_list",
       "worker_release",
       "worker_ssh_info",
+      "agent_task_create",
+      "agent_task_status",
+      "agent_task_result",
     ]);
     expect(system.dispose).toHaveBeenCalledTimes(1);
     expect(handle.close).toHaveBeenCalledTimes(1);

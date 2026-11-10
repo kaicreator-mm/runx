@@ -81,6 +81,8 @@ export { WorkerOperations } from "./worker-operations.ts";
 export { AgentBootPublisher, AGENT_BOOT_KINDS, pinnedHandlerDigests } from "./agent-boot.ts";
 export type { AgentBootKind, AgentBootManifest, AgentBootPublishResult, AgentBootPublisherDeps, AgentBootReadiness } from "./agent-boot.ts";
 export type { AgentBootReadinessProjection } from "./worker-operations.ts";
+// A03 production MCP binding: expose only the trusted CP service, not a second journal.
+export { AgentTaskOperations } from "./agent-task-service.ts";
 export type { CreateWorkerInput, WorkerCreateResult, WorkerListPage, WorkerOperationsDeps, WorkerReleaseResult, WorkerSnapshot } from "./worker-operations.ts";
 export type { CreateLeaseInput, LeaseManagerConfig, LeaseManagerDeps, ObserveSummary, RenewSummary } from "./leases.ts";
 

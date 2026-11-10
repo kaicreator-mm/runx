@@ -1,0 +1,27 @@
+schema: ads/task-pack/v1
+repository: kaicreator-mm/runx
+version: v0.6.3
+support_issue: "#823"
+native_affected_task: "#665"
+native_source_issues: ["#661", "#663"]
+stage: SOURCE_ONLY_PRODUCTION_MCP_WIRING
+base_sha: b9e19cc378e272da872aaa45391900a97fec7467
+base_tree: 9d6d28b47bd8d721283fae0d3d2a1088b81386c6
+base_ci: "Woodpecker #372 SUCCESS"
+branch: task/v0.6.3-support-a03-mcp-wiring-r1
+allowed_write_set:
+  - packages/control-plane/src/index.ts
+  - packages/mcp/src/index.ts
+  - packages/cli/src/commands/mcp.ts
+  - packages/cli/test/mcp-command.test.ts
+  - .agent/execution/v0.6.3/SUPPORT-A03-MCP/TASK-PACK.yaml
+  - .agent/execution/v0.6.3/SUPPORT-A03-MCP/MANIFEST.yaml
+forbidden: ["native A03/A04 frozen write sets", "new agent task storage, scheduler or provider", "public MCP interface or caller tenant authority", "main/release/production deploy", "real cloud/SSH/paid effects"]
+acceptance:
+  - "Existing AgentTaskOperations wired to one true CP journal and canonical WorkerOperations lease readback"
+  - "agent_task_create/status/result registered with local Bearer-protected MCP, untrusted authority remains denied"
+  - "No duplicate WorkerOperations, no parallel AgentTask persistence"
+  - "Node>=24 syntax, typechecks, concerned tests, exact-SHA review before version-only merge"
+  - "No claim that V03 live E3 PASS follows from source unit tests"
+writer: chatgpt-web:runx-v063-support-a03-mcp-r1
+repairer: SAME_WRITER_UNTIL_LOCAL_HANDOFF
