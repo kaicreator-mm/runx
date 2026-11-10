@@ -1,0 +1,159 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/i847-lbuilder-zcode/packages/cli[39m
+
+(node:33524) MaxListenersExceededWarning: Possible EventEmitter memory leak detected. 11 SIGTERM listeners added to [process]. MaxListeners is 10. Use emitter.setMaxListeners() to increase limit
+(Use `node --trace-warnings ...` to show where the warning was created)
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/node-image-journal.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 295[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/log-ingestion.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 653[2mms[22m[39m
+   [32m✓[39m agent log ingestion round-trip (real HTTP, no wire workaround) [2m(1)[22m
+     [33m[2m✓[22m[39m sendLogs → route accepts → stored logs retrievable via GET /v1/jobs/:id/logs[33m 650[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/market-poller.test.ts [2m([22m[2m4 tests[22m[2m)[22m[33m 701[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-operator-exposure-invocation.test.ts [2m([22m[2m3 tests[22m[2m)[22m[33m 395[2mms[22m[39m
+   [32m✓[39m CJ7 trusted CLI-to-CP Exposure publication [2m(3)[22m
+     [33m[2m✓[22m[39m is disabled without any trusted runtime callback; never publishes from regular buildSystem[33m 310[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/cell-compose.test.ts [2m([22m[2m5 tests[22m[2m)[22m[33m 384[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/ssh-keys.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 263[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/worker-ssh-client.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 105[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-serve-composition.test.ts [2m([22m[2m3 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m[32m 250[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-session-fencing.test.ts [2m([22m[2m17 tests[22m[2m)[22m[32m 99[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/e2e.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 2451[2mms[22m[39m
+   [32m✓[39m ecf e2e — AC1 fixed pool + AC2 elastic overflow [2m(1)[22m
+     [33m[2m✓[22m[39m completes the full local loop with all acceptance checks green[33m 2446[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/local-nodes.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 396[2mms[22m[39m
+   [32m✓[39m createLocalNodeManager (dev) [2m(1)[22m
+     [33m[2m✓[22m[39m starts an in-process agent the CP accepts, and stops it[33m 393[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-trusted-composition.test.ts [2m([22m[2m12 tests[22m[2m | [22m[33m6 skipped[39m[2m)[22m[33m 2313[2mms[22m[39m
+   [32m✓[39m SSH S3 trusted composition through the production wiring (T07) [2m(10)[22m
+     [33m[2m✓[22m[39m keeps the authorization intake closed when the OS cannot prove quiescence[33m 644[2mms[22m[39m
+     [33m[2m✓[22m[39m terminates the exact orphan through the barrier, then stays BLOCKED with the intake closed[33m 675[2mms[22m[39m
+     [33m[2m✓[22m[39m never deletes a non-socket file at the intake path; startup stays BLOCKED[33m 727[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-convergence.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 179[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/cell-config.test.ts [2m([22m[2m15 tests[22m[2m)[22m[32m 67[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/tenant-config.test.ts [2m([22m[2m20 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[32m 204[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/private-cp-profile.test.ts [2m([22m[2m37 tests[22m[2m)[22m[32m 51[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/ssh-access-durable.test.ts [2m([22m[2m15 tests[22m[2m)[22m[33m 3670[2mms[22m[39m
+   [32m✓[39m CLI break-glass orchestration (D001) [2m(15)[22m
+     [33m[2m✓[22m[39m P1-06/D003: a second concurrent file-backed Store connection is REFUSED (single-active); same-Store racers still converge on ONE operation[33m 3330[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-operator-exposure-profile.test.ts [2m([22m[2m4 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m[32m 33[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-image-qualification.test.ts [2m([22m[2m6 tests[22m[2m)[22m[32m 25[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-product-config.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 32[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-client-config.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 30[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-authorized-keys.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 19[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-operator-loopback-env.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 34[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-gateway-sshd-profile.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 7[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/agent-image-recipe.test.ts [2m([22m[2m8 tests[22m[2m)[22m[32m 23[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-systemd-operator.test.ts [2m([22m[2m7 tests[22m[2m)[22m[32m 13[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-startup-reconcile.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 18[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-gateway-systemd.test.ts [2m([22m[2m2 tests[22m[2m)[22m[32m 6[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/mcp-command.test.ts [2m([22m[2m4 tests[22m[2m)[22m[32m 22[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-gateway-ipc.test.ts [2m([22m[2m7 tests[22m[2m | [22m[33m6 skipped[39m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-authorized-keys-command.test.ts [2m([22m[2m1 test[22m[2m)[22m[32m 5[2mms[22m[39m
+ [2m[90m↓[39m[22m [30m[46m @ecf/cli [49m[39m test/v06-ssh-peer-bound-admission.test.ts [2m([22m[2m4 tests[22m[2m | [22m[33m4 skipped[39m[2m)[22m
+ [2m[90m↓[39m[22m [30m[46m @ecf/cli [49m[39m test/v06-ssh-peer-credentials-linux.test.ts [2m([22m[2m2 tests[22m[2m | [22m[33m2 skipped[39m[2m)[22m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/agent-config.test.ts [2m([22m[2m5 tests[22m[2m)[22m[32m 10[2mms[22m[39m
+ [31m❯[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-watchdog-process.test.ts [2m([22m[2m4 tests[22m[2m | [22m[31m1 failed[39m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 9586[2mms[22m[39m
+   [31m❯[39m SSH watchdog process independence (T07) [2m(4)[22m
+     [33m[2m✓[22m[39m survives parent SIGKILL: detects IPC loss, kills EXACTLY the bound unit, writes a verified receipt[33m 1055[2mms[22m[39m
+     [2m[90m↓[39m[22m defers a controlled stop received during async driver initialization
+[31m     [31m×[31m controlled restart: starting B on the same run dir stops the verified A watchdog before B starts, leaves exactly one live watchdog with fence continuity and no duplicate lock[39m[33m 5084[2mms[22m[39m
+     [33m[2m✓[22m[39m cross-process concurrent restart: two parents stop the same old holder, exactly ONE live watchdog survives (no blind lock deletion)[33m 3444[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-admin-projection.test.ts [2m([22m[2m3 tests[22m[2m)[22m[32m 9[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/compose.test.ts [2m([22m[2m10 tests[22m[2m)[22m[33m 6966[2mms[22m[39m
+   [32m✓[39m B01 inertCpMemoryStore: standalone admin composition never contends the live single-active lock [2m(3)[22m
+     [33m[2m✓[22m[39m a genuinely held live single-active lock refuses the live composition but not the inert one[33m 3281[2mms[22m[39m
+     [33m[2m✓[22m[39m the single-active boundary stays intact: a second real store on the same DB is still refused[33m 3279[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-watchdog-child.test.ts [2m([22m[2m14 tests[22m[2m)[22m[33m 11171[2mms[22m[39m
+   [32m✓[39m independent OS watchdog child (T07) [2m(13)[22m
+     [33m[2m✓[22m[39m controlled stop fences EVERY bound unit even while the CP authority still admits it[33m 468[2mms[22m[39m
+     [33m[2m✓[22m[39m fails a binding closed when the CP authority refuses or is silent[33m 968[2mms[22m[39m
+     [33m[2m✓[22m[39m treats a stale parent heartbeat like channel loss (fail closed)[33m 1091[2mms[22m[39m
+     [33m[2m✓[22m[39m awaits a slow in-flight admission during cleanup and fences its landed binding into the receipt[33m 874[2mms[22m[39m
+     [33m[2m✓[22m[39m reports an admission that outlasts the bounded wait truthfully: nonzero exit, unconfirmed, remaining_bound > 0, never BOUND[33m 6203[2mms[22m[39m
+     [33m[2m✓[22m[39m ignores a hello from a different run id (stale-generation parent) and exits without ready[33m 461[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/admin-standalone.test.ts [2m([22m[2m1 test[22m[2m)[22m[33m 8151[2mms[22m[39m
+   [32m✓[39m B01 standalone admin: same-config CP + Admin coexistence over the real single-active boundary [2m(1)[22m
+     [33m[2m✓[22m[39m starts and serves standalone admin while the live lock is held, with break-glass SSH fail-closed and a second admin refused[33m 8145[2mms[22m[39m
+ [31m❯[39m [30m[46m @ecf/cli [49m[39m test/critical-journeys.test.ts [2m([22m[2m3 tests[22m[2m | [22m[31m2 failed[39m[2m)[22m[33m 12024[2mms[22m[39m
+   [31m❯[39m INT001 Critical Journeys [2m(3)[22m
+[31m     [31m×[31m J1 (INT-U3/U4): CP start -> admin bootstrap -> gated assignment -> completion -> restart cycle; one authoritative gate path[39m[33m 478[2mms[22m[39m
+     [33m[2m✓[22m[39m J2 (INT-X3): CP restart with an ACTIVE assignment — outage heartbeats fail, store recovers, no duplicate enforcement[33m 11220[2mms[22m[39m
+[31m     [31m×[31m J3 (INT-X5): admin bootstrap is fail-closed — no secret, no server; secret never rendered[39m[33m 323[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/cli.test.ts [2m([22m[2m25 tests[22m[2m)[22m[33m 17856[2mms[22m[39m
+   [32m✓[39m ecf admin bootstrap (S001) [2m(6)[22m
+     [33m[2m✓[22m[39m S-T06: an explicit-secret CLI startup succeeds and the supplied secret appears nowhere in captured stdout/stderr[33m 2802[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T09 (post-D003 rebind): a second simultaneous real admin process is refused at single-active Store admission before listen/bootstrap; an orderly restart of the same deployment still succeeds without a secret[33m 8939[2mms[22m[39m
+     [33m[2m✓[22m[39m S-T10 (split-CP / shared-admin adversarial race): two real admin processes on different CP DBs share one fresh admin DB — both genuinely observe empty users, exactly one salted admin is persisted, the loser fails closed on UNIQUE(username) before listening with no secret leakage, and a later no-secret restart succeeds[33m 5649[2mms[22m[39m
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-watchdog-supervisor.test.ts [2m([22m[2m9 tests[22m[2m)[22m[33m 46456[2mms[22m[39m
+   [32m✓[39m watchdog child exit classification (T07 R5) [2m(2)[22m
+     [33m[2m✓[22m[39m an externally-controlled-stopped child is reported as an UNEXPECTED exit[33m 737[2mms[22m[39m
+   [32m✓[39m watchdog start() concurrency (T07 R5) [2m(1)[22m
+     [33m[2m✓[22m[39m serializes racing start() calls: one controlled stop of the holder, one live child, no stuck starting phase[33m 2293[2mms[22m[39m
+   [32m✓[39m watchdog startup deadline isolation [2m(2)[22m
+     [33m[2m✓[22m[39m accepts a delayed valid child handshake even when the later IPC request timeout is short[33m 2042[2mms[22m[39m
+     [33m[2m✓[22m[39m a child that never handshakes still ends BLOCKED at the startup deadline and is cleaned up[33m 30068[2mms[22m[39m
+   [32m✓[39m cleanup-aware graceful stop (T07 R7 A2) [2m(3)[22m
+     [33m[2m✓[22m[39m a drain slower than request_timeout is awaited to its verified receipt — no SIGKILL, STOPPED only after exit 0[33m 1761[2mms[22m[39m
+     [33m[2m✓[22m[39m a cleanup that outlasts the bounded deadline is INCOMPLETE: no SIGKILL, no stale receipt, child left running to finish[33m 8301[2mms[22m[39m
+     [33m[2m✓[22m[39m an unconfirmed cleanup (exit 1 receipt) is never reported as a clean stop[33m 1246[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 3 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/critical-journeys.test.ts[2m > [22mINT001 Critical Journeys[2m > [22mJ1 (INT-U3/U4): CP start -> admin bootstrap -> gated assignment -> completion -> restart cycle; one authoritative gate path
+[31m[1mAssertionError[22m: expected 503 to be 200 // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 200[39m
+[31m+ 503[39m
+
+[36m [2m❯[22m test/critical-journeys.test.ts:[2m394:38[22m[39m
+    [90m392|[39m         });
+    [90m393|[39m         const loginPage = await admin.app.inject({ method: "GET", url:…
+    [90m394|[39m         expect(loginPage.statusCode).toBe(200);
+    [90m   |[39m                                      [31m^[39m
+    [90m395|[39m         expect(loginPage.body).not.toContain(BOOTSTRAP_PASSWORD); // S…
+    [90m396|[39m         const badLogin = await admin.app.inject({ method: "POST", url:…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/critical-journeys.test.ts[2m > [22mINT001 Critical Journeys[2m > [22mJ3 (INT-X5): admin bootstrap is fail-closed — no secret, no server; secret never rendered
+[31m[1mAssertionError[22m: expected 503 to be 200 // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 200[39m
+[31m+ 503[39m
+
+[36m [2m❯[22m test/critical-journeys.test.ts:[2m647:33[22m[39m
+    [90m645|[39m         });
+    [90m646|[39m         const page = await ok.app.inject({ method: "GET", url: "/login…
+    [90m647|[39m         expect(page.statusCode).toBe(200);
+    [90m   |[39m                                 [31m^[39m
+    [90m648|[39m         expect(page.body).not.toContain(BOOTSTRAP_PASSWORD);
+    [90m649|[39m         const login = await ok.app.inject({ method: "POST", url: "/log…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/v06-ssh-watchdog-process.test.ts[2m > [22mSSH watchdog process independence (T07)[2m > [22mcontrolled restart: starting B on the same run dir stops the verified A watchdog before B starts, leaves exactly one live watchdog with fence continuity and no duplicate lock
+[31m[1mError[22m: expected false to be true // Object.is equality [A-wd-alive=true B-wd-alive=false markers={"A":"{\"ok\":true,\"parent_pid\":18636,\"watchdog_pid\":28876}","B":"{\"ok\":true,\"parent_pid\":17648,\"watchdog_pid\":29992}"} A-stderr="" B-stderr=""][39m
+[36m [2m❯[22m test/v06-ssh-watchdog-process.test.ts:[2m295:13[22m[39m
+    [90m293|[39m         B: existsSync(markerB) ? readFileSync(markerB, "utf8") : "abse…
+    [90m294|[39m       });
+    [90m295|[39m       throw new Error(`${err instanceof Error ? err.message : String(e…
+    [90m   |[39m             [31m^[39m
+    [90m296|[39m         ` [A-wd-alive=${aAlive} B-wd-alive=${bAlive}` +
+    [90m297|[39m         ` markers=${markerDump}` +
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m38 passed[39m[22m[2m | [22m[33m2 skipped[39m[90m (42)[39m
+[2m      Tests [22m [1m[31m3 failed[39m[22m[2m | [22m[1m[32m270 passed[39m[22m[2m | [22m[33m24 skipped[39m[90m (297)[39m
+[2m   Start at [22m 23:31:40
+[2m   Duration [22m 47.44s[2m (tests 60%, transform 24%, import 16%)[22m
+
+undefined
+C:\xDev\kAiCreator\runx\i847-lbuilder-zcode\packages\cli:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run

@@ -1,0 +1,14 @@
+== task-42c71bbc00b40c11dc7fb706 ==
+total 12
+drwxr-xr-x  2 root root 4096 Nov 11 03:57 .
+drwxr-xr-x 11 root root 4096 Nov 11 06:45 ..
+-rw-r--r--  1 root root  745 Nov 11 03:57 result.json
+5e3e65eb3de9800ecfbc24855b91c2b2972bbe62f80ceff8683ed268f1cd4834  result.json
+--FILE result.json--
+{
+  "task_id": "task-42c71bbc00b40c11dc7fb706",
+  "ok": false,
+  "output": "<anonymous_script>:1\nZCode Built-in 刷新失败: ZCode Built-in client-config: invalid response\n^\n\nSyntaxError: Unexpected token 'Z', \"ZCode Buil\"... is not valid JSON\n    at JSON.parse (<anonymous>)\n    at [eval]:1:14\n    at runScriptInThisContext (node:internal/vm:219:10)\n    at node:internal/process/execution:451:12\n    at [eval]-wrapper:6:24\n    at runScriptInContext (node:internal/process/execution:449:60)\n    at evalFunction (node:internal/process/execution:283:30)\n    at evalTypeScript (node:internal/process/execution:295:3)\n    at node:internal/main/eval_string:71:3\n\nNode.js v24.21.0\n",
+  "error": "exit=1 signal=none wall=300146ms"
+}
+

@@ -1,0 +1,14 @@
+== task-0f994e50e640c0f98d4d4620 ==
+total 12
+drwxr-xr-x  2 root root 4096 Nov 11 04:29 .
+drwxr-xr-x 11 root root 4096 Nov 11 06:45 ..
+-rw-r--r--  1 root root  700 Nov 11 04:29 result.json
+8fc4c510f130b296853a811b022fdeab0aaa44c9fcdd90d0d5c86aa20aa138d0  result.json
+--FILE result.json--
+{
+  "task_id": "task-0f994e50e640c0f98d4d4620",
+  "ok": false,
+  "output": "<anonymous_script>:1\nZCode Built-in skipped (not-due)\n^\n\nSyntaxError: Unexpected token 'Z', \"ZCode Buil\"... is not valid JSON\n    at JSON.parse (<anonymous>)\n    at [eval]:1:14\n    at runScriptInThisContext (node:internal/vm:219:10)\n    at node:internal/process/execution:451:12\n    at [eval]-wrapper:6:24\n    at runScriptInContext (node:internal/process/execution:449:60)\n    at evalFunction (node:internal/process/execution:283:30)\n    at evalTypeScript (node:internal/process/execution:295:3)\n    at node:internal/main/eval_string:71:3\n\nNode.js v24.21.0\n",
+  "error": "exit=1 signal=none wall=7757ms"
+}
+

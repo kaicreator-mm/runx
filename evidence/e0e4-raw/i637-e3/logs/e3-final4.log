@@ -1,0 +1,26 @@
+# i637-worker-b1_create: {"lease":"lease-68b2e12d-678e-41d0-886d-4939bfb0da7e","iid":"i-t4na6f5yw9h0n5tp955g"}
+# i637-worker-b1_ready: {"iid":"i-t4na6f5yw9h0n5tp955g","ip":"","capabilities":{"nfs_rw":"yes","proxy_connect":"ok","ssh_endpoint":"ok","zcode_cli":"yes"},"state":"Bound"}
+node:internal/errors:986
+  const err = new Error(message);
+              ^
+
+Error: Command failed: ssh-keyscan -T 8 -t ed25519  2>/dev/null
+    at genericNodeError (node:internal/errors:986:15)
+    at wrappedFn (node:internal/errors:540:14)
+    at checkExecSyncError (node:child_process:942:11)
+    at execSync (node:child_process:1014:15)
+    at sh (file:///root/i637/e3-final.mjs:10:32)
+    at l1 (file:///root/i637/e3-final.mjs:55:16)
+    at file:///root/i637/e3-final.mjs:102:6
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  status: 1,
+  signal: null,
+  output: [ null, '', '' ],
+  pid: 2379,
+  stdout: '',
+  stderr: ''
+}
+
+Node.js v24.21.0
+
+# e3_final_run: {"exit":0}

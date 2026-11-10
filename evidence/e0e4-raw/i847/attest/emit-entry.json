@@ -1,0 +1,28 @@
+{
+  "out": "C:/xDev/kAiCreator/_tmp/i847-lbuilder-zcode/entry-files",
+  "entry_version": "2",
+  "lane": "ubuntu",
+  "cell_nfs_endpoint": "172.30.0.10:/export/cell",
+  "files": [
+    {
+      "name": "agent-entry.sh",
+      "sha256": "aad0c6a55510d00cc3979737790cae665988504db9059071878a1e2baffda9c7",
+      "bytes": 2250
+    },
+    {
+      "name": "manifest-check.mjs",
+      "sha256": "91ff941a22981ab5c47b9cafab6e5316729a191a617c39b882938a52a61a8a08",
+      "bytes": 534
+    },
+    {
+      "name": "manifest-kind.mjs",
+      "sha256": "334ebda51ee8ca0f5a0f4a47b33c8939d6cef39d803490dfc957900917eba14b",
+      "bytes": 117
+    },
+    {
+      "name": "ecf-agent-entry.service",
+      "sha256": "2320a9ea9beb80d16d0eff56f8716a5ebc59917d5db9ee544ed8215d3085d8af",
+      "bytes": 451
+    }
+  ]
+}

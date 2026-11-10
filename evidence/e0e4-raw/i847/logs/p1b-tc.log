@@ -1,0 +1,17 @@
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(183,30): error TS2532: Object is possibly 'undefined'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(183,68): error TS2532: Object is possibly 'undefined'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(186,7): error TS2532: Object is possibly 'undefined'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(187,30): error TS2532: Object is possibly 'undefined'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(193,7): error TS18048: 'encap' is possibly 'undefined'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(194,35): error TS2345: Argument of type 'DerTlv | undefined' is not assignable to parameter of type 'DerTlv'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(195,33): error TS2532: Object is possibly 'undefined'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(195,74): error TS2532: Object is possibly 'undefined'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(199,34): error TS2532: Object is possibly 'undefined'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(200,28): error TS2532: Object is possibly 'undefined'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(211,32): error TS2345: Argument of type 'DerTlv | undefined' is not assignable to parameter of type 'DerTlv'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(215,31): error TS2532: Object is possibly 'undefined'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(222,30): error TS2532: Object is possibly 'undefined'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(241,37): error TS2532: Object is possibly 'undefined'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(241,77): error TS2532: Object is possibly 'undefined'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(242,41): error TS2345: Argument of type 'DerTlv | undefined' is not assignable to parameter of type 'DerTlv'.
+packages/mcp typecheck: ../control-plane/src/agent-identity.ts(533,5): error TS2322: Type 'LeaseRecord | undefined' is not assignable to type 'LeaseRecord'.

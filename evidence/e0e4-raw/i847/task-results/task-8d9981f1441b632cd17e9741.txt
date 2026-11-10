@@ -1,0 +1,13 @@
+== task-8d9981f1441b632cd17e9741 ==
+total 12
+drwxr-xr-x  2 root root 4096 Nov 11 04:30 .
+drwxr-xr-x 11 root root 4096 Nov 11 06:45 ..
+-rw-r--r--  1 root root  172 Nov 11 04:30 result.json
+280be95dea63f414cc8294727a3cb5a0be4bfb891e470b8ac7ee945c96e2054f  result.json
+--FILE result.json--
+{
+  "task_id": "task-8d9981f1441b632cd17e9741",
+  "ok": true,
+  "output": "{\"session\":\"sess_aa01f6e7-0037-427a-99a4-8712f74b06c2\",\"response\":\"51\",\"turns\":1}\n"
+}
+

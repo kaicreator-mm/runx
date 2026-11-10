@@ -1,0 +1,18 @@
+=== secret scan (NFS evidence + root + config + handlers) ===
+/root/i637/v02-ssh
+=== events.ndjson size/lines ===
+   239  40974 /export/cell/i637-evidence/events.ndjson
+   316 615310 /export/cell/i637-evidence/mcp-transcript.ndjson
+   555 656284 total
+=== snapshots ===
+S1-task1
+S2-task2
+{
+ "snapshot_id": "S2-task2",
+ "sha256_of_manifest": "1d8425dc6480d562d44a0911d52d8d76f895799fac97b5e6243b0ce00af28cfd",
+ "at": "2026-11-10T11:57:25.124Z"
+}=== results ===
+{"hello":3,"world":3,"session_mark":"A1"}
+{"prior_hello":3,"prior_world":3,"runx":1,"session_mark":"B1"}
+task3.out.json
+task3.raw.json

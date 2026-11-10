@@ -1,0 +1,42 @@
+# i637-worker-b2_recycle: {"note":"replayed lease already 21min old (provider auto-release window)","age_min":21}
+# i637-worker-b2-rhxxi_create: {"lease":"lease-3073c662-d23d-4e95-97cf-055b13b7f0a9","iid":"i-t4nd0xbdgb4xcsb8hjvi"}
+# i637-worker-b2-rhxxi_ready: {"iid":"i-t4nd0xbdgb4xcsb8hjvi","ip":"172.30.0.205","capabilities":{"nfs_rw":"yes","proxy_connect":"ok","ssh_endpoint":"ok","zcode_cli":"yes"},"state":"Bound"}
+# b2_hostkey_distinct: {"note":"fresh instance ⇒ fresh host key (fingerprint recorded)"}
+# l1_b2: {"ip":"172.30.0.205","fp_tofu":"256 SHA256:fBLGvwfAxJnz9IAjHvQ/L7hWl6bRo2ZAtHWQ9tnzyMY","fp_host":"256 SHA256:fBLGvwfAxJnz9IAjHvQ/L7hWl6bRo2ZAtHWQ9tnzyMY","hostkey_match":true,"login_uid0":true}
+# restore_S1-task1: {"verified":true}
+# b2_task2_resume: {"ok":true,"out":"TALLY_task2_OK {\"prior_hello\":3,\"prior_world\":3,\"runx\":1,\"session_mark\":\"B1\"} session=i637-tally-mwb2vhfw model=deepseek-flash tokens=386 ctx_messages=6"}
+# b2_task2_verify: {"result":{"prior_hello":3,"prior_world":3,"runx":1,"session_mark":"B1"},"resume_continuity":true,"session_same":true}
+# snapshot_S2-task2: {"snapshot_id":"S2-task2","sha256_of_manifest":"008a4f25d15e2c42e389c9ea9a1fc14427a21549e11e88fb1a8b93a779b1840b","at":"2026-11-10T11:45:45.019Z"}
+# b2_release: {"found":true,"released":true,"already_released":false,"certainty":"KNOWN","state":"Released"}
+# b2_provider_absence: {"absent":true,"out":"ABSENT"}
+# i637-worker-c1_create: {"lease":"lease-40112614-77d2-49d3-9b3c-f47ce108068e","iid":"i-t4n4ps11xsdydlzir4b3"}
+# i637-worker-c1_ready: {"iid":"i-t4n4ps11xsdydlzir4b3","ip":"172.30.0.206","capabilities":{"nfs_rw":"yes","proxy_connect":"ok","ssh_endpoint":"ok","zcode_cli":"yes"},"state":"Bound"}
+# l1_c1: {"ip":"172.30.0.206","fp_tofu":"256 SHA256:QacafFlF1os7hKDksbjmpsrB2f+uNeJdcGA5VL30mR4","fp_host":"256 SHA256:QacafFlF1os7hKDksbjmpsrB2f+uNeJdcGA5VL30mR4","hostkey_match":true,"login_uid0":true}
+# restore_S2-task2: {"verified":true}
+node:internal/errors:986
+  const err = new Error(message);
+              ^
+
+Error: Command failed: ssh -i /root/i637/v02-ssh -o UserKnownHostsFile=/root/i637/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=10 root@172.30.0.206 'timeout 25 node /root/tally-driver.mjs task3 2>&1 & sleep 3; pkill -9 -f "tally-driver.mjs task3"; echo KILLED; cat /cell/agent-state/i637/results/task3.out.json 2>/dev/null || echo NO_TASK3_OUTPUT'
+    at genericNodeError (node:internal/errors:986:15)
+    at wrappedFn (node:internal/errors:540:14)
+    at checkExecSyncError (node:child_process:942:11)
+    at execSync (node:child_process:1014:15)
+    at sh (file:///root/i637/e3-final.mjs:10:32)
+    at file:///root/i637/e3-final.mjs:211:1
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  status: 255,
+  signal: null,
+  output: [
+    null,
+    'TALLY_task3_OK {"the":1,"session_mark":"C1"} session=i637-tally-mwb2vhfw model=deepseek-flash tokens=469 ctx_messages=8\n',
+    ''
+  ],
+  pid: 3811,
+  stdout: 'TALLY_task3_OK {"the":1,"session_mark":"C1"} session=i637-tally-mwb2vhfw model=deepseek-flash tokens=469 ctx_messages=8\n',
+  stderr: ''
+}
+
+Node.js v24.21.0
+
+# e3_final_run: {"exit":0}

@@ -1,0 +1,235 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/i847-lbuilder-zcode/packages/control-plane[39m
+
+ [31m❯[39m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts [2m([22m[2m17 tests[22m[2m | [22m[31m13 failed[39m[2m)[22m[32m 39[2mms[22m[39m
+   [31m❯[39m verifyInstanceIdentitySignature (#847 P1-B) [2m(6)[22m
+[31m     [31m×[31m accepts a provider-shaped signature with signedAttrs (openssl default)[39m[32m 6[2mms[22m[39m
+[31m     [31m×[31m accepts a direct (no-attrs) signature and CERTIFICATE-armored transport[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m rejects a wrong audience (content binds the nonce)[39m[32m 4[2mms[22m[39m
+[31m     [31m×[31m rejects a tampered document[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m rejects a foreign signer certificate (pinned-cert fingerprint equality)[39m[32m 16[2mms[22m[39m
+     [32m✓[39m rejects garbage that is not a PKCS#7 structure[32m 0[2mms[22m[39m
+   [31m❯[39m AgentIdentityService (#847 P1-B) [2m(10)[22m
+[31m     [31m×[31m round-trips attestation to an epoch-fenced gateway token for the bound lease[39m[32m 2[2mms[22m[39m
+     [32m✓[39m refuses a challenge for an instance with no bound lease (before any nonce exists)[32m 0[2mms[22m[39m
+[31m     [31m×[31m consumes the challenge on use — replay fails closed[39m[32m 1[2mms[22m[39m
+     [32m✓[39m rejects an expired challenge[32m 1[2mms[22m[39m
+[31m     [31m×[31m rejects a document whose instance-id does not match the challenge[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m enforces provider allowlists (account / region / zone / image)[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m accepts the same document when every allowlist matches[39m[32m 1[2mms[22m[39m
+[31m     [31m×[31m re-attestation after an epoch roll mints the NEW epoch — old tokens are fenced by the gateway[39m[32m 1[2mms[22m[39m
+     [32m✓[39m keeps at most one live challenge per instance (rate bound, replace semantics)[32m 0[2mms[22m[39m
+[31m     [31m×[31m fail-closes the constructor on a broken certificate pin[39m[32m 0[2mms[22m[39m
+   [31m❯[39m fixture sanity (#847 P1-B) [2m(1)[22m
+[31m     [31m×[31m pinned PEM exports the same RSA public key the signer used[39m[32m 1[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 13 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts[2m > [22mverifyInstanceIdentitySignature (#847 P1-B)[2m > [22maccepts a provider-shaped signature with signedAttrs (openssl default)
+[31m[1mError[22m: pkcs7: not a signedData ContentInfo[39m
+[36m [2m❯[22m parseInstanceIdentitySignature src/agent-identity.ts:[2m175:11[22m[39m
+    [90m173|[39m   const ciFields = derChildren(contentInfo);
+    [90m174|[39m   if (ciFields.length < 2 || ciFields[0].tag !== 0x06 || decodeOid(ciF…
+    [90m175|[39m     throw new Error("pkcs7: not a signedData ContentInfo");
+    [90m   |[39m           [31m^[39m
+    [90m176|[39m   }
+    [90m177|[39m   if (ciFields[1].tag !== 0xa0) throw new Error("pkcs7: signedData mus…
+[90m [2m❯[22m verifyInstanceIdentitySignature src/agent-identity.ts:[2m279:18[22m[39m
+[90m [2m❯[22m test/agent-identity.test.ts:[2m176:7[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/13]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts[2m > [22mverifyInstanceIdentitySignature (#847 P1-B)[2m > [22maccepts a direct (no-attrs) signature and CERTIFICATE-armored transport
+[31m[1mError[22m: pkcs7: not a signedData ContentInfo[39m
+[36m [2m❯[22m parseInstanceIdentitySignature src/agent-identity.ts:[2m175:11[22m[39m
+    [90m173|[39m   const ciFields = derChildren(contentInfo);
+    [90m174|[39m   if (ciFields.length < 2 || ciFields[0].tag !== 0x06 || decodeOid(ciF…
+    [90m175|[39m     throw new Error("pkcs7: not a signedData ContentInfo");
+    [90m   |[39m           [31m^[39m
+    [90m176|[39m   }
+    [90m177|[39m   if (ciFields[1].tag !== 0xa0) throw new Error("pkcs7: signedData mus…
+[90m [2m❯[22m verifyInstanceIdentitySignature src/agent-identity.ts:[2m279:18[22m[39m
+[90m [2m❯[22m test/agent-identity.test.ts:[2m184:7[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/13]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts[2m > [22mverifyInstanceIdentitySignature (#847 P1-B)[2m > [22mrejects a wrong audience (content binds the nonce)
+[31m[1mAssertionError[22m: expected [Function] to throw error matching /document\+audience/ but got 'pkcs7: not a signedData ContentInfo'[39m
+
+[32m- Expected:[39m
+/document\+audience/
+
+[31m+ Received:[39m
+"pkcs7: not a signedData ContentInfo"
+
+[36m [2m❯[22m test/agent-identity.test.ts:[2m192:7[22m[39m
+    [90m190|[39m     expect(() =>
+    [90m191|[39m       verifyInstanceIdentitySignature({ signature, documentText: DOCUM…
+    [90m192|[39m     ).toThrow(/document\+audience/);
+    [90m   |[39m       [31m^[39m
+    [90m193|[39m   });
+    [90m194|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/13]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts[2m > [22mverifyInstanceIdentitySignature (#847 P1-B)[2m > [22mrejects a tampered document
+[31m[1mAssertionError[22m: expected [Function] to throw error matching /document\+audience/ but got 'pkcs7: not a signedData ContentInfo'[39m
+
+[32m- Expected:[39m
+/document\+audience/
+
+[31m+ Received:[39m
+"pkcs7: not a signedData ContentInfo"
+
+[36m [2m❯[22m test/agent-identity.test.ts:[2m199:7[22m[39m
+    [90m197|[39m     expect(() =>
+    [90m198|[39m       verifyInstanceIdentitySignature({ signature, documentText: DOCUM…
+    [90m199|[39m     ).toThrow(/document\+audience/);
+    [90m   |[39m       [31m^[39m
+    [90m200|[39m   });
+    [90m201|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/13]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts[2m > [22mverifyInstanceIdentitySignature (#847 P1-B)[2m > [22mrejects a foreign signer certificate (pinned-cert fingerprint equality)
+[31m[1mAssertionError[22m: expected [Function] to throw error matching /pinned official certificate/ but got 'pkcs7: not a signedData ContentInfo'[39m
+
+[32m- Expected:[39m
+/pinned official certificate/
+
+[31m+ Received:[39m
+"pkcs7: not a signedData ContentInfo"
+
+[36m [2m❯[22m test/agent-identity.test.ts:[2m207:7[22m[39m
+    [90m205|[39m     expect(() =>
+    [90m206|[39m       verifyInstanceIdentitySignature({ signature, documentText: DOCUM…
+    [90m207|[39m     ).toThrow(/pinned official certificate/);
+    [90m   |[39m       [31m^[39m
+    [90m208|[39m   });
+    [90m209|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/13]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts[2m > [22mAgentIdentityService (#847 P1-B)[2m > [22mround-trips attestation to an epoch-fenced gateway token for the bound lease
+[31m[1mEcfError[22m: instance-identity signature verification failed: pkcs7: not a signedData ContentInfo[39m
+[36m [2m❯[22m AgentIdentityService.attest src/agent-identity.ts:[2m461:13[22m[39m
+    [90m459|[39m       });
+    [90m460|[39m     } catch (err) {
+    [90m461|[39m       throw new EcfError("unauthorized", `instance-identity signature …
+    [90m   |[39m             [31m^[39m
+    [90m462|[39m     }
+    [90m463|[39m     if (!verified.ok) throw new EcfError("unauthorized", "instance-ide…
+[90m [2m❯[22m test/agent-identity.test.ts:[2m225:28[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/13]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts[2m > [22mAgentIdentityService (#847 P1-B)[2m > [22mconsumes the challenge on use — replay fails closed
+[31m[1mEcfError[22m: instance-identity signature verification failed: pkcs7: not a signedData ContentInfo[39m
+[36m [2m❯[22m AgentIdentityService.attest src/agent-identity.ts:[2m461:13[22m[39m
+    [90m459|[39m       });
+    [90m460|[39m     } catch (err) {
+    [90m461|[39m       throw new EcfError("unauthorized", `instance-identity signature …
+    [90m   |[39m             [31m^[39m
+    [90m462|[39m     }
+    [90m463|[39m     if (!verified.ok) throw new EcfError("unauthorized", "instance-ide…
+[90m [2m❯[22m test/agent-identity.test.ts:[2m251:20[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/13]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts[2m > [22mAgentIdentityService (#847 P1-B)[2m > [22mrejects a document whose instance-id does not match the challenge
+[31m[1mAssertionError[22m: expected [Function] to throw error matching /instance-id does not match/ but got 'instance-identity signature verificat…'[39m
+
+[32m- Expected:[39m
+/instance-id does not match/
+
+[31m+ Received:[39m
+"instance-identity signature verification failed: pkcs7: not a signedData ContentInfo"
+
+[36m [2m❯[22m test/agent-identity.test.ts:[2m270:7[22m[39m
+    [90m268|[39m     expect(() =>
+    [90m269|[39m       service.attest({ instance_id: "i-identity-1", document: foreignD…
+    [90m270|[39m     ).toThrow(/instance-id does not match/);
+    [90m   |[39m       [31m^[39m
+    [90m271|[39m   });
+    [90m272|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/13]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts[2m > [22mAgentIdentityService (#847 P1-B)[2m > [22menforces provider allowlists (account / region / zone / image)
+[31m[1mAssertionError[22m: expected [Function] to throw error matching /owner-account-id.*outside the pinned …/ but got 'instance-identity signature verificat…'[39m
+
+[32m- Expected:[39m
+/owner-account-id.*outside the pinned deployment scope/
+
+[31m+ Received:[39m
+"instance-identity signature verification failed: pkcs7: not a signedData ContentInfo"
+
+[36m [2m❯[22m test/agent-identity.test.ts:[2m283:7[22m[39m
+    [90m281|[39m     expect(() =>
+    [90m282|[39m       service.attest({ instance_id: "i-identity-1", document: DOCUMENT…
+    [90m283|[39m     ).toThrow(/owner-account-id.*outside the pinned deployment scope/);
+    [90m   |[39m       [31m^[39m
+    [90m284|[39m   });
+    [90m285|[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/13]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts[2m > [22mAgentIdentityService (#847 P1-B)[2m > [22maccepts the same document when every allowlist matches
+[31m[1mEcfError[22m: instance-identity signature verification failed: pkcs7: not a signedData ContentInfo[39m
+[36m [2m❯[22m AgentIdentityService.attest src/agent-identity.ts:[2m461:13[22m[39m
+    [90m459|[39m       });
+    [90m460|[39m     } catch (err) {
+    [90m461|[39m       throw new EcfError("unauthorized", `instance-identity signature …
+    [90m   |[39m             [31m^[39m
+    [90m462|[39m     }
+    [90m463|[39m     if (!verified.ok) throw new EcfError("unauthorized", "instance-ide…
+[90m [2m❯[22m test/agent-identity.test.ts:[2m295:15[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/13]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts[2m > [22mAgentIdentityService (#847 P1-B)[2m > [22mre-attestation after an epoch roll mints the NEW epoch — old tokens are fenced by the gateway
+[31m[1mEcfError[22m: instance-identity signature verification failed: pkcs7: not a signedData ContentInfo[39m
+[36m [2m❯[22m AgentIdentityService.attest src/agent-identity.ts:[2m461:13[22m[39m
+    [90m459|[39m       });
+    [90m460|[39m     } catch (err) {
+    [90m461|[39m       throw new EcfError("unauthorized", `instance-identity signature …
+    [90m   |[39m             [31m^[39m
+    [90m462|[39m     }
+    [90m463|[39m     if (!verified.ok) throw new EcfError("unauthorized", "instance-ide…
+[90m [2m❯[22m test/agent-identity.test.ts:[2m303:28[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/13]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts[2m > [22mAgentIdentityService (#847 P1-B)[2m > [22mfail-closes the constructor on a broken certificate pin
+[31m[1mAssertionError[22m: expected [Function] to throw an error[39m
+[36m [2m❯[22m test/agent-identity.test.ts:[2m327:7[22m[39m
+    [90m325|[39m         issueToken: () => "x",
+    [90m326|[39m       }),
+    [90m327|[39m     ).toThrow();
+    [90m   |[39m       [31m^[39m
+    [90m328|[39m   });
+    [90m329|[39m });
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/13]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts[2m > [22mfixture sanity (#847 P1-B)[2m > [22mpinned PEM exports the same RSA public key the signer used
+[31m[1mError[22m: error:068000A8:asn1 encoding routines::wrong tag[39m
+[36m [2m❯[22m test/agent-identity.test.ts:[2m335:17[22m[39m
+    [90m333|[39m describe("fixture sanity (#847 P1-B)", () => {
+    [90m334|[39m   it("pinned PEM exports the same RSA public key the signer used", () …
+    [90m335|[39m     const key = createPublicKey(officialPem);
+    [90m   |[39m                 [31m^[39m
+    [90m336|[39m     expect(key.export({ type: "spki", format: "der" })).toEqual(offici…
+    [90m337|[39m   });
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/13]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m13 failed[39m[22m[2m | [22m[1m[32m4 passed[39m[22m[90m (17)[39m
+[2m   Start at [22m 23:55:16
+[2m   Duration [22m 642ms[2m (transform 61%, import 30%, tests 8%, worker 1%)[22m
+
+undefined
+C:\xDev\kAiCreator\runx\i847-lbuilder-zcode\packages\control-plane:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/agent-identity.test.ts

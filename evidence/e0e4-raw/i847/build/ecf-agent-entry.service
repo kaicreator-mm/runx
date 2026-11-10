@@ -1,0 +1,16 @@
+[Unit]
+# ecf-agent-entry — Cell worker bootstrap (#825, systemd port per #847 P1-A).
+Description=ECF Cell agent entry (manifest-driven bootstrap)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/ecf/agent-entry.sh
+RemainAfterExit=yes
+StandardOutput=append:/var/log/ecf-agent-entry.log
+StandardError=append:/var/log/ecf-agent-entry.log
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

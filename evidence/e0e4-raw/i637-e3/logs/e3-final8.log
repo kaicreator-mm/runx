@@ -1,0 +1,13 @@
+# i637-worker-b1_create: {"lease":"lease-68b2e12d-678e-41d0-886d-4939bfb0da7e","iid":"i-t4na6f5yw9h0n5tp955g"}
+# i637-worker-b1_recycle: {"note":"replayed lease already 70min old (provider auto-release window)","age_min":70}
+# i637-worker-b1-r3d5a_create: {"lease":"lease-0c90c0df-6e44-42c5-a4fe-22e9eb3eaa38","iid":"i-t4n26orx0hvoqwi1wilm"}
+# i637-worker-b1-r3d5a_ready: {"iid":"i-t4n26orx0hvoqwi1wilm","ip":"172.30.0.200","capabilities":{"nfs_rw":"yes","proxy_connect":"ok","ssh_endpoint":"ok","zcode_cli":"yes"},"state":"Bound"}
+# l1_b1: {"ip":"172.30.0.200","fp_tofu":"256 SHA256:aGZVHnbp/gcdGvzuaNVpF8u5/vw+0DpsD7msF+oEK4s","fp_host":"256 SHA256:aGZVHnbp/gcdGvzuaNVpF8u5/vw+0DpsD7msF+oEK4s","hostkey_match":true,"login_uid0":true}
+# l4_private_repo_via_proxy: {"ok":false,"out":"FAILED: wget: download timed out\nGH_CALL_FAILED Command failed: wget -qO /tmp/repo.json --timeout=30 --tries=1 --header=Authoriz"}
+# b1_task1_deepseek: {"ok":false,"out":"FAILED: wget: error getting response\nDEEPSEEK_CALL_FAILED Command failed: wget -qO /tmp/resp.json --timeout=60 --tries=2 --header=Authorization: Bearer sk-REDACTED-DEEPSEEK(4047bbe84252) --header=Content-Typ"}
+# b1_task1_verify: {"result":null,"counts_correct":false,"note":"task1 produced no output — snapshot/verify skipped"}
+TASK1_FAILED_ABORT_PHASE_B1
+# b1_release: {"found":true,"released":true,"already_released":false,"certainty":"KNOWN","state":"Released"}
+# b1_provider_absence: {"absent":true,"out":"ABSENT"}
+
+# e3_final_run: {"exit":0}

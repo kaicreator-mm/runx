@@ -1,0 +1,10 @@
+node v24.21.0
+PASS sh -n woodpecker-agent.sh — status=0
+PASS sh -n zcode-llm-agent.sh — status=0
+PASS sh -n cell-runtime.sh — status=0
+PASS probe extraction — first=38 last=45
+PASS broken zcode → no — status=0 stdout=no
+PASS functional zcode → yes — status=0 stdout=yes
+PASS hung zcode → no (timeout-bounded) — stdout=no wall=15.1s (expect ~15s not 30s)
+ALL GATES PASS
+EXIT=0

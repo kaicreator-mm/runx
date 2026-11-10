@@ -1,0 +1,32 @@
+# i637-worker-b1_create: {"lease":"lease-68b2e12d-678e-41d0-886d-4939bfb0da7e","iid":"i-t4na6f5yw9h0n5tp955g"}
+# i637-worker-b1_ready: {"iid":"i-t4na6f5yw9h0n5tp955g","ip":"172.30.0.199","capabilities":{"nfs_rw":"yes","proxy_connect":"ok","ssh_endpoint":"ok","zcode_cli":"yes"},"state":"Bound"}
+# l1_b1: {"ip":"172.30.0.199","fp_tofu":"256 SHA256:BD3o4t7ocuRYrJhTIu+W0C1yHIW3IVqx5YrIrJoe3C4","fp_host":"256 SHA256:BD3o4t7ocuRYrJhTIu+W0C1yHIW3IVqx5YrIrJoe3C4","hostkey_match":true,"login_uid0":true}
+node:internal/errors:986
+  const err = new Error(message);
+              ^
+
+Error: Command failed: ssh -i /root/i637/v02-ssh -o UserKnownHostsFile=/root/i637/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=10 root@172.30.0.199 'timeout 60 node /root/proxy-read2.mjs 2>&1'
+    at genericNodeError (node:internal/errors:986:15)
+    at wrappedFn (node:internal/errors:540:14)
+    at checkExecSyncError (node:child_process:942:11)
+    at execSync (node:child_process:1014:15)
+    at sh (file:///root/i637/e3-final.mjs:10:32)
+    at file:///root/i637/e3-final.mjs:105:12
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  status: 1,
+  signal: null,
+  output: [
+    null,
+    'wget: download timed out\n' +
+      'GH_CALL_FAILED Command failed: wget -qO /tmp/repo.json --timeout=30 --tries=1 --header=Authorization: Basic Z2hvX0Z1RTRBRklKM3hVMjhVb1h\n',
+    ''
+  ],
+  pid: 2624,
+  stdout: 'wget: download timed out\n' +
+    'GH_CALL_FAILED Command failed: wget -qO /tmp/repo.json --timeout=30 --tries=1 --header=Authorization: Basic Z2hvX0Z1RTRBRklKM3hVMjhVb1h\n',
+  stderr: ''
+}
+
+Node.js v24.21.0
+
+# e3_final_run: {"exit":0}

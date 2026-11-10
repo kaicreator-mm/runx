@@ -1,0 +1,63 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/i847-lbuilder-zcode/packages/cli[39m
+
+ [32m✓[39m [30m[46m @ecf/cli [49m[39m test/v06-ssh-watchdog-process.test.ts [2m([22m[2m4 tests[22m[2m | [22m[33m1 skipped[39m[2m)[22m[33m 6298[2mms[22m[39m
+   [32m✓[39m SSH watchdog process independence (T07) [2m(4)[22m
+     [33m[2m✓[22m[39m survives parent SIGKILL: detects IPC loss, kills EXACTLY the bound unit, writes a verified receipt[33m 415[2mms[22m[39m
+     [33m[2m✓[22m[39m controlled restart: starting B on the same run dir stops the verified A watchdog before B starts, leaves exactly one live watchdog with fence continuity and no duplicate lock[33m 3750[2mms[22m[39m
+     [33m[2m✓[22m[39m cross-process concurrent restart: two parents stop the same old holder, exactly ONE live watchdog survives (no blind lock deletion)[33m 2131[2mms[22m[39m
+ [31m❯[39m [30m[46m @ecf/cli [49m[39m test/critical-journeys.test.ts [2m([22m[2m3 tests[22m[2m | [22m[31m2 failed[39m[2m)[22m[33m 11428[2mms[22m[39m
+   [31m❯[39m INT001 Critical Journeys [2m(3)[22m
+[31m     [31m×[31m J1 (INT-U3/U4): CP start -> admin bootstrap -> gated assignment -> completion -> restart cycle; one authoritative gate path[39m[32m 246[2mms[22m[39m
+     [33m[2m✓[22m[39m J2 (INT-X3): CP restart with an ACTIVE assignment — outage heartbeats fail, store recovers, no duplicate enforcement[33m 11043[2mms[22m[39m
+[31m     [31m×[31m J3 (INT-X5): admin bootstrap is fail-closed — no secret, no server; secret never rendered[39m[32m 138[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 2 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/critical-journeys.test.ts[2m > [22mINT001 Critical Journeys[2m > [22mJ1 (INT-U3/U4): CP start -> admin bootstrap -> gated assignment -> completion -> restart cycle; one authoritative gate path
+[31m[1mAssertionError[22m: expected 503 to be 200 // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 200[39m
+[31m+ 503[39m
+
+[36m [2m❯[22m test/critical-journeys.test.ts:[2m394:38[22m[39m
+    [90m392|[39m         });
+    [90m393|[39m         const loginPage = await admin.app.inject({ method: "GET", url:…
+    [90m394|[39m         expect(loginPage.statusCode).toBe(200);
+    [90m   |[39m                                      [31m^[39m
+    [90m395|[39m         expect(loginPage.body).not.toContain(BOOTSTRAP_PASSWORD); // S…
+    [90m396|[39m         const badLogin = await admin.app.inject({ method: "POST", url:…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/critical-journeys.test.ts[2m > [22mINT001 Critical Journeys[2m > [22mJ3 (INT-X5): admin bootstrap is fail-closed — no secret, no server; secret never rendered
+[31m[1mAssertionError[22m: expected 503 to be 200 // Object.is equality[39m
+
+[32m- Expected[39m
+[31m+ Received[39m
+
+[32m- 200[39m
+[31m+ 503[39m
+
+[36m [2m❯[22m test/critical-journeys.test.ts:[2m647:33[22m[39m
+    [90m645|[39m         });
+    [90m646|[39m         const page = await ok.app.inject({ method: "GET", url: "/login…
+    [90m647|[39m         expect(page.statusCode).toBe(200);
+    [90m   |[39m                                 [31m^[39m
+    [90m648|[39m         expect(page.body).not.toContain(BOOTSTRAP_PASSWORD);
+    [90m649|[39m         const login = await ok.app.inject({ method: "POST", url: "/log…
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m1 passed[39m[22m[90m (2)[39m
+[2m      Tests [22m [1m[31m2 failed[39m[22m[2m | [22m[1m[32m4 passed[39m[22m[2m | [22m[33m1 skipped[39m[90m (7)[39m
+[2m   Start at [22m 23:32:57
+[2m   Duration [22m 14.32s[2m (tests 86%, transform 10%, import 3%)[22m
+
+undefined
+C:\xDev\kAiCreator\runx\i847-lbuilder-zcode\packages\cli:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/v06-ssh-watchdog-process.test.ts test/critical-journeys.test.ts

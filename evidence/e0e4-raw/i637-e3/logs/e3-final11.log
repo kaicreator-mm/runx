@@ -1,0 +1,42 @@
+SqliteSingleActiveError: single-active / database busy (SQLite errcode 5): /opt/runx637/i637.sqlite is already owned by another active control plane process; refusing to start a second instance. Stop the other instance or use a different database path.
+    at acquireSingleActiveLock (file:///opt/runx637/packages/control-plane/src/store/unit-of-work.ts:77:13)
+    at new StoreUnitOfWork (file:///opt/runx637/packages/control-plane/src/store/unit-of-work.ts:132:32)
+    at new SqliteStore (file:///opt/runx637/packages/control-plane/src/store/sqlite.ts:295:16)
+    at file:///root/i637/publish-task.mjs:15:15 {
+  sqliteErrcode: 5,
+  dbPath: '/opt/runx637/i637.sqlite'
+}
+
+Node.js v24.21.0
+# publish_task1_failed: {"err":""}
+# agent_task1_result: {"found":false,"status":null,"result":null,"error":null}
+# b1_release: {"found":true,"released":true,"already_released":false,"certainty":"KNOWN","state":"Released"}
+# b1_provider_absence: {"absent":true,"out":"ABSENT"}
+# i637-worker-b2_create: {"lease":"lease-600b4526-b735-487c-998c-5abe2d5152be","iid":"i-t4ngk2dwsglh15ue2vj9"}
+# i637-worker-b2_ready: {"iid":"i-t4ngk2dwsglh15ue2vj9","ip":"172.30.0.203","capabilities":{"nfs_rw":"yes","proxy_connect":"ok","ssh_endpoint":"ok","zcode_cli":"yes"},"state":"Bound"}
+# b2_hostkey_distinct: {"note":"fresh instance ⇒ fresh host key (fingerprint recorded)"}
+# l1_b2: {"ip":"172.30.0.203","fp_tofu":"256 SHA256:Oeewp/awtXTVxUBH4ExcxzqkuBVYFTQOVX5T1qqhIoc","fp_host":"256 SHA256:Oeewp/awtXTVxUBH4ExcxzqkuBVYFTQOVX5T1qqhIoc","hostkey_match":true,"login_uid0":true}
+node:internal/errors:986
+  const err = new Error(message);
+              ^
+
+Error: Command failed: cd /export/cell/agent-state/i637/snapshots/S1-task1 && sha256sum -c SHA256SUMS 2>&1 | grep -vc OK
+    at genericNodeError (node:internal/errors:986:15)
+    at wrappedFn (node:internal/errors:540:14)
+    at checkExecSyncError (node:child_process:942:11)
+    at execSync (node:child_process:1014:15)
+    at sh (file:///root/i637/e3-final.mjs:10:32)
+    at restoreSnapshot (file:///root/i637/e3-final.mjs:98:18)
+    at file:///root/i637/e3-final.mjs:192:1
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5) {
+  status: 1,
+  signal: null,
+  output: [ null, '0\n', '' ],
+  pid: 3458,
+  stdout: '0\n',
+  stderr: ''
+}
+
+Node.js v24.21.0
+
+# e3_final_run: {"exit":0}

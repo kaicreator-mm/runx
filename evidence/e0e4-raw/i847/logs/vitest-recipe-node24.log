@@ -1,0 +1,101 @@
+node v24.21.0
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/i847-lbuilder-zcode/packages/cli[39m
+
+ [31m❯[39m [30m[46m @ecf/cli [49m[39m test/agent-image-recipe.test.ts [2m([22m[2m8 tests[22m[2m | [22m[31m3 failed[39m[2m)[22m[32m 11[2mms[22m[39m
+   [31m❯[39m AgentImageRecipeSchema build lanes (#847 P1-A) [2m(8)[22m
+[31m     [31m×[31m keeps the historical Alpine/AppImage lane parsing unchanged[39m[32m 7[2mms[22m[39m
+[31m     [31m×[31m parses the Ubuntu-minimal/DEB glibc lane with the collected pins[39m[32m 1[2mms[22m[39m
+     [32m✓[39m rejects pinning both lanes at once[32m 1[2mms[22m[39m
+     [32m✓[39m rejects a recipe with no base lane[32m 0[2mms[22m[39m
+     [32m✓[39m rejects DEB packaging on the Alpine lane and AppImage packaging on the Ubuntu lane[32m 0[2mms[22m[39m
+     [32m✓[39m rejects a DEB pin whose URL does not match the official packaging path[32m 1[2mms[22m[39m
+     [32m✓[39m rejects a moving (non-dated) Ubuntu base pointer or a non-publisher host[32m 0[2mms[22m[39m
+[31m     [31m×[31m builds a revision record from a consistently-small ubuntu/DEB recipe[39m[32m 0[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 3 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/agent-image-recipe.test.ts[2m > [22mAgentImageRecipeSchema build lanes (#847 P1-A)[2m > [22mkeeps the historical Alpine/AppImage lane parsing unchanged
+[31m[1mZodError[22m: [
+  {
+    "code": "custom",
+    "path": [
+      "zcode"
+    ],
+    "message": "artifact URL must match the official cdn-zcode.z.ai release path for the pinned version, architecture and packaging kind"
+  }
+][39m
+[36m [2m❯[22m test/agent-image-recipe.test.ts:[2m70:43[22m[39m
+    [90m 68|[39m describe("AgentImageRecipeSchema build lanes (#847 P1-A)", () => {
+    [90m 69|[39m   it("keeps the historical Alpine/AppImage lane parsing unchanged", ()…
+    [90m 70|[39m     const parsed = AgentImageRecipeSchema.parse(alpineRecipe);
+    [90m   |[39m                                           [31m^[39m
+    [90m 71|[39m     expect(parsed.alpine_base?.version).toBe("3.21.0-x86_64-uefi-cloud…
+    [90m 72|[39m     expect(parsed.ubuntu_base).toBeUndefined();
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/agent-image-recipe.test.ts[2m > [22mAgentImageRecipeSchema build lanes (#847 P1-A)[2m > [22mparses the Ubuntu-minimal/DEB glibc lane with the collected pins
+[31m[1mZodError[22m: [
+  {
+    "code": "custom",
+    "path": [
+      "ubuntu_base"
+    ],
+    "message": "ubuntu_base.url must be the dated official minimal noble cloud image (release-YYYYMMDD), not a moving pointer"
+  },
+  {
+    "code": "custom",
+    "path": [
+      "zcode"
+    ],
+    "message": "artifact URL must match the official cdn-zcode.z.ai release path for the pinned version, architecture and packaging kind"
+  }
+][39m
+[36m [2m❯[22m test/agent-image-recipe.test.ts:[2m77:43[22m[39m
+    [90m 75|[39m
+    [90m 76|[39m   it("parses the Ubuntu-minimal/DEB glibc lane with the collected pins…
+    [90m 77|[39m     const parsed = AgentImageRecipeSchema.parse(ubuntuRecipe);
+    [90m   |[39m                                           [31m^[39m
+    [90m 78|[39m     expect(parsed.ubuntu_base?.version).toBe("24.04-release-20261105");
+    [90m 79|[39m     expect(parsed.alpine_base).toBeUndefined();
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/agent-image-recipe.test.ts[2m > [22mAgentImageRecipeSchema build lanes (#847 P1-A)[2m > [22mbuilds a revision record from a consistently-small ubuntu/DEB recipe
+[31m[1mZodError[22m: [
+  {
+    "code": "custom",
+    "path": [
+      "ubuntu_base"
+    ],
+    "message": "ubuntu_base.url must be the dated official minimal noble cloud image (release-YYYYMMDD), not a moving pointer"
+  },
+  {
+    "code": "custom",
+    "path": [
+      "zcode"
+    ],
+    "message": "artifact URL must match the official cdn-zcode.z.ai release path for the pinned version, architecture and packaging kind"
+  }
+][39m
+[36m [2m❯[22m test/agent-image-recipe.test.ts:[2m136:43[22m[39m
+    [90m134|[39m
+    [90m135|[39m   it("builds a revision record from a consistently-small ubuntu/DEB re…
+    [90m136|[39m     const recipe = AgentImageRecipeSchema.parse(ubuntuRecipe) as Agent…
+    [90m   |[39m                                           [31m^[39m
+    [90m137|[39m     const revision = buildAgentImageRevision({
+    [90m138|[39m       recipe,
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m3 failed[39m[22m[2m | [22m[1m[32m5 passed[39m[22m[90m (8)[39m
+[2m   Start at [22m 23:26:44
+[2m   Duration [22m 541ms[2m (transform 67%, import 29%, tests 3%, worker 1%)[22m
+
+undefined
+C:\xDev\kAiCreator\runx\i847-lbuilder-zcode\packages\cli:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/agent-image-recipe.test.ts
+EXIT=1

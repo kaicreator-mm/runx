@@ -1,0 +1,66 @@
+{
+  "recipe_id": "a01-zcode-ubuntu2404-deb3163-node24210-x86_64-r1",
+  "base_lane": "ubuntu",
+  "node_version": "24.21.0",
+  "zcode": "deb 3.16.3 (x86_64)",
+  "qcow2_virtual_max_gib": 4,
+  "import_disk_gib": 5,
+  "agent_entry": {
+    "entry_version": "2",
+    "cell_nfs_endpoint": "172.30.0.10:/export/cell",
+    "boot_timeout_seconds": 180,
+    "entry_script_sha256": "aad0c6a55510d00cc3979737790cae665988504db9059071878a1e2baffda9c7"
+  },
+  "steps": [
+    {
+      "id": "fetch-base",
+      "cmd": "curl -fsSLO 'https://cloud-images.ubuntu.com/minimal/releases/noble/release-20261105/ubuntu-24.04-minimal-cloudimg-amd64.img' && curl -fsSLO 'https://cloud-images.ubuntu.com/minimal/releases/noble/release-20261105/SHA256SUMS' && curl -fsSLO 'https://cloud-images.ubuntu.com/minimal/releases/noble/release-20261105/SHA256SUMS.gpg'",
+      "gate": "grep -E '[ *]ubuntu-24.04-minimal-cloudimg-amd64.img$' SHA256SUMS must equal pinned 406630c08b5e545fcc7209854b129d47e3af822db128c9f19336593b5a2d3fe0 for ubuntu-24.04-minimal-cloudimg-amd64.img (the publisher marks binary mode with '*'); equivalently sha256sum --ignore-missing -c SHA256SUMS reports OK; gpg --no-default-keyring --keyring 'scripts/image/trust/ubuntu-cloud-image-signing-key.asc' --verify SHA256SUMS.gpg SHA256SUMS shows 'Good signature' and primary key fingerprint D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81 BEFORE any mutation"
+    },
+    {
+      "id": "fetch-node",
+      "cmd": "curl -fsSLO 'https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz'",
+      "gate": "sha256(node-v24.21.0-linux-x64.tar.xz) == fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6 (cross-check https://nodejs.org/dist/v24.21.0/SHASUMS256.txt); flavor glibc follows the base lane"
+    },
+    {
+      "id": "fetch-zcode",
+      "cmd": "curl -fsSLo ZCode.deb 'https://cdn-zcode.z.ai/zcode/electron/releases/3.16.3/linux-x64/ZCode-3.16.3-linux-x64.deb'",
+      "gate": "sha256sum ZCode.deb == 128132b195977fd0a8c8a6c295cf42fe159222d7a5c5efefd8b5f00ef88ab8b6 (measured at verified download 2026-11-10 (publisher publishes no sidecar checksum))"
+    },
+    {
+      "id": "build-rootfs",
+      "cmd": "qemu-img create -f qcow2 root.qcow2 4G && guestfish (or losetup+mount) copy-in base, resize root fs to <= 4G, chroot: apt-get install -y --no-install-recommends openssh-server libasound2t64; apt-get install -y ./ZCode.deb; tar -C /usr/local -xJf node tarball --strip-components=1; mkdir -p /opt/ZCode/resources/glm/provider && ln -sf ../../config/provider/zcode-builtin.json /opt/ZCode/resources/glm/provider/zcode-builtin.json; printf '#!/bin/sh\\nexec /usr/local/bin/node /opt/ZCode/resources/glm/zcode.cjs \"$@\"\\n' > /usr/local/bin/zcode && chmod 0755 /usr/local/bin/zcode; systemctl enable ssh",
+      "gate": "chroot 'node --version' == v24.21.0; chroot 'timeout 15 zcode --version' exits 0 (the /usr/local/bin/zcode wrapper execs the bundled headless agent CLI under Node — /usr/bin/zcode is the Electron desktop main and is NOT the headless surface); the provider symlink points at the DEB's own resources/config/provider/zcode-builtin.json"
+    },
+    {
+      "id": "agent-entry-packages",
+      "cmd": "chroot rootfs-mountpoint apt-get install -y --no-install-recommends nfs-common curl",
+      "gate": "NFS client + curl present in the guest (the entry mounts the Cell NFS export at boot and reads the metadata service)"
+    },
+    {
+      "id": "agent-entry-install",
+      "cmd": "node scripts/image/agent-zcode-build.mjs emit-entry --recipe <recipe.json> --out entry-files && test -f root.qcow2 && test ! -L root.qcow2 && command -v virt-customize >/dev/null 2>&1 && virt-customize --no-network --format qcow2 -a root.qcow2 --mkdir /usr/local/lib/ecf --upload entry-files/agent-entry.sh:/usr/local/lib/ecf/agent-entry.sh --upload entry-files/manifest-check.mjs:/usr/local/lib/ecf/manifest-check.mjs --upload entry-files/manifest-kind.mjs:/usr/local/lib/ecf/manifest-kind.mjs --upload entry-files/ecf-agent-entry.service:/etc/systemd/system/ecf-agent-entry.service --run-command 'chmod 0755 /usr/local/lib/ecf/agent-entry.sh /usr/local/lib/ecf/manifest-check.mjs /usr/local/lib/ecf/manifest-kind.mjs' --run-command 'systemctl enable ecf-agent-entry.service'",
+      "gate": "emit-entry generates the exact guest files (digests in its output); entry v2 baked and enabled (systemctl enable); boot budget 180s; fail-closed chain metadata->nfs4 mount(172.30.0.10:/export/cell)->manifest(identity+kind+lease)->NFS-staged handler; no cloud user-data/cloud-init anywhere"
+    },
+    {
+      "id": "secret-hygiene",
+      "cmd": "test -f root.qcow2 && test ! -L root.qcow2 && qemu-img info root.qcow2 | grep -F 'file format: qcow2' >/dev/null && command -v virt-customize >/dev/null 2>&1 && virt-customize --no-network --format qcow2 -a root.qcow2 --run-command ': > /etc/machine-id' --run-command 'rm -f /etc/ssh/ssh_host_*' --run-command 'rm -rf /root/.ssh /home/*/.ssh' --run-command 'find / -xdev -name authorized_keys -delete' --run-command 'rm -rf /var/log/* /tmp/*'",
+      "gate": "virt-customize must target the verified regular qcow2 guest image only; re-scan proves zero key material, zero host identity and zero logs inside the guest, while builder host machine-id/SSH keys/home/logs/tmp remain untouched (Q04 SECRET_ABSENT shape)"
+    },
+    {
+      "id": "compress",
+      "cmd": "qemu-img convert -c -O qcow2 root.qcow2 out.qcow2 && qemu-img info out.qcow2",
+      "gate": "virtual size <= 4GiB; sha256sum out.qcow2 recorded as the revision digest"
+    },
+    {
+      "id": "import",
+      "cmd": "node scripts/image/aliyun-nodeimage-smoke.mjs upload out.qcow2 <bucket> <key> && node scripts/image/aliyun-nodeimage-smoke.mjs import <region> <bucket> <key> 'a01-zcode-ubuntu2404-deb3163-node24210-x86_64-r1-r1'",
+      "gate": "ImportImage DiskDeviceMapping.1.DiskImageSize=5 — the long-term snapshot is bounded by the IMPORT size, never the builder's system disk (#634)"
+    },
+    {
+      "id": "boot-and-attribute",
+      "cmd": "node scripts/image/aliyun-nodeimage-smoke.mjs boot <region> <imageId> ... && node scripts/image/agent-zcode-provenance.mjs collect --region <r> --image-id <id> ... && node scripts/image/agent-zcode-provenance.mjs attribute --evidence <dir>",
+      "gate": "fresh distinct instance; attribution verdict consistent_small (see agent-image-recipe.ts); no-secrets scan on the fresh boot"
+    }
+  ]
+}

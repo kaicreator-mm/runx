@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "config": {
+    "providerOrder": ["deepseek-e3"],
+    "providerConfigRules": {
+      "providerRules": [
+        {
+          "providerId": "deepseek-e3",
+          "providerName": "deepseek",
+          "config": {
+            "group": "standard-personal",
+            "access": { "type": "api-key", "apiKey": "__DEEPSEEK_API_KEY__" },
+            "api": { "type": "anthropic-messages", "baseUrl": "https://api.deepseek.com/anthropic" },
+            "personalModelIds": ["deepseek-flash"],
+            "modelOrder": ["deepseek-flash"]
+          }
+        }
+      ]
+    },
+    "modelConfigRules": { "providerModelRules": [], "manualProviderModelRules": [] },
+    "defaultModelSelection": { "providerId": "deepseek-e3", "modelId": "deepseek-flash" }
+  }
+}

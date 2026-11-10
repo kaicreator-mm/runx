@@ -1,0 +1,21 @@
++ command -v unsquashfs
+/usr/bin/unsquashfs
++ mkdir -p /tmp/zx
++ cd /tmp/zx
++ + tail -1
+scp -i /root/i637/v02-ssh -o UserKnownHostsFile=/root/i637/known_hosts -o StrictHostKeyChecking=yes -o BatchMode=yes root@172.30.0.196:/opt/zcode/ZCode.AppImage /tmp/zx/ZCode.AppImage
+scp: Connection closed
++ ls -la ZCode.AppImage
+ls: cannot access 'ZCode.AppImage': No such file or directory
++ + grep -abo hsqs ZCode.AppImage
+head -1
++ cut -d: -f1
+grep: ZCode.AppImage: No such file or directory
++ OFF=
++ echo OFFSET=
+OFFSET=
++ stat -c %s ZCode.AppImage
+stat: cannot statx 'ZCode.AppImage': No such file or directory
+/usr/local/share/aliyun-assist/work/script/t-sgp72oajrdk2pz4.sh: 9: arithmetic expression: expecting primary: " - "
+
+# zextract: {"exit":2}

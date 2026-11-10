@@ -1,0 +1,100 @@
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/i847-lbuilder-zcode/packages/control-plane[39m
+
+ [31m❯[39m [30m[43m @ecf/control-plane [49m[39m test/agent-task-dispatch.test.ts [2m([22m[2m7 tests[22m[2m | [22m[31m1 failed[39m[2m)[22m[32m 48[2mms[22m[39m
+   [31m❯[39m AgentTaskDispatchBoard (#847 P1-C) [2m(7)[22m
+     [32m✓[39m offer → claim by the bound lease → submit resolves the waiter[32m 3[2mms[22m[39m
+     [32m✓[39m a result for an unclaimed or foreign task is refused, never resolves[32m 1[2mms[22m[39m
+     [32m✓[39m duplicate submit after a resolution is ignored (guest report loop safe)[32m 0[2mms[22m[39m
+     [32m✓[39m one in-flight dispatch per lease; the offer set keys by task[32m 1[2mms[22m[39m
+     [32m✓[39m times out unclaimed/unresolved dispatches and frees the lease slot[32m 40[2mms[22m[39m
+     [32m✓[39m bounds payload sizes fail-closed[32m 0[2mms[22m[39m
+[31m     [31m×[31m delivers the OLDEST unclaimed offer for a lease first[39m[32m 2[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/agent-identity.test.ts [2m([22m[2m19 tests[22m[2m)[22m[32m 41[2mms[22m[39m
+ [32m✓[39m [30m[43m @ecf/control-plane [49m[39m test/agent-boot.test.ts [2m([22m[2m28 tests[22m[2m)[22m[33m 497[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 1 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[43m @ecf/control-plane [49m[39m test/agent-task-dispatch.test.ts[2m > [22mAgentTaskDispatchBoard (#847 P1-C)[2m > [22mdelivers the OLDEST unclaimed offer for a lease first
+[31m[1mEcfError[22m: lease lease-1 already carries one in-flight dispatch[39m
+[36m [2m❯[22m AgentTaskDispatchBoard.offer src/agent-task-dispatch.ts:[2m98:13[22m[39m
+    [90m 96|[39m     }
+    [90m 97|[39m     if (this.leaseInFlight.has(leaseId)) {
+    [90m 98|[39m       throw new EcfError("conflict", `lease ${leaseId} already carries…
+    [90m   |[39m             [31m^[39m
+    [90m 99|[39m     }
+    [90m100|[39m     return new Promise<AgentTaskResultInput>((resolve, reject) => {
+[90m [2m❯[22m test/agent-task-dispatch.test.ts:[2m99:21[22m[39m
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m2 passed[39m[22m[90m (3)[39m
+[2m      Tests [22m [1m[31m1 failed[39m[22m[2m | [22m[1m[32m53 passed[39m[22m[90m (54)[39m
+[2m   Start at [22m 00:37:17
+[2m   Duration [22m 1.97s[2m (transform 59%, import 21%, tests 20%)[22m
+
+undefined
+C:\xDev\kAiCreator\runx\i847-lbuilder-zcode\packages\control-plane:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/agent-task-dispatch.test.ts test/agent-boot.test.ts test/agent-identity.test.ts
+A=1
+
+[1m[30m[46m RUN [49m[39m[22m [36mv5.0.1 [39m[90mC:/xDev/kAiCreator/runx/i847-lbuilder-zcode/packages/cli[39m
+
+ [31m❯[39m [30m[46m @ecf/cli [49m[39m test/agent-task-runner-compose.test.ts [2m([22m[2m5 tests[22m[2m | [22m[31m3 failed[39m[2m)[22m[33m 30091[2mms[22m[39m
+   [31m❯[39m serving-CP AgentTask runner composition (#847 P1-C) [2m(5)[22m
+[31m     [31m×[31m claim → dispatch → guest execution → atomic typed publication, one process[39m[33m 30007[2mms[22m[39m
+[31m     [31m×[31m runs the full loop with the guest simulated concurrently[39m[32m 12[2mms[22m[39m
+     [32m✓[39m guest crash (no result ever) → dispatch timeout → typed FAILED[32m 59[2mms[22m[39m
+     [32m✓[39m typed-disabled compositions: no agentBoot, no board, no tenant[32m 4[2mms[22m[39m
+[31m     [31m×[31m OUTCOME_UNKNOWN recovery: persisted bytes publish idempotently on the next recover[39m[32m 7[2mms[22m[39m
+
+[31m⎯⎯⎯⎯⎯⎯⎯[39m[1m[41m Failed Tests 3 [49m[22m[31m⎯⎯⎯⎯⎯⎯⎯[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/agent-task-runner-compose.test.ts[2m > [22mserving-CP AgentTask runner composition (#847 P1-C)[2m > [22mclaim → dispatch → guest execution → atomic typed publication, one process
+[31m[1mError[22m: Test timed out in 30000ms.
+If this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".[39m
+[36m [2m❯[22m test/agent-task-runner-compose.test.ts:[2m74:3[22m[39m
+    [90m 72|[39m
+    [90m 73|[39m describe("serving-CP AgentTask runner composition (#847 P1-C)", () => {
+    [90m 74|[39m   it("claim → dispatch → guest execution → atomic typed publication, o…
+    [90m   |[39m   [31m^[39m
+    [90m 75|[39m     const { store, board, composed, root } = makeFixture();
+    [90m 76|[39m     try {
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/3]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/agent-task-runner-compose.test.ts[2m > [22mserving-CP AgentTask runner composition (#847 P1-C)[2m > [22mruns the full loop with the guest simulated concurrently
+[31m[1mError[22m: ENOENT: no such file or directory, open 'C:\Users\15549\AppData\Local\Temp\p1c-runner-raaKlc\agent-task-results\task-3f256725890041fce5577b3c\result.json'[39m
+[36m [2m❯[22m test/agent-task-runner-compose.test.ts:[2m124:25[22m[39m
+    [90m122|[39m       expect(readback.status).toBe("SUCCEEDED");
+    [90m123|[39m       expect(readback.result?.result_sha256).toMatch(/^[a-f0-9]{64}$/);
+    [90m124|[39m       const persisted = readFileSync(join(root, readback.result!.resul…
+    [90m   |[39m                         [31m^[39m
+    [90m125|[39m       expect(JSON.parse(persisted)).toMatchObject({ task_id: row.input…
+    [90m126|[39m       // Digest matches the persisted bytes exactly.
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/3]⎯[22m[39m
+
+[41m[1m FAIL [22m[49m [30m[46m @ecf/cli [49m[39m test/agent-task-runner-compose.test.ts[2m > [22mserving-CP AgentTask runner composition (#847 P1-C)[2m > [22mOUTCOME_UNKNOWN recovery: persisted bytes publish idempotently on the next recover
+[31m[1mError[22m: ENOENT: no such file or directory, open 'C:\Users\15549\AppData\Local\Temp\p1c-runner-MNCjcR\agent-task-results\task-1cde44768b58c616f5b6648a\result.json'[39m
+[36m [2m❯[22m test/agent-task-runner-compose.test.ts:[2m211:25[22m[39m
+    [90m209|[39m       const readback = composed.operations.resultAgentTask({ tenant: "…
+    [90m210|[39m       expect(readback.status).toBe("SUCCEEDED");
+    [90m211|[39m       const persisted = readFileSync(join(root, readback.result!.resul…
+    [90m   |[39m                         [31m^[39m
+    [90m212|[39m       expect(JSON.parse(persisted)).toMatchObject({ ok: true, output: …
+    [90m213|[39m       void board;
+
+[31m[2m⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/3]⎯[22m[39m
+
+
+[2m Test Files [22m [1m[31m1 failed[39m[22m[90m (1)[39m
+[2m      Tests [22m [1m[31m3 failed[39m[22m[2m | [22m[1m[32m2 passed[39m[22m[90m (5)[39m
+[2m   Start at [22m 00:37:20
+[2m   Duration [22m 32.15s[2m (tests 94%, transform 4%, import 2%)[22m
+
+undefined
+C:\xDev\kAiCreator\runx\i847-lbuilder-zcode\packages\cli:
+ ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: vitest run test/agent-task-runner-compose.test.ts
+B=1

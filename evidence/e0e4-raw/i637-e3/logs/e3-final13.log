@@ -1,0 +1,42 @@
+  sqliteErrcode: 5,
+  dbPath: '/opt/runx637/i637.sqlite'
+}
+
+Node.js v24.21.0
+# publish_task1_failed: {"err":""}
+# agent_task1_result: {"found":true,"status":"PENDING","result":null,"error":null}
+# b1_release: {"found":true,"released":true,"already_released":false,"certainty":"KNOWN","state":"Released"}
+# b1_provider_absence: {"absent":true,"out":"ABSENT"}
+# i637-worker-b2_create: {"lease":"lease-f5743891-c26e-4038-a0ef-97a08fd710b5","iid":"i-t4nj8hwm0egcag0kab08"}
+# i637-worker-b2_ready: {"iid":"i-t4nj8hwm0egcag0kab08","ip":"172.30.0.208","capabilities":{"nfs_rw":"yes","proxy_connect":"ok","ssh_endpoint":"ok","zcode_cli":"yes"},"state":"Bound"}
+# b2_hostkey_distinct: {"note":"fresh instance ⇒ fresh host key (fingerprint recorded)"}
+# l1_b2: {"ip":"172.30.0.208","fp_tofu":"256 SHA256:T487GtFZKqZ3+BnHW2MFAF4l+BC2ywWO9cKTTaEUCfg","fp_host":"256 SHA256:T487GtFZKqZ3+BnHW2MFAF4l+BC2ywWO9cKTTaEUCfg","hostkey_match":true,"login_uid0":true}
+# restore_S1-task1: {"verified":true}
+# b2_task2_resume: {"ok":true,"out":"TALLY_task2_OK {\"prior_hello\":3,\"prior_world\":3,\"runx\":1,\"session_mark\":\"B1\"} session=i637-tally-mwb2vhfw model=deepseek-flash tokens=719 ctx_messages=12"}
+# b2_task2_verify: {"result":{"prior_hello":3,"prior_world":3,"runx":1,"session_mark":"B1"},"resume_continuity":true,"session_same":true}
+# snapshot_S2-task2: {"snapshot_id":"S2-task2","sha256_of_manifest":"1d8425dc6480d562d44a0911d52d8d76f895799fac97b5e6243b0ce00af28cfd","at":"2026-11-10T11:57:25.124Z"}
+# b2_release: {"found":true,"released":true,"already_released":false,"certainty":"KNOWN","state":"Released"}
+# b2_provider_absence: {"absent":true,"out":"ABSENT"}
+# i637-worker-c1_create: {"lease":"lease-40112614-77d2-49d3-9b3c-f47ce108068e","iid":"i-t4n4ps11xsdydlzir4b3"}
+# i637-worker-c1_ready: {"iid":"i-t4n4ps11xsdydlzir4b3","ip":"172.30.0.206","capabilities":{"nfs_rw":"yes","proxy_connect":"ok","ssh_endpoint":"ok","zcode_cli":"yes"},"state":"Bound"}
+# l1_c1: {"ip":"172.30.0.206","fp_tofu":"256 SHA256:QacafFlF1os7hKDksbjmpsrB2f+uNeJdcGA5VL30mR4","fp_host":"256 SHA256:QacafFlF1os7hKDksbjmpsrB2f+uNeJdcGA5VL30mR4","hostkey_match":true,"login_uid0":true}
+# restore_S2-task2: {"verified":true}
+# c1_kill: {"out":"FAILED:","note":"SIGKILL mid-task3 (blackhole proxy ensures in-flight); last consistent snapshot remains S2-task2"}
+# c1_release: {"found":true,"released":true,"already_released":false,"certainty":"KNOWN","state":"Released"}
+# c1_provider_absence: {"absent":true,"out":"ABSENT"}
+# i637-worker-d1_create: {"lease":"lease-7b362c35-004f-4e1d-afce-b751740c4a03","iid":"i-t4n3e5f1dpmi9js4oxw6"}
+# i637-worker-d1_ready: {"iid":"i-t4n3e5f1dpmi9js4oxw6","ip":"172.30.0.209","capabilities":{"nfs_rw":"yes","proxy_connect":"ok","ssh_endpoint":"ok","zcode_cli":"yes"},"state":"Bound"}
+# l1_d1: {"ip":"172.30.0.209","fp_tofu":"256 SHA256:wBJonVCI2W/N8tuuKqKdZUpgQlj8IAY9ajy3FjSYw7s","fp_host":"256 SHA256:wBJonVCI2W/N8tuuKqKdZUpgQlj8IAY9ajy3FjSYw7s","hostkey_match":true,"login_uid0":true}
+# restore_S2-task2: {"verified":true}
+# d1_task4_recovery_resume: {"ok":true,"out":"TALLY_task4_OK {\"recovered_hello\":3,\"recovered_runx\":1,\"fox\":1,\"session_mark\":\"D1\"} session=i637-tally-mwb2vhfw model=deepseek-flash tokens=785 ctx_messages=14"}
+# d1_release: {"found":true,"released":true,"already_released":false,"certainty":"KNOWN","state":"Released"}
+# d1_provider_absence: {"absent":true,"out":"ABSENT"}
+# i637-worker-e1_create: {"lease":"lease-e843f92d-5659-4f7b-8383-7a7db282cc27","iid":"i-t4n17ushyfcefjza9u9i"}
+# i637-worker-e1_ready: {"iid":"i-t4n17ushyfcefjza9u9i","ip":"172.30.0.210","capabilities":{"nfs_rw":"yes","proxy_connect":"ok","ssh_endpoint":"ok","zcode_cli":"yes"},"state":"Bound"}
+# e1_short_ttl_created: {"lease":"lease-e843f92d-5659-4f7b-8383-7a7db282cc27","note":"max_seconds=30; lease expires; serve sweeper must reclaim"}
+Running as unit: i637-serve.service; invocation ID: 11d7db73ac4b496a9bdb7bb2a47e1e80
+Running as unit: i637-mcp.service; invocation ID: 665f2377c2f34826b748abeed6948635
+# e1_sweeper_outcome: {"lease_state":"Bound","provider":"PRESENT:Running"}
+E3_FINAL_DRIVER_DONE
+
+# e3_final_run: {"exit":0}

@@ -1,0 +1,27 @@
+032741712a7099fb01e2b0d0b842e46d2c5c8f6ae4f377023265db9b841a4f54  /export/cell/agent-state/i637/tally/data.txt
+
+# worker_a_create: {"lease":"lease-e0f0f18e-3c2a-4378-b632-4cbd1f6a9cf8","state":"Bound","resource":"i-t4n1pcclf9kmkc6h7kph","kind":null}
+LEASE_A=lease-e0f0f18e-3c2a-4378-b632-4cbd1f6a9cf8 STATE=Bound IID=i-t4n1pcclf9kmkc6h7kph
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_poll: {"state":"Bound","readiness":{"ok":false,"ready":null,"reason":"no handler ACK yet (worker not handler-ready)"}}
+# worker_a_readiness_timeout: {}
+
+# legA1_run: {"exit":0}

@@ -1,0 +1,16 @@
+    at new StoreUnitOfWork (/opt/runx637/packages/control-plane/src/store/unit-of-work.ts:132:32)
+    at new SqliteStore (/opt/runx637/packages/control-plane/src/store/sqlite.ts:295:16)
+    at file:///root/i637/publish-task.mjs:15:15 {
+  sqliteErrcode: 5,
+  dbPath: '/opt/runx637/i637.sqlite'
+}
+
+Node.js v24.21.0
+# f_agent_task_publish: {"out":"FAILED:"}
+# f_agent_task_status: {"status":"PENDING","error":null}
+# f_agent_task_result: {"found":true,"status":"PENDING","result":null,"error":null}
+# f1_release: {"found":true,"released":true,"already_released":false,"certainty":"KNOWN","state":"Released"}
+# f1_provider_absence: {"absent":true}
+LEG_F_DONE
+
+# legF_run: {"exit":0}

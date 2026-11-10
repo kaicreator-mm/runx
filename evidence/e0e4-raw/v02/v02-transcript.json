@@ -1,0 +1,2848 @@
+[
+ {
+  "at": "2026-11-09T15:29:29.499Z",
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "method": "initialize",
+   "params": {
+    "protocolVersion": "2025-03-26",
+    "capabilities": {},
+    "clientInfo": {
+     "name": "v02-e3-driver",
+     "version": "1.0.0"
+    }
+   }
+  },
+  "response": {
+   "result": {
+    "protocolVersion": "2025-03-26",
+    "capabilities": {
+     "tools": {
+      "listChanged": true
+     }
+    },
+    "serverInfo": {
+     "name": "ecf-mcp",
+     "version": "0.1.0"
+    },
+    "instructions": "ECF local MCP boundary: loopback token required; tools are injected, not discovered."
+   },
+   "jsonrpc": "2.0",
+   "id": 1
+  },
+  "proof": {
+   "ref": "local:mcp-step-1",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+ },
+ {
+  "at": "2026-11-09T15:29:29.567Z",
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 2,
+   "method": "tools/list",
+   "params": {}
+  },
+  "response": {
+   "result": {
+    "tools": [
+     {
+      "name": "v06_command",
+      "title": "v06_command",
+      "description": "Submit a typed operation to the existing trusted CP command service; never call providers directly.",
+      "inputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string",
+         "enum": [
+          "build.submit",
+          "job.submit",
+          "job.cancel",
+          "environment.release",
+          "service.setDesired",
+          "service.stop",
+          "exposure.publish",
+          "storage.transfer"
+         ]
+        },
+        "request_id": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 128
+        },
+        "idempotency_key": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 256
+        },
+        "expected_revision": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 128
+        },
+        "input": {},
+        "tenant": {
+         "not": {}
+        },
+        "tenant_id": {
+         "not": {}
+        },
+        "tenantId": {
+         "not": {}
+        },
+        "selected_tenant": {
+         "not": {}
+        },
+        "selectedTenant": {
+         "not": {}
+        },
+        "effective_tenant": {
+         "not": {}
+        },
+        "effectiveTenant": {
+         "not": {}
+        },
+        "deployment": {
+         "not": {}
+        },
+        "deployment_id": {
+         "not": {}
+        },
+        "deploymentId": {
+         "not": {}
+        },
+        "cell": {
+         "not": {}
+        },
+        "cell_id": {
+         "not": {}
+        },
+        "cellId": {
+         "not": {}
+        },
+        "cell_profile": {
+         "not": {}
+        },
+        "cellProfile": {
+         "not": {}
+        },
+        "provider": {
+         "not": {}
+        },
+        "provider_id": {
+         "not": {}
+        },
+        "providerId": {
+         "not": {}
+        },
+        "principal": {
+         "not": {}
+        },
+        "principal_id": {
+         "not": {}
+        },
+        "principalId": {
+         "not": {}
+        },
+        "role": {
+         "not": {}
+        },
+        "authenticated_principal_tenant": {
+         "not": {}
+        },
+        "authenticatedPrincipalTenant": {
+         "not": {}
+        },
+        "signed_assertion_tenant": {
+         "not": {}
+        },
+        "signedAssertionTenant": {
+         "not": {}
+        }
+       },
+       "required": [
+        "kind",
+        "request_id",
+        "idempotency_key",
+        "input"
+       ]
+      },
+      "execution": {
+       "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "result": {}
+       },
+       "required": [
+        "result"
+       ],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "v06_query",
+      "title": "v06_query",
+      "description": "Read a typed, tenant-scoped result from the existing durable CP query service.",
+      "inputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "kind": {
+         "type": "string",
+         "enum": [
+          "build.status",
+          "job.status",
+          "job.logs",
+          "environment.status",
+          "runtime.revision",
+          "service.status",
+          "exposure.status",
+          "storage.operation"
+         ]
+        },
+        "resource_ref": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 128
+        },
+        "cursor": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 128
+        },
+        "limit": {
+         "default": 50,
+         "type": "integer",
+         "exclusiveMinimum": 0,
+         "maximum": 200
+        },
+        "tenant": {
+         "not": {}
+        },
+        "tenant_id": {
+         "not": {}
+        },
+        "tenantId": {
+         "not": {}
+        },
+        "selected_tenant": {
+         "not": {}
+        },
+        "selectedTenant": {
+         "not": {}
+        },
+        "effective_tenant": {
+         "not": {}
+        },
+        "effectiveTenant": {
+         "not": {}
+        },
+        "deployment": {
+         "not": {}
+        },
+        "deployment_id": {
+         "not": {}
+        },
+        "deploymentId": {
+         "not": {}
+        },
+        "cell": {
+         "not": {}
+        },
+        "cell_id": {
+         "not": {}
+        },
+        "cellId": {
+         "not": {}
+        },
+        "cell_profile": {
+         "not": {}
+        },
+        "cellProfile": {
+         "not": {}
+        },
+        "provider": {
+         "not": {}
+        },
+        "provider_id": {
+         "not": {}
+        },
+        "providerId": {
+         "not": {}
+        },
+        "principal": {
+         "not": {}
+        },
+        "principal_id": {
+         "not": {}
+        },
+        "principalId": {
+         "not": {}
+        },
+        "role": {
+         "not": {}
+        },
+        "authenticated_principal_tenant": {
+         "not": {}
+        },
+        "authenticatedPrincipalTenant": {
+         "not": {}
+        },
+        "signed_assertion_tenant": {
+         "not": {}
+        },
+        "signedAssertionTenant": {
+         "not": {}
+        }
+       },
+       "required": [
+        "kind"
+       ]
+      },
+      "execution": {
+       "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "result": {}
+       },
+       "required": [
+        "result"
+       ],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "image_build_create",
+      "title": "Create or replay an image build",
+      "description": "Claim one journal image build by tenant+request key with a canonical input fingerprint; the same key with identical input replays the existing operation, different input is a conflict.",
+      "inputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "request_key": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 256
+        },
+        "image_name": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 256
+        },
+        "instance_id": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 256
+        },
+        "provider": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 128
+        },
+        "region": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 128
+        },
+        "build_kind": {
+         "type": "string",
+         "enum": [
+          "qualified_build",
+          "instance_capture"
+         ]
+        },
+        "base_revision_id": {
+         "anyOf": [
+          {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 256
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "note": {
+         "type": "string",
+         "maxLength": 512
+        }
+       },
+       "required": [
+        "request_key",
+        "provider",
+        "region",
+        "build_kind"
+       ]
+      },
+      "execution": {
+       "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "claim": {
+         "type": "string",
+         "enum": [
+          "created",
+          "replay"
+         ]
+        },
+        "operation": {
+         "type": "object",
+         "properties": {
+          "op_id": {
+           "type": "string"
+          },
+          "status": {
+           "type": "string",
+           "enum": [
+            "PENDING",
+            "RUNNING",
+            "OUTCOME_UNKNOWN",
+            "SUCCEEDED",
+            "FAILED"
+           ]
+          },
+          "request_key": {
+           "type": "string"
+          },
+          "input_fingerprint": {
+           "type": "string"
+          },
+          "created_at": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "op_id",
+          "status",
+          "request_key",
+          "input_fingerprint",
+          "created_at"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "claim",
+        "operation"
+       ],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "image_build_status",
+      "title": "Read back an image build",
+      "description": "Journal status readback by op id or (tenant, request key); survives process restart. Returns found=false instead of leaking cross-tenant existence.",
+      "inputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "op_id": {
+         "type": "string",
+         "minLength": 1
+        },
+        "request_key": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 256
+        }
+       }
+      },
+      "execution": {
+       "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "found": {
+         "type": "boolean"
+        },
+        "operation": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "op_id": {
+             "type": "string"
+            },
+            "status": {
+             "type": "string",
+             "enum": [
+              "PENDING",
+              "RUNNING",
+              "OUTCOME_UNKNOWN",
+              "SUCCEEDED",
+              "FAILED"
+             ]
+            },
+            "request_key": {
+             "type": "string"
+            },
+            "error": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "output": {
+             "anyOf": [
+              {},
+              {
+               "type": "null"
+              }
+             ]
+            },
+            "created_at": {
+             "type": "string"
+            },
+            "updated_at": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "op_id",
+            "status",
+            "request_key",
+            "error",
+            "output",
+            "created_at",
+            "updated_at"
+           ],
+           "additionalProperties": false
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "found",
+        "operation"
+       ],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "image_build_list",
+      "title": "List image builds (bounded)",
+      "description": "Bounded journal listing of image build operations, newest first; limit is clamped by the store ceiling.",
+      "inputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "status": {
+         "type": "string",
+         "enum": [
+          "PENDING",
+          "RUNNING",
+          "OUTCOME_UNKNOWN",
+          "SUCCEEDED",
+          "FAILED"
+         ]
+        },
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 500
+        }
+       }
+      },
+      "execution": {
+       "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "operations": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "op_id": {
+            "type": "string"
+           },
+           "status": {
+            "type": "string",
+            "enum": [
+             "PENDING",
+             "RUNNING",
+             "OUTCOME_UNKNOWN",
+             "SUCCEEDED",
+             "FAILED"
+            ]
+           },
+           "request_key": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "op_id",
+           "status",
+           "request_key"
+          ],
+          "additionalProperties": false
+         }
+        }
+       },
+       "required": [
+        "operations"
+       ],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "worker_create",
+      "title": "Create or replay a worker",
+      "description": "Create a Cell-bound worker lease or replay the same tenant-scoped request key. The provider, region, image, Cell, capabilities and credentials come only from trusted CP composition. An optional ssh_public_key (OpenSSH ssh-ed25519 public key) is structurally validated and bound to the idempotent worker lease: the same key replays, a changed key conflicts, private-key material fails closed. UNKNOWN means provider acquire may have succeeded and the same lease/token must be resumed.",
+      "inputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "request_key": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 256
+        },
+        "max_seconds": {
+         "type": "integer",
+         "minimum": 30,
+         "maximum": 604800
+        },
+        "interruptible": {
+         "type": "boolean"
+        },
+        "ssh_public_key": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 1024
+        },
+        "tenant": {
+         "not": {}
+        },
+        "tenant_id": {
+         "not": {}
+        },
+        "tenantId": {
+         "not": {}
+        },
+        "deployment": {
+         "not": {}
+        },
+        "deployment_id": {
+         "not": {}
+        },
+        "deploymentId": {
+         "not": {}
+        },
+        "principal": {
+         "not": {}
+        },
+        "principal_id": {
+         "not": {}
+        },
+        "principalId": {
+         "not": {}
+        },
+        "role": {
+         "not": {}
+        },
+        "provider": {
+         "not": {}
+        },
+        "provider_id": {
+         "not": {}
+        },
+        "providerId": {
+         "not": {}
+        },
+        "backend": {
+         "not": {}
+        },
+        "account": {
+         "not": {}
+        },
+        "region": {
+         "not": {}
+        },
+        "zone": {
+         "not": {}
+        },
+        "resource_class": {
+         "not": {}
+        },
+        "isolation": {
+         "not": {}
+        },
+        "billing": {
+         "not": {}
+        },
+        "cell": {
+         "not": {}
+        },
+        "cell_id": {
+         "not": {}
+        },
+        "cellId": {
+         "not": {}
+        },
+        "cell_profile": {
+         "not": {}
+        },
+        "cellProfile": {
+         "not": {}
+        },
+        "image": {
+         "not": {}
+        },
+        "image_ref": {
+         "not": {}
+        },
+        "imageRef": {
+         "not": {}
+        },
+        "node_image": {
+         "not": {}
+        },
+        "node_image_revision_id": {
+         "not": {}
+        },
+        "nodeImageRevisionId": {
+         "not": {}
+        },
+        "required_capabilities": {
+         "not": {}
+        },
+        "requiredCapabilities": {
+         "not": {}
+        },
+        "capabilities": {
+         "not": {}
+        },
+        "launch_plan": {
+         "not": {}
+        },
+        "launchPlan": {
+         "not": {}
+        },
+        "worker_launch_plan": {
+         "not": {}
+        },
+        "workerLaunchPlan": {
+         "not": {}
+        },
+        "credentials": {
+         "not": {}
+        },
+        "access_key_id": {
+         "not": {}
+        },
+        "access_key_secret": {
+         "not": {}
+        },
+        "secret": {
+         "not": {}
+        },
+        "token": {
+         "not": {}
+        },
+        "effective_tenant": {
+         "not": {}
+        },
+        "effectiveTenant": {
+         "not": {}
+        },
+        "selected_tenant": {
+         "not": {}
+        },
+        "selectedTenant": {
+         "not": {}
+        },
+        "authenticated_principal_tenant": {
+         "not": {}
+        },
+        "authenticatedPrincipalTenant": {
+         "not": {}
+        },
+        "signed_assertion_tenant": {
+         "not": {}
+        },
+        "signedAssertionTenant": {
+         "not": {}
+        },
+        "provider_name": {
+         "not": {}
+        },
+        "providerName": {
+         "not": {}
+        },
+        "selected_provider": {
+         "not": {}
+        },
+        "selectedProvider": {
+         "not": {}
+        },
+        "region_id": {
+         "not": {}
+        },
+        "regionId": {
+         "not": {}
+        },
+        "zone_id": {
+         "not": {}
+        },
+        "zoneId": {
+         "not": {}
+        },
+        "account_id": {
+         "not": {}
+        },
+        "accountId": {
+         "not": {}
+        },
+        "cell_revision": {
+         "not": {}
+        },
+        "cellRevision": {
+         "not": {}
+        },
+        "image_revision": {
+         "not": {}
+        },
+        "imageRevision": {
+         "not": {}
+        },
+        "node_image_revision": {
+         "not": {}
+        },
+        "nodeImageRevision": {
+         "not": {}
+        },
+        "launch_spec": {
+         "not": {}
+        },
+        "launchSpec": {
+         "not": {}
+        },
+        "user_data": {
+         "not": {}
+        },
+        "userData": {
+         "not": {}
+        },
+        "ssh_key": {
+         "not": {}
+        },
+        "sshKey": {
+         "not": {}
+        },
+        "agent_secret": {
+         "not": {}
+        },
+        "agentSecret": {
+         "not": {}
+        },
+        "secret_ref": {
+         "not": {}
+        },
+        "secretRef": {
+         "not": {}
+        },
+        "ssh_private_key": {
+         "not": {}
+        },
+        "sshPrivateKey": {
+         "not": {}
+        },
+        "private_key": {
+         "not": {}
+        },
+        "privateKey": {
+         "not": {}
+        }
+       },
+       "required": [
+        "request_key",
+        "max_seconds"
+       ]
+      },
+      "execution": {
+       "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "claim": {
+         "type": "string",
+         "enum": [
+          "created",
+          "replay"
+         ]
+        },
+        "worker": {
+         "type": "object",
+         "properties": {
+          "lease_id": {
+           "type": "string"
+          },
+          "state": {
+           "type": "string",
+           "enum": [
+            "Requested",
+            "Acquiring",
+            "Bound",
+            "Active",
+            "Interrupted",
+            "Lost",
+            "Failed",
+            "Releasing",
+            "Released"
+           ]
+          },
+          "certainty": {
+           "type": "string",
+           "enum": [
+            "KNOWN",
+            "UNKNOWN"
+           ]
+          },
+          "epoch": {
+           "type": "integer",
+           "exclusiveMinimum": 0,
+           "maximum": 9007199254740991
+          },
+          "provider": {
+           "type": "string"
+          },
+          "resource_class": {
+           "type": "string"
+          },
+          "resource_id": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "region": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "zone": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "expires_at": {
+           "type": "string"
+          },
+          "interruptible": {
+           "type": "boolean"
+          },
+          "offer_id": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "node_image_revision_id": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "cell_id": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "cell_config_revision": {
+           "type": [
+            "string",
+            "null"
+           ]
+          },
+          "created_at": {
+           "type": "string"
+          },
+          "updated_at": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "lease_id",
+          "state",
+          "certainty",
+          "epoch",
+          "provider",
+          "resource_class",
+          "resource_id",
+          "region",
+          "zone",
+          "expires_at",
+          "interruptible",
+          "offer_id",
+          "node_image_revision_id",
+          "cell_id",
+          "cell_config_revision",
+          "created_at",
+          "updated_at"
+         ],
+         "additionalProperties": false
+        }
+       },
+       "required": [
+        "claim",
+        "worker"
+       ],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "worker_status",
+      "title": "Read worker status",
+      "description": "Read one tenant-scoped canonical lease snapshot. A foreign or unknown lease returns found=false.",
+      "inputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "lease_id": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 256
+        },
+        "tenant": {
+         "not": {}
+        },
+        "tenant_id": {
+         "not": {}
+        },
+        "tenantId": {
+         "not": {}
+        },
+        "deployment": {
+         "not": {}
+        },
+        "deployment_id": {
+         "not": {}
+        },
+        "deploymentId": {
+         "not": {}
+        },
+        "principal": {
+         "not": {}
+        },
+        "principal_id": {
+         "not": {}
+        },
+        "principalId": {
+         "not": {}
+        },
+        "role": {
+         "not": {}
+        },
+        "provider": {
+         "not": {}
+        },
+        "provider_id": {
+         "not": {}
+        },
+        "providerId": {
+         "not": {}
+        },
+        "backend": {
+         "not": {}
+        },
+        "account": {
+         "not": {}
+        },
+        "region": {
+         "not": {}
+        },
+        "zone": {
+         "not": {}
+        },
+        "resource_class": {
+         "not": {}
+        },
+        "isolation": {
+         "not": {}
+        },
+        "billing": {
+         "not": {}
+        },
+        "cell": {
+         "not": {}
+        },
+        "cell_id": {
+         "not": {}
+        },
+        "cellId": {
+         "not": {}
+        },
+        "cell_profile": {
+         "not": {}
+        },
+        "cellProfile": {
+         "not": {}
+        },
+        "image": {
+         "not": {}
+        },
+        "image_ref": {
+         "not": {}
+        },
+        "imageRef": {
+         "not": {}
+        },
+        "node_image": {
+         "not": {}
+        },
+        "node_image_revision_id": {
+         "not": {}
+        },
+        "nodeImageRevisionId": {
+         "not": {}
+        },
+        "required_capabilities": {
+         "not": {}
+        },
+        "requiredCapabilities": {
+         "not": {}
+        },
+        "capabilities": {
+         "not": {}
+        },
+        "launch_plan": {
+         "not": {}
+        },
+        "launchPlan": {
+         "not": {}
+        },
+        "worker_launch_plan": {
+         "not": {}
+        },
+        "workerLaunchPlan": {
+         "not": {}
+        },
+        "credentials": {
+         "not": {}
+        },
+        "access_key_id": {
+         "not": {}
+        },
+        "access_key_secret": {
+         "not": {}
+        },
+        "secret": {
+         "not": {}
+        },
+        "token": {
+         "not": {}
+        },
+        "effective_tenant": {
+         "not": {}
+        },
+        "effectiveTenant": {
+         "not": {}
+        },
+        "selected_tenant": {
+         "not": {}
+        },
+        "selectedTenant": {
+         "not": {}
+        },
+        "authenticated_principal_tenant": {
+         "not": {}
+        },
+        "authenticatedPrincipalTenant": {
+         "not": {}
+        },
+        "signed_assertion_tenant": {
+         "not": {}
+        },
+        "signedAssertionTenant": {
+         "not": {}
+        },
+        "provider_name": {
+         "not": {}
+        },
+        "providerName": {
+         "not": {}
+        },
+        "selected_provider": {
+         "not": {}
+        },
+        "selectedProvider": {
+         "not": {}
+        },
+        "region_id": {
+         "not": {}
+        },
+        "regionId": {
+         "not": {}
+        },
+        "zone_id": {
+         "not": {}
+        },
+        "zoneId": {
+         "not": {}
+        },
+        "account_id": {
+         "not": {}
+        },
+        "accountId": {
+         "not": {}
+        },
+        "cell_revision": {
+         "not": {}
+        },
+        "cellRevision": {
+         "not": {}
+        },
+        "image_revision": {
+         "not": {}
+        },
+        "imageRevision": {
+         "not": {}
+        },
+        "node_image_revision": {
+         "not": {}
+        },
+        "nodeImageRevision": {
+         "not": {}
+        },
+        "launch_spec": {
+         "not": {}
+        },
+        "launchSpec": {
+         "not": {}
+        },
+        "user_data": {
+         "not": {}
+        },
+        "userData": {
+         "not": {}
+        },
+        "ssh_key": {
+         "not": {}
+        },
+        "sshKey": {
+         "not": {}
+        },
+        "agent_secret": {
+         "not": {}
+        },
+        "agentSecret": {
+         "not": {}
+        },
+        "secret_ref": {
+         "not": {}
+        },
+        "secretRef": {
+         "not": {}
+        },
+        "ssh_private_key": {
+         "not": {}
+        },
+        "sshPrivateKey": {
+         "not": {}
+        },
+        "private_key": {
+         "not": {}
+        },
+        "privateKey": {
+         "not": {}
+        }
+       },
+       "required": [
+        "lease_id"
+       ]
+      },
+      "execution": {
+       "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "found": {
+         "type": "boolean"
+        },
+        "worker": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "lease_id": {
+             "type": "string"
+            },
+            "state": {
+             "type": "string",
+             "enum": [
+              "Requested",
+              "Acquiring",
+              "Bound",
+              "Active",
+              "Interrupted",
+              "Lost",
+              "Failed",
+              "Releasing",
+              "Released"
+             ]
+            },
+            "certainty": {
+             "type": "string",
+             "enum": [
+              "KNOWN",
+              "UNKNOWN"
+             ]
+            },
+            "epoch": {
+             "type": "integer",
+             "exclusiveMinimum": 0,
+             "maximum": 9007199254740991
+            },
+            "provider": {
+             "type": "string"
+            },
+            "resource_class": {
+             "type": "string"
+            },
+            "resource_id": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "region": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "zone": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "expires_at": {
+             "type": "string"
+            },
+            "interruptible": {
+             "type": "boolean"
+            },
+            "offer_id": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "node_image_revision_id": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "cell_id": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "cell_config_revision": {
+             "type": [
+              "string",
+              "null"
+             ]
+            },
+            "created_at": {
+             "type": "string"
+            },
+            "updated_at": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "lease_id",
+            "state",
+            "certainty",
+            "epoch",
+            "provider",
+            "resource_class",
+            "resource_id",
+            "region",
+            "zone",
+            "expires_at",
+            "interruptible",
+            "offer_id",
+            "node_image_revision_id",
+            "cell_id",
+            "cell_config_revision",
+            "created_at",
+            "updated_at"
+           ],
+           "additionalProperties": false
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "found",
+        "worker"
+       ],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "worker_list",
+      "title": "List workers (bounded)",
+      "description": "List canonical worker lease snapshots for the trusted tenant using a bounded keyset page.",
+      "inputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "limit": {
+         "type": "integer",
+         "minimum": 1,
+         "maximum": 100
+        },
+        "cursor": {
+         "anyOf": [
+          {
+           "type": "string",
+           "minLength": 1,
+           "maxLength": 512
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "tenant": {
+         "not": {}
+        },
+        "tenant_id": {
+         "not": {}
+        },
+        "tenantId": {
+         "not": {}
+        },
+        "deployment": {
+         "not": {}
+        },
+        "deployment_id": {
+         "not": {}
+        },
+        "deploymentId": {
+         "not": {}
+        },
+        "principal": {
+         "not": {}
+        },
+        "principal_id": {
+         "not": {}
+        },
+        "principalId": {
+         "not": {}
+        },
+        "role": {
+         "not": {}
+        },
+        "provider": {
+         "not": {}
+        },
+        "provider_id": {
+         "not": {}
+        },
+        "providerId": {
+         "not": {}
+        },
+        "backend": {
+         "not": {}
+        },
+        "account": {
+         "not": {}
+        },
+        "region": {
+         "not": {}
+        },
+        "zone": {
+         "not": {}
+        },
+        "resource_class": {
+         "not": {}
+        },
+        "isolation": {
+         "not": {}
+        },
+        "billing": {
+         "not": {}
+        },
+        "cell": {
+         "not": {}
+        },
+        "cell_id": {
+         "not": {}
+        },
+        "cellId": {
+         "not": {}
+        },
+        "cell_profile": {
+         "not": {}
+        },
+        "cellProfile": {
+         "not": {}
+        },
+        "image": {
+         "not": {}
+        },
+        "image_ref": {
+         "not": {}
+        },
+        "imageRef": {
+         "not": {}
+        },
+        "node_image": {
+         "not": {}
+        },
+        "node_image_revision_id": {
+         "not": {}
+        },
+        "nodeImageRevisionId": {
+         "not": {}
+        },
+        "required_capabilities": {
+         "not": {}
+        },
+        "requiredCapabilities": {
+         "not": {}
+        },
+        "capabilities": {
+         "not": {}
+        },
+        "launch_plan": {
+         "not": {}
+        },
+        "launchPlan": {
+         "not": {}
+        },
+        "worker_launch_plan": {
+         "not": {}
+        },
+        "workerLaunchPlan": {
+         "not": {}
+        },
+        "credentials": {
+         "not": {}
+        },
+        "access_key_id": {
+         "not": {}
+        },
+        "access_key_secret": {
+         "not": {}
+        },
+        "secret": {
+         "not": {}
+        },
+        "token": {
+         "not": {}
+        },
+        "effective_tenant": {
+         "not": {}
+        },
+        "effectiveTenant": {
+         "not": {}
+        },
+        "selected_tenant": {
+         "not": {}
+        },
+        "selectedTenant": {
+         "not": {}
+        },
+        "authenticated_principal_tenant": {
+         "not": {}
+        },
+        "authenticatedPrincipalTenant": {
+         "not": {}
+        },
+        "signed_assertion_tenant": {
+         "not": {}
+        },
+        "signedAssertionTenant": {
+         "not": {}
+        },
+        "provider_name": {
+         "not": {}
+        },
+        "providerName": {
+         "not": {}
+        },
+        "selected_provider": {
+         "not": {}
+        },
+        "selectedProvider": {
+         "not": {}
+        },
+        "region_id": {
+         "not": {}
+        },
+        "regionId": {
+         "not": {}
+        },
+        "zone_id": {
+         "not": {}
+        },
+        "zoneId": {
+         "not": {}
+        },
+        "account_id": {
+         "not": {}
+        },
+        "accountId": {
+         "not": {}
+        },
+        "cell_revision": {
+         "not": {}
+        },
+        "cellRevision": {
+         "not": {}
+        },
+        "image_revision": {
+         "not": {}
+        },
+        "imageRevision": {
+         "not": {}
+        },
+        "node_image_revision": {
+         "not": {}
+        },
+        "nodeImageRevision": {
+         "not": {}
+        },
+        "launch_spec": {
+         "not": {}
+        },
+        "launchSpec": {
+         "not": {}
+        },
+        "user_data": {
+         "not": {}
+        },
+        "userData": {
+         "not": {}
+        },
+        "ssh_key": {
+         "not": {}
+        },
+        "sshKey": {
+         "not": {}
+        },
+        "agent_secret": {
+         "not": {}
+        },
+        "agentSecret": {
+         "not": {}
+        },
+        "secret_ref": {
+         "not": {}
+        },
+        "secretRef": {
+         "not": {}
+        },
+        "ssh_private_key": {
+         "not": {}
+        },
+        "sshPrivateKey": {
+         "not": {}
+        },
+        "private_key": {
+         "not": {}
+        },
+        "privateKey": {
+         "not": {}
+        }
+       }
+      },
+      "execution": {
+       "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "workers": {
+         "type": "array",
+         "items": {
+          "type": "object",
+          "properties": {
+           "lease_id": {
+            "type": "string"
+           },
+           "state": {
+            "type": "string",
+            "enum": [
+             "Requested",
+             "Acquiring",
+             "Bound",
+             "Active",
+             "Interrupted",
+             "Lost",
+             "Failed",
+             "Releasing",
+             "Released"
+            ]
+           },
+           "certainty": {
+            "type": "string",
+            "enum": [
+             "KNOWN",
+             "UNKNOWN"
+            ]
+           },
+           "epoch": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+           },
+           "provider": {
+            "type": "string"
+           },
+           "resource_class": {
+            "type": "string"
+           },
+           "resource_id": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "region": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "zone": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "expires_at": {
+            "type": "string"
+           },
+           "interruptible": {
+            "type": "boolean"
+           },
+           "offer_id": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "node_image_revision_id": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "cell_id": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "cell_config_revision": {
+            "type": [
+             "string",
+             "null"
+            ]
+           },
+           "created_at": {
+            "type": "string"
+           },
+           "updated_at": {
+            "type": "string"
+           }
+          },
+          "required": [
+           "lease_id",
+           "state",
+           "certainty",
+           "epoch",
+           "provider",
+           "resource_class",
+           "resource_id",
+           "region",
+           "zone",
+           "expires_at",
+           "interruptible",
+           "offer_id",
+           "node_image_revision_id",
+           "cell_id",
+           "cell_config_revision",
+           "created_at",
+           "updated_at"
+          ],
+          "additionalProperties": false
+         }
+        },
+        "next_cursor": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "has_more": {
+         "type": "boolean"
+        }
+       },
+       "required": [
+        "workers",
+        "next_cursor",
+        "has_more"
+       ],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "worker_release",
+      "title": "Release a worker",
+      "description": "Idempotently release a tenant-owned worker through the canonical LeaseManager. An Acquiring lease remains UNKNOWN and is never deleted while its provider outcome is ambiguous.",
+      "inputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "lease_id": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 256
+        },
+        "tenant": {
+         "not": {}
+        },
+        "tenant_id": {
+         "not": {}
+        },
+        "tenantId": {
+         "not": {}
+        },
+        "deployment": {
+         "not": {}
+        },
+        "deployment_id": {
+         "not": {}
+        },
+        "deploymentId": {
+         "not": {}
+        },
+        "principal": {
+         "not": {}
+        },
+        "principal_id": {
+         "not": {}
+        },
+        "principalId": {
+         "not": {}
+        },
+        "role": {
+         "not": {}
+        },
+        "provider": {
+         "not": {}
+        },
+        "provider_id": {
+         "not": {}
+        },
+        "providerId": {
+         "not": {}
+        },
+        "backend": {
+         "not": {}
+        },
+        "account": {
+         "not": {}
+        },
+        "region": {
+         "not": {}
+        },
+        "zone": {
+         "not": {}
+        },
+        "resource_class": {
+         "not": {}
+        },
+        "isolation": {
+         "not": {}
+        },
+        "billing": {
+         "not": {}
+        },
+        "cell": {
+         "not": {}
+        },
+        "cell_id": {
+         "not": {}
+        },
+        "cellId": {
+         "not": {}
+        },
+        "cell_profile": {
+         "not": {}
+        },
+        "cellProfile": {
+         "not": {}
+        },
+        "image": {
+         "not": {}
+        },
+        "image_ref": {
+         "not": {}
+        },
+        "imageRef": {
+         "not": {}
+        },
+        "node_image": {
+         "not": {}
+        },
+        "node_image_revision_id": {
+         "not": {}
+        },
+        "nodeImageRevisionId": {
+         "not": {}
+        },
+        "required_capabilities": {
+         "not": {}
+        },
+        "requiredCapabilities": {
+         "not": {}
+        },
+        "capabilities": {
+         "not": {}
+        },
+        "launch_plan": {
+         "not": {}
+        },
+        "launchPlan": {
+         "not": {}
+        },
+        "worker_launch_plan": {
+         "not": {}
+        },
+        "workerLaunchPlan": {
+         "not": {}
+        },
+        "credentials": {
+         "not": {}
+        },
+        "access_key_id": {
+         "not": {}
+        },
+        "access_key_secret": {
+         "not": {}
+        },
+        "secret": {
+         "not": {}
+        },
+        "token": {
+         "not": {}
+        },
+        "effective_tenant": {
+         "not": {}
+        },
+        "effectiveTenant": {
+         "not": {}
+        },
+        "selected_tenant": {
+         "not": {}
+        },
+        "selectedTenant": {
+         "not": {}
+        },
+        "authenticated_principal_tenant": {
+         "not": {}
+        },
+        "authenticatedPrincipalTenant": {
+         "not": {}
+        },
+        "signed_assertion_tenant": {
+         "not": {}
+        },
+        "signedAssertionTenant": {
+         "not": {}
+        },
+        "provider_name": {
+         "not": {}
+        },
+        "providerName": {
+         "not": {}
+        },
+        "selected_provider": {
+         "not": {}
+        },
+        "selectedProvider": {
+         "not": {}
+        },
+        "region_id": {
+         "not": {}
+        },
+        "regionId": {
+         "not": {}
+        },
+        "zone_id": {
+         "not": {}
+        },
+        "zoneId": {
+         "not": {}
+        },
+        "account_id": {
+         "not": {}
+        },
+        "accountId": {
+         "not": {}
+        },
+        "cell_revision": {
+         "not": {}
+        },
+        "cellRevision": {
+         "not": {}
+        },
+        "image_revision": {
+         "not": {}
+        },
+        "imageRevision": {
+         "not": {}
+        },
+        "node_image_revision": {
+         "not": {}
+        },
+        "nodeImageRevision": {
+         "not": {}
+        },
+        "launch_spec": {
+         "not": {}
+        },
+        "launchSpec": {
+         "not": {}
+        },
+        "user_data": {
+         "not": {}
+        },
+        "userData": {
+         "not": {}
+        },
+        "ssh_key": {
+         "not": {}
+        },
+        "sshKey": {
+         "not": {}
+        },
+        "agent_secret": {
+         "not": {}
+        },
+        "agentSecret": {
+         "not": {}
+        },
+        "secret_ref": {
+         "not": {}
+        },
+        "secretRef": {
+         "not": {}
+        },
+        "ssh_private_key": {
+         "not": {}
+        },
+        "sshPrivateKey": {
+         "not": {}
+        },
+        "private_key": {
+         "not": {}
+        },
+        "privateKey": {
+         "not": {}
+        }
+       },
+       "required": [
+        "lease_id"
+       ]
+      },
+      "execution": {
+       "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "found": {
+         "type": "boolean"
+        },
+        "released": {
+         "type": "boolean"
+        },
+        "already_released": {
+         "type": "boolean"
+        },
+        "certainty": {
+         "type": "string",
+         "enum": [
+          "KNOWN",
+          "UNKNOWN"
+         ]
+        },
+        "state": {
+         "anyOf": [
+          {
+           "type": "string",
+           "enum": [
+            "Requested",
+            "Acquiring",
+            "Bound",
+            "Active",
+            "Interrupted",
+            "Lost",
+            "Failed",
+            "Releasing",
+            "Released"
+           ]
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "found",
+        "released",
+        "already_released",
+        "certainty",
+        "state"
+       ],
+       "additionalProperties": false
+      }
+     },
+     {
+      "name": "worker_ssh_info",
+      "title": "Read Worker SSH access info",
+      "description": "Resolve current, CP-authoritative SSH access info for one tenant-owned worker: issues a short-lived restricted V06 grant through the trusted Worker SSH service and renders a ProxyJump client profile pinning both host keys. Never returns private key material; never accepts a caller target IP, port, epoch or gateway identity. Missing operator Gateway configuration, stale lease/epoch, unready worker, duplicate or missing host key returns typed DENIED/UNAVAILABLE.",
+      "inputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "lease_id": {
+         "type": "string",
+         "minLength": 1,
+         "maxLength": 256
+        },
+        "tenant": {
+         "not": {}
+        },
+        "tenant_id": {
+         "not": {}
+        },
+        "tenantId": {
+         "not": {}
+        },
+        "deployment": {
+         "not": {}
+        },
+        "deployment_id": {
+         "not": {}
+        },
+        "deploymentId": {
+         "not": {}
+        },
+        "principal": {
+         "not": {}
+        },
+        "principal_id": {
+         "not": {}
+        },
+        "principalId": {
+         "not": {}
+        },
+        "role": {
+         "not": {}
+        },
+        "instance_id": {
+         "not": {}
+        },
+        "instanceId": {
+         "not": {}
+        },
+        "target_ip": {
+         "not": {}
+        },
+        "targetIp": {
+         "not": {}
+        },
+        "host": {
+         "not": {}
+        },
+        "ip": {
+         "not": {}
+        },
+        "port": {
+         "not": {}
+        },
+        "epoch": {
+         "not": {}
+        },
+        "generation": {
+         "not": {}
+        },
+        "gateway": {
+         "not": {}
+        },
+        "gateway_id": {
+         "not": {}
+        },
+        "gatewayId": {
+         "not": {}
+        },
+        "gateway_host": {
+         "not": {}
+        },
+        "gatewayHost": {
+         "not": {}
+        },
+        "gateway_port": {
+         "not": {}
+        },
+        "gatewayPort": {
+         "not": {}
+        },
+        "gateway_host_key": {
+         "not": {}
+        },
+        "gatewayHostKey": {
+         "not": {}
+        },
+        "host_public_key": {
+         "not": {}
+        },
+        "hostPublicKey": {
+         "not": {}
+        },
+        "worker_host_key": {
+         "not": {}
+        },
+        "workerHostKey": {
+         "not": {}
+        },
+        "ssh_public_key": {
+         "not": {}
+        },
+        "sshPublicKey": {
+         "not": {}
+        },
+        "ssh_private_key": {
+         "not": {}
+        },
+        "sshPrivateKey": {
+         "not": {}
+        },
+        "private_key": {
+         "not": {}
+        },
+        "privateKey": {
+         "not": {}
+        },
+        "identity_file": {
+         "not": {}
+        },
+        "identityFile": {
+         "not": {}
+        },
+        "grant": {
+         "not": {}
+        },
+        "grant_id": {
+         "not": {}
+        },
+        "grantId": {
+         "not": {}
+        },
+        "known_hosts": {
+         "not": {}
+        },
+        "knownHosts": {
+         "not": {}
+        }
+       },
+       "required": [
+        "lease_id"
+       ]
+      },
+      "execution": {
+       "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+       "$schema": "http://json-schema.org/draft-07/schema#",
+       "type": "object",
+       "properties": {
+        "status": {
+         "type": "string",
+         "enum": [
+          "AVAILABLE",
+          "DENIED",
+          "UNAVAILABLE"
+         ]
+        },
+        "lease_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "reason": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "grant_id": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "expires_at": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "gateway": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "id": {
+             "type": "string"
+            },
+            "hostname": {
+             "type": "string"
+            },
+            "port": {
+             "type": "integer",
+             "minimum": 1,
+             "maximum": 65535
+            },
+            "username": {
+             "type": "string"
+            },
+            "host_key_fingerprint": {
+             "type": "string"
+            },
+            "host_public_key": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "id",
+            "hostname",
+            "port",
+            "username",
+            "host_key_fingerprint",
+            "host_public_key"
+           ],
+           "additionalProperties": false
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "target": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "lease_id": {
+             "type": "string"
+            },
+            "private_ip": {
+             "type": "string"
+            },
+            "ssh_port": {
+             "type": "number",
+             "const": 22
+            },
+            "host_key_fingerprint": {
+             "type": "string"
+            },
+            "host_public_key": {
+             "type": "string"
+            },
+            "public_ip": {
+             "type": "boolean",
+             "const": false
+            }
+           },
+           "required": [
+            "lease_id",
+            "private_ip",
+            "ssh_port",
+            "host_key_fingerprint",
+            "host_public_key",
+            "public_ip"
+           ],
+           "additionalProperties": false
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "client_config": {
+         "anyOf": [
+          {
+           "type": "object",
+           "properties": {
+            "config": {
+             "type": "string"
+            },
+            "known_hosts": {
+             "type": "string"
+            },
+            "ssh_host": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "config",
+            "known_hosts",
+            "ssh_host"
+           ],
+           "additionalProperties": false
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       },
+       "required": [
+        "status",
+        "lease_id",
+        "reason",
+        "grant_id",
+        "expires_at",
+        "gateway",
+        "target",
+        "client_config"
+       ],
+       "additionalProperties": false
+      }
+     }
+    ]
+   },
+   "jsonrpc": "2.0",
+   "id": 2
+  },
+  "proof": {
+   "ref": "local:mcp-step-2",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+ },
+ {
+  "at": "2026-11-09T15:29:29.585Z",
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 3,
+   "method": "tools/call",
+   "params": {
+    "name": "image_build_create",
+    "arguments": {
+     "request_key": "cell-e3-v02-image-r1",
+     "provider": "aliyun",
+     "region": "ap-southeast-1",
+     "build_kind": "qualified_build",
+     "note": "V02 E3: reference the r6 entry-baked Cell worker image"
+    }
+   }
+  },
+  "response": {
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"claim\":\"created\",\"operation\":{\"op_id\":\"rop-20afab0c-292e-4483-a098-7fe6e715b1ef\",\"status\":\"PENDING\",\"request_key\":\"cell-e3-v02-image-r1\",\"input_fingerprint\":\"265256d70a0e3ddb3b7b7824801f8442e182eda7ff158d7447ac5167c167cb31\",\"created_at\":\"2026-11-09T15:29:29Z\"}}"
+     }
+    ],
+    "structuredContent": {
+     "claim": "created",
+     "operation": {
+      "op_id": "rop-20afab0c-292e-4483-a098-7fe6e715b1ef",
+      "status": "PENDING",
+      "request_key": "cell-e3-v02-image-r1",
+      "input_fingerprint": "265256d70a0e3ddb3b7b7824801f8442e182eda7ff158d7447ac5167c167cb31",
+      "created_at": "2026-11-09T15:29:29Z"
+     }
+    }
+   },
+   "jsonrpc": "2.0",
+   "id": 3
+  },
+  "proof": {
+   "ref": "local:mcp-step-3",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+ },
+ {
+  "at": "2026-11-09T15:29:29.622Z",
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 4,
+   "method": "tools/call",
+   "params": {
+    "name": "image_build_status",
+    "arguments": {
+     "op_id": "rop-20afab0c-292e-4483-a098-7fe6e715b1ef"
+    }
+   }
+  },
+  "response": {
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"found\":true,\"operation\":{\"op_id\":\"rop-20afab0c-292e-4483-a098-7fe6e715b1ef\",\"status\":\"PENDING\",\"request_key\":\"cell-e3-v02-image-r1\",\"error\":null,\"output\":null,\"created_at\":\"2026-11-09T15:29:29Z\",\"updated_at\":\"2026-11-09T15:29:29Z\"}}"
+     }
+    ],
+    "structuredContent": {
+     "found": true,
+     "operation": {
+      "op_id": "rop-20afab0c-292e-4483-a098-7fe6e715b1ef",
+      "status": "PENDING",
+      "request_key": "cell-e3-v02-image-r1",
+      "error": null,
+      "output": null,
+      "created_at": "2026-11-09T15:29:29Z",
+      "updated_at": "2026-11-09T15:29:29Z"
+     }
+    }
+   },
+   "jsonrpc": "2.0",
+   "id": 4
+  },
+  "proof": {
+   "ref": "local:mcp-step-4",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+ },
+ {
+  "at": "2026-11-09T15:29:29.643Z",
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 5,
+   "method": "tools/call",
+   "params": {
+    "name": "worker_create",
+    "arguments": {
+     "request_key": "cell-e3-v02-worker-r1",
+     "max_seconds": 300,
+     "ssh_public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOXdICa3Ii8kA1+pZPFKgLsw05fQhoZst3Xh1tHtecy0 15549@Nilar"
+    }
+   }
+  },
+  "response": {
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"claim\":\"created\",\"worker\":{\"lease_id\":\"lease-9fa603eb-17e5-4837-8af7-eedd3829457b\",\"state\":\"Acquiring\",\"certainty\":\"UNKNOWN\",\"epoch\":1,\"provider\":\"aliyun\",\"resource_class\":\"elastic\",\"resource_id\":null,\"region\":\"ap-southeast-1\",\"zone\":\"ap-southeast-1d\",\"expires_at\":\"2026-11-09T15:34:29Z\",\"interruptible\":true,\"offer_id\":\"aliyun:b30e1d0d26dc474f4971e51f3ef2876b\",\"node_image_revision_id\":\"r6-entry-baked\",\"cell_id\":\"cell-e3-v063-r1\",\"cell_config_revision\":\"f539d5ddba7b0157e0de65e86c3bd46960a289e7050ca2d4b02dc6e97da00ad3\",\"created_at\":\"2026-11-09T15:29:29Z\",\"updated_at\":\"2026-11-09T15:29:36Z\"}}"
+     }
+    ],
+    "structuredContent": {
+     "claim": "created",
+     "worker": {
+      "lease_id": "lease-9fa603eb-17e5-4837-8af7-eedd3829457b",
+      "state": "Acquiring",
+      "certainty": "UNKNOWN",
+      "epoch": 1,
+      "provider": "aliyun",
+      "resource_class": "elastic",
+      "resource_id": null,
+      "region": "ap-southeast-1",
+      "zone": "ap-southeast-1d",
+      "expires_at": "2026-11-09T15:34:29Z",
+      "interruptible": true,
+      "offer_id": "aliyun:b30e1d0d26dc474f4971e51f3ef2876b",
+      "node_image_revision_id": "r6-entry-baked",
+      "cell_id": "cell-e3-v063-r1",
+      "cell_config_revision": "f539d5ddba7b0157e0de65e86c3bd46960a289e7050ca2d4b02dc6e97da00ad3",
+      "created_at": "2026-11-09T15:29:29Z",
+      "updated_at": "2026-11-09T15:29:36Z"
+     }
+    }
+   },
+   "jsonrpc": "2.0",
+   "id": 5
+  },
+  "proof": {
+   "ref": "local:mcp-step-5",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+ },
+ {
+  "at": "2026-11-09T15:29:36.995Z",
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 6,
+   "method": "tools/call",
+   "params": {
+    "name": "worker_status",
+    "arguments": {
+     "lease_id": "lease-9fa603eb-17e5-4837-8af7-eedd3829457b"
+    }
+   }
+  },
+  "response": {
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"found\":true,\"worker\":{\"lease_id\":\"lease-9fa603eb-17e5-4837-8af7-eedd3829457b\",\"state\":\"Acquiring\",\"certainty\":\"UNKNOWN\",\"epoch\":1,\"provider\":\"aliyun\",\"resource_class\":\"elastic\",\"resource_id\":null,\"region\":\"ap-southeast-1\",\"zone\":\"ap-southeast-1d\",\"expires_at\":\"2026-11-09T15:34:29Z\",\"interruptible\":true,\"offer_id\":\"aliyun:b30e1d0d26dc474f4971e51f3ef2876b\",\"node_image_revision_id\":\"r6-entry-baked\",\"cell_id\":\"cell-e3-v063-r1\",\"cell_config_revision\":\"f539d5ddba7b0157e0de65e86c3bd46960a289e7050ca2d4b02dc6e97da00ad3\",\"created_at\":\"2026-11-09T15:29:29Z\",\"updated_at\":\"2026-11-09T15:29:36Z\"}}"
+     }
+    ],
+    "structuredContent": {
+     "found": true,
+     "worker": {
+      "lease_id": "lease-9fa603eb-17e5-4837-8af7-eedd3829457b",
+      "state": "Acquiring",
+      "certainty": "UNKNOWN",
+      "epoch": 1,
+      "provider": "aliyun",
+      "resource_class": "elastic",
+      "resource_id": null,
+      "region": "ap-southeast-1",
+      "zone": "ap-southeast-1d",
+      "expires_at": "2026-11-09T15:34:29Z",
+      "interruptible": true,
+      "offer_id": "aliyun:b30e1d0d26dc474f4971e51f3ef2876b",
+      "node_image_revision_id": "r6-entry-baked",
+      "cell_id": "cell-e3-v063-r1",
+      "cell_config_revision": "f539d5ddba7b0157e0de65e86c3bd46960a289e7050ca2d4b02dc6e97da00ad3",
+      "created_at": "2026-11-09T15:29:29Z",
+      "updated_at": "2026-11-09T15:29:36Z"
+     }
+    }
+   },
+   "jsonrpc": "2.0",
+   "id": 6
+  },
+  "proof": {
+   "ref": "local:mcp-step-6",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+ },
+ {
+  "at": "2026-11-09T15:29:37.000Z",
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 7,
+   "method": "tools/call",
+   "params": {
+    "name": "worker_ssh_info",
+    "arguments": {
+     "lease_id": "lease-9fa603eb-17e5-4837-8af7-eedd3829457b"
+    }
+   }
+  },
+  "response": {
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"status\":\"UNAVAILABLE\",\"lease_id\":null,\"reason\":\"operator Worker SSH Gateway configuration is absent (ECF_SSH_GATEWAY_* environment not set)\",\"grant_id\":null,\"expires_at\":null,\"gateway\":null,\"target\":null,\"client_config\":null}"
+     }
+    ],
+    "structuredContent": {
+     "status": "UNAVAILABLE",
+     "lease_id": null,
+     "reason": "operator Worker SSH Gateway configuration is absent (ECF_SSH_GATEWAY_* environment not set)",
+     "grant_id": null,
+     "expires_at": null,
+     "gateway": null,
+     "target": null,
+     "client_config": null
+    }
+   },
+   "jsonrpc": "2.0",
+   "id": 7
+  },
+  "proof": {
+   "ref": "local:mcp-step-7",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+ },
+ {
+  "at": "2026-11-09T15:29:37.004Z",
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 8,
+   "method": "tools/call",
+   "params": {
+    "name": "worker_release",
+    "arguments": {
+     "lease_id": "lease-9fa603eb-17e5-4837-8af7-eedd3829457b"
+    }
+   }
+  },
+  "response": {
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"found\":true,\"released\":false,\"already_released\":false,\"certainty\":\"UNKNOWN\",\"state\":\"Acquiring\"}"
+     }
+    ],
+    "structuredContent": {
+     "found": true,
+     "released": false,
+     "already_released": false,
+     "certainty": "UNKNOWN",
+     "state": "Acquiring"
+    }
+   },
+   "jsonrpc": "2.0",
+   "id": 8
+  },
+  "proof": {
+   "ref": "local:mcp-step-8",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+ },
+ {
+  "at": "2026-11-09T15:29:37.008Z",
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 9,
+   "method": "tools/call",
+   "params": {
+    "name": "worker_status",
+    "arguments": {
+     "lease_id": "lease-9fa603eb-17e5-4837-8af7-eedd3829457b"
+    }
+   }
+  },
+  "response": {
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"found\":true,\"worker\":{\"lease_id\":\"lease-9fa603eb-17e5-4837-8af7-eedd3829457b\",\"state\":\"Acquiring\",\"certainty\":\"UNKNOWN\",\"epoch\":1,\"provider\":\"aliyun\",\"resource_class\":\"elastic\",\"resource_id\":null,\"region\":\"ap-southeast-1\",\"zone\":\"ap-southeast-1d\",\"expires_at\":\"2026-11-09T15:34:29Z\",\"interruptible\":true,\"offer_id\":\"aliyun:b30e1d0d26dc474f4971e51f3ef2876b\",\"node_image_revision_id\":\"r6-entry-baked\",\"cell_id\":\"cell-e3-v063-r1\",\"cell_config_revision\":\"f539d5ddba7b0157e0de65e86c3bd46960a289e7050ca2d4b02dc6e97da00ad3\",\"created_at\":\"2026-11-09T15:29:29Z\",\"updated_at\":\"2026-11-09T15:29:36Z\"}}"
+     }
+    ],
+    "structuredContent": {
+     "found": true,
+     "worker": {
+      "lease_id": "lease-9fa603eb-17e5-4837-8af7-eedd3829457b",
+      "state": "Acquiring",
+      "certainty": "UNKNOWN",
+      "epoch": 1,
+      "provider": "aliyun",
+      "resource_class": "elastic",
+      "resource_id": null,
+      "region": "ap-southeast-1",
+      "zone": "ap-southeast-1d",
+      "expires_at": "2026-11-09T15:34:29Z",
+      "interruptible": true,
+      "offer_id": "aliyun:b30e1d0d26dc474f4971e51f3ef2876b",
+      "node_image_revision_id": "r6-entry-baked",
+      "cell_id": "cell-e3-v063-r1",
+      "cell_config_revision": "f539d5ddba7b0157e0de65e86c3bd46960a289e7050ca2d4b02dc6e97da00ad3",
+      "created_at": "2026-11-09T15:29:29Z",
+      "updated_at": "2026-11-09T15:29:36Z"
+     }
+    }
+   },
+   "jsonrpc": "2.0",
+   "id": 9
+  },
+  "proof": {
+   "ref": "local:mcp-step-9",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+ },
+ {
+  "at": "2026-11-09T15:29:37.012Z",
+  "request": {
+   "jsonrpc": "2.0",
+   "id": 10,
+   "method": "tools/call",
+   "params": {
+    "name": "worker_list",
+    "arguments": {
+     "limit": 20
+    }
+   }
+  },
+  "response": {
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"workers\":[{\"lease_id\":\"lease-9fa603eb-17e5-4837-8af7-eedd3829457b\",\"state\":\"Acquiring\",\"certainty\":\"UNKNOWN\",\"epoch\":1,\"provider\":\"aliyun\",\"resource_class\":\"elastic\",\"resource_id\":null,\"region\":\"ap-southeast-1\",\"zone\":\"ap-southeast-1d\",\"expires_at\":\"2026-11-09T15:34:29Z\",\"interruptible\":true,\"offer_id\":\"aliyun:b30e1d0d26dc474f4971e51f3ef2876b\",\"node_image_revision_id\":\"r6-entry-baked\",\"cell_id\":\"cell-e3-v063-r1\",\"cell_config_revision\":\"f539d5ddba7b0157e0de65e86c3bd46960a289e7050ca2d4b02dc6e97da00ad3\",\"created_at\":\"2026-11-09T15:29:29Z\",\"updated_at\":\"2026-11-09T15:29:36Z\"}],\"next_cursor\":null,\"has_more\":false}"
+     }
+    ],
+    "structuredContent": {
+     "workers": [
+      {
+       "lease_id": "lease-9fa603eb-17e5-4837-8af7-eedd3829457b",
+       "state": "Acquiring",
+       "certainty": "UNKNOWN",
+       "epoch": 1,
+       "provider": "aliyun",
+       "resource_class": "elastic",
+       "resource_id": null,
+       "region": "ap-southeast-1",
+       "zone": "ap-southeast-1d",
+       "expires_at": "2026-11-09T15:34:29Z",
+       "interruptible": true,
+       "offer_id": "aliyun:b30e1d0d26dc474f4971e51f3ef2876b",
+       "node_image_revision_id": "r6-entry-baked",
+       "cell_id": "cell-e3-v063-r1",
+       "cell_config_revision": "f539d5ddba7b0157e0de65e86c3bd46960a289e7050ca2d4b02dc6e97da00ad3",
+       "created_at": "2026-11-09T15:29:29Z",
+       "updated_at": "2026-11-09T15:29:36Z"
+      }
+     ],
+     "next_cursor": null,
+     "has_more": false
+    }
+   },
+   "jsonrpc": "2.0",
+   "id": 10
+  },
+  "proof": {
+   "ref": "local:mcp-step-10",
+   "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+  }
+ }
+]

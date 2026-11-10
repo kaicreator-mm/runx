@@ -1,0 +1,1 @@
+{"found":true,"state":"Bound","readiness":{"ok":false,"reason":"no handler ACK yet (worker not handler-ready)","ready":null,"kind":null,"handler_started_at":null,"heartbeat_at":null,"heartbeat_age_seconds":null,"capabilities":{}}}

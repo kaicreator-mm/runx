@@ -1,0 +1,31 @@
+{
+  "recipe_id": "a01-zcode-ubuntu2404-deb3163-node24210-x86_64-r1",
+  "ubuntu_base": {
+    "version": "24.04-release-20261105",
+    "url": "https://cloud-images.ubuntu.com/minimal/releases/noble/release-20261105/ubuntu-24.04-minimal-cloudimg-amd64.img",
+    "trusted_sha256": "406630c08b5e545fcc7209854b129d47e3af822db128c9f19336593b5a2d3fe0",
+    "publisher_key_fingerprint": "D2EB44626FDDC30B513D5BB71A5D6C4C7DB87C81",
+    "publisher_key_file": "scripts/image/trust/ubuntu-cloud-image-signing-key.asc"
+  },
+  "node": {
+    "version": "24.21.0",
+    "sha256": "fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6",
+    "checksum_source": "https://nodejs.org/dist/v24.21.0/SHASUMS256.txt"
+  },
+  "zcode": {
+    "kind": "deb",
+    "arch": "x86_64",
+    "version": "3.16.3",
+    "url": "https://cdn-zcode.z.ai/zcode/electron/releases/3.16.3/linux-x64/ZCode-3.16.3-linux-x64.deb",
+    "sha256": "128132b195977fd0a8c8a6c295cf42fe159222d7a5c5efefd8b5f00ef88ab8b6",
+    "checksum_source": "measured at verified download 2026-11-10 (publisher publishes no sidecar checksum)"
+  },
+  "qcow2_virtual_max_gib": 4,
+  "import_disk_gib": 5,
+  "agent_entry": {
+    "entry_version": "2",
+    "cell_nfs_endpoint": "172.30.0.10:/export/cell",
+    "boot_timeout_seconds": 180
+  },
+  "notes": "#847 P1-A glibc lane; official DEB headless CLI proven locally (Docker ubuntu:24.04): zcode --version 0.17.0, real DeepSeek headless run, --resume same-session recall"
+}
