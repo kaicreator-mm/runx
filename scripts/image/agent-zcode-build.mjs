@@ -473,7 +473,7 @@ export function buildPlan(input) {
           "curl -fsSLO " + shellQuote(base.url) +
           " && curl -fsSLO " + shellQuote(new URL(base.url).href.replace(/[^/]*$/, "") + "SHA256SUMS") +
           " && curl -fsSLO " + shellQuote(new URL(base.url).href.replace(/[^/]*$/, "") + "SHA256SUMS.gpg"),
-        gate: `grep ' ${baseFile}$' SHA256SUMS must equal pinned ${base.trusted_sha256} for ${baseFile}; gpg --no-default-keyring --keyring ${shellQuote(base.publisher_key_file)} --verify SHA256SUMS.gpg SHA256SUMS shows 'Good signature' and primary key fingerprint ${base.publisher_key_fingerprint} BEFORE any mutation`,
+        gate: `grep -E '[ *]${baseFile}$' SHA256SUMS must equal pinned ${base.trusted_sha256} for ${baseFile} (the publisher marks binary mode with '*'); equivalently sha256sum --ignore-missing -c SHA256SUMS reports OK; gpg --no-default-keyring --keyring ${shellQuote(base.publisher_key_file)} --verify SHA256SUMS.gpg SHA256SUMS shows 'Good signature' and primary key fingerprint ${base.publisher_key_fingerprint} BEFORE any mutation`,
       }
     : {
         id: "fetch-base",
