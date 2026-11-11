@@ -132,6 +132,12 @@ describe("M03 real CP/CLI/MCP image journal composition (#657)", () => {
     const provider = {
       createImageFromInstance: vi.fn(async () => ({ imageId: "img-real-composition" })),
       imageStatus: vi.fn(async () => "available" as const),
+      imageDetails: vi.fn(async () => ({
+        image_id: "img-real-composition",
+        platform: "linux" as const,
+        arch: "x86_64" as const,
+        system_disk_gib: 5,
+      })),
     } as unknown as Provider;
     const admin = createNodeImageAdmin({
       registry: localRegistryClient(system.cp.nodeImages),
