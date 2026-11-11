@@ -5,6 +5,10 @@
  * This runner performs only an already-claimed instance_capture from a current
  * Cell Worker lease. qualified_build is unavailable unless a dedicated trusted
  * qualification-host composition is added; it never degrades into capture.
+ * READY publication additionally requires a trusted VM fresh-boot
+ * qualification receipt: provider availability + DescribeImages metadata
+ * alone never produces a READY NodeImageRevision, because later activation
+ * or promotion is not a proof gate.
  */
 import { createHash } from "node:crypto";
 import {
@@ -63,15 +67,61 @@ export interface McpImageBuildRunner {
   stop(): void;
 }
 
+/**
+ * Immutable proof that a captured provider image was qualified through a
+ * trusted VM fresh boot with real agent/toolchain readiness facts. The
+ * receipt is bound to exactly one image-build operation, its trusted
+ * WorkerLaunchPlan revision, and one provider image identity; the runner
+ * re-verifies every binding before it allows READY publication.
+ */
+export interface ImageBuildQualificationReceipt {
+  /** Journal operation this receipt qualifies. */
+  readonly opId: string;
+  /** sha256 revision of the trusted source WorkerLaunchPlan. */
+  readonly planRevision: string;
+  readonly provider: string;
+  readonly region: string;
+  readonly providerImageId: string;
+  /** Facts observed from a real fresh VM boot of the captured image. */
+  readonly freshBoot: {
+    readonly bootedAt: string;
+    readonly kernel: string;
+    readonly containerRuntime: string;
+    readonly agentVersion: string;
+    readonly readiness: "agent_ready";
+  };
+}
+
+/**
+ * Trusted VM image-qualification capability composed by the CP owner. When
+ * absent, the runner is fail-closed: an available provider image alone never
+ * becomes a READY NodeImageRevision. No v0.6.3 composition provides this
+ * capability yet — unqualified instance_capture READY publication stays
+ * unavailable until a bounded qualification host with real fresh-boot,
+ * agent, and toolchain proof is composed.
+ */
+export interface ImageQualificationCapability {
+  qualify(input: {
+    opId: string;
+    planRevision: string;
+    provider: string;
+    region: string;
+    imageId: string;
+  }): Promise<ImageBuildQualificationReceipt | null>;
+}
+
 export function composeMcpImageBuildRunner(input: {
   system: System;
   tenant: string;
   workerOperations: WorkerOperations;
+  /** Trusted VM qualification; absent = READY publication is fail-closed. */
+  imageQualification?: ImageQualificationCapability;
   onEvent?: (event: { kind: string; opId: string; detail?: string }) => void;
   pollIntervalMs?: number;
   maxPolls?: number;
 }): McpImageBuildRunner {
   const { system, tenant, workerOperations } = input;
+  const imageQualification = input.imageQualification;
   const operations = system.cp.nodeImageOperations;
   const inFlight = new Set<string>();
   const pollIntervalMs = input.pollIntervalMs ?? IMAGE_POLL_INTERVAL_MS;
@@ -249,6 +299,43 @@ export function composeMcpImageBuildRunner(input: {
         fail(opId, token, "provider image platform, architecture, or system disk differs from the trusted source WorkerLaunchPlan");
         return;
       }
+      // Provider availability + metadata readback is necessary but NOT
+      // sufficient for READY. v0.6 forbids AVAILABLE-only publication
+      // (node-images.ts v06_qualified policy): without a trusted VM fresh-boot
+      // qualification receipt, the image must not become a READY
+      // NodeImageRevision at all — not even inactive, because later
+      // activation/promotion is not a proof gate (#858 P1). The journaled
+      // provider image identity is retained for explicit reconciliation.
+      if (imageQualification == null) {
+        markUnknown(opId, token,
+          "provider image is available and metadata-verified, but no trusted VM fresh-boot qualification capability is composed; refusing READY publication without fresh-boot/agent/toolchain proof");
+        return;
+      }
+      let receipt: ImageBuildQualificationReceipt | null = null;
+      try {
+        receipt = await imageQualification.qualify({
+          opId, planRevision: plan.planRevision,
+          provider: providerName, region, imageId,
+        });
+      } catch (error) {
+        markUnknown(opId, token, `trusted image qualification did not complete: ${safeReason(error)}`);
+        return;
+      }
+      if (stopped) return;
+      if (receipt == null) {
+        markUnknown(opId, token, "trusted image qualification produced no receipt; refusing READY publication");
+        return;
+      }
+      if (receipt.opId !== opId || receipt.planRevision !== plan.planRevision ||
+          receipt.provider !== providerName || receipt.region !== region ||
+          receipt.providerImageId !== imageId) {
+        markUnknown(opId, token, "qualification receipt is not bound to this operation, plan, or image; refusing READY publication");
+        return;
+      }
+      if (receipt.freshBoot.readiness !== "agent_ready") {
+        markUnknown(opId, token, "qualification receipt does not prove agent/toolchain readiness; refusing READY publication");
+        return;
+      }
       const revisionId = "mcp-" + createHash("sha256").update(opId, "utf8").digest("hex").slice(0, 24);
       const revision: NodeImageRevision = NodeImageRevisionSchema.parse({
         revision_id: revisionId,
@@ -257,9 +344,12 @@ export function composeMcpImageBuildRunner(input: {
         platform: details.platform,
         arch: details.arch,
         provider_metadata_verified: true,
+        kernel: receipt.freshBoot.kernel,
+        container_runtime: receipt.freshBoot.containerRuntime,
+        node_agent_version: receipt.freshBoot.agentVersion,
         system_disk_gib: details.system_disk_gib,
         images: [{ provider: providerName, region, image_id: imageId }],
-        notes: "Provider metadata verified; MCP instance capture; inactive until explicit promotion",
+        notes: `Provider metadata verified; trusted VM fresh-boot qualification receipt at ${receipt.freshBoot.bootedAt}; inactive until explicit promotion`,
       });
       try {
         operations.publishImageReady({
@@ -269,7 +359,7 @@ export function composeMcpImageBuildRunner(input: {
         markUnknown(opId, token, safeReason(error));
         return;
       }
-      event("published", opId, `revision=${revisionId}; provider image remains inactive`);
+      event("published", opId, `revision=${revisionId}; qualified by fresh-boot receipt; provider image remains inactive`);
       return;
     }
     markUnknown(opId, token, "provider image availability polling budget exhausted; image identity is retained for restart reconciliation");

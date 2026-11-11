@@ -8,10 +8,55 @@ import {
 import type { ImageBakingProvider, NodeImageRevision, Provider } from "@ecf/contracts";
 import type { LeaseRecord, WorkerOperations } from "@ecf/control-plane";
 import type { System } from "../src/compose.ts";
-import { composeMcpImageBuildRunner } from "../src/mcp-image-build-runner.ts";
+import {
+  composeMcpImageBuildRunner,
+} from "../src/mcp-image-build-runner.ts";
+import type {
+  ImageBuildQualificationReceipt,
+  ImageQualificationCapability,
+} from "../src/mcp-image-build-runner.ts";
 
 const DIGEST = `sha256:${"3f7a1c9e5b2d8f60a4c1e7b9d2f8046a5c3e1b7d9f20468a5c3e1b7d9f204680"}`;
 const NOW = "2026-11-12T00:00:00.000Z";
+
+function validReceipt(overrides: Partial<ImageBuildQualificationReceipt> = {}): ImageBuildQualificationReceipt {
+  return {
+    opId: "rop-image-1",
+    planRevision: "a".repeat(64),
+    provider: "aliyun",
+    region: "cn-home",
+    providerImageId: "img-captured",
+    freshBoot: {
+      bootedAt: NOW,
+      kernel: "6.6.0-ecf",
+      containerRuntime: "containerd://1.7.20",
+      agentVersion: "0.6.3",
+      readiness: "agent_ready",
+    },
+    ...overrides,
+  };
+}
+
+/** A qualification capability that echoes the operation binding it was asked to prove. */
+function echoQualification(
+  result: (input: {
+    opId: string; planRevision: string; provider: string; region: string; imageId: string;
+  }) => Promise<ImageBuildQualificationReceipt | null>,
+): ImageQualificationCapability {
+  return { qualify: vi.fn(result) };
+}
+
+function boundReceipt(input: {
+  opId: string; planRevision: string; provider: string; region: string; imageId: string;
+}): ImageBuildQualificationReceipt {
+  return validReceipt({
+    opId: input.opId,
+    planRevision: input.planRevision,
+    provider: input.provider,
+    region: input.region,
+    providerImageId: input.imageId,
+  });
+}
 
 function makeRig(options: {
   status?: "PENDING" | "RUNNING" | "OUTCOME_UNKNOWN";
@@ -22,6 +67,8 @@ function makeRig(options: {
   leaseExpiresAt?: string;
   buildProvider?: string;
   buildRegion?: string;
+  /** Trusted VM qualification capability; absent = fail-closed READY gate. */
+  qualification?: ImageQualificationCapability;
   sourceImageDetails?: {
     image_id: string; platform: "linux" | "windows" | null;
     arch: "x86_64" | "arm64" | null; system_disk_gib: number | null;
@@ -140,8 +187,16 @@ function makeRig(options: {
       if (input.sourcePlanRevision !== undefined) operation.output.source_plan_revision = input.sourcePlanRevision;
       return operation;
     }),
-    markImageBuildOutcomeUnknown: vi.fn(() => { operation.status = "OUTCOME_UNKNOWN"; return operation; }),
-    failImageBuild: vi.fn(() => { operation.status = "FAILED"; return operation; }),
+    markImageBuildOutcomeUnknown: vi.fn((input: { reason: string }) => {
+      operation.status = "OUTCOME_UNKNOWN";
+      operation.error = input.reason;
+      return operation;
+    }),
+    failImageBuild: vi.fn((input: { reason: string }) => {
+      operation.status = "FAILED";
+      operation.error = input.reason;
+      return operation;
+    }),
     publishImageReady: vi.fn((input: { revision: NodeImageRevision; activate: boolean }) => {
       operation.status = "SUCCEEDED";
       published = input.revision;
@@ -202,6 +257,7 @@ function makeRig(options: {
     system,
     tenant: "tenant-1",
     workerOperations,
+    ...(options.qualification != null ? { imageQualification: options.qualification } : {}),
     pollIntervalMs: 0,
     maxPolls: 2,
   });
@@ -210,10 +266,10 @@ function makeRig(options: {
 }
 
 describe("CP-owned MCP image build runner (#858)", () => {
-  it("captures only a current ready Worker and atomically publishes an inactive provider-verified revision", async () => {
+  it("captures a current ready Worker but refuses READY when no trusted VM qualification capability is composed", async () => {
     const x = makeRig();
     x.runner.schedule(x.operation.op_id);
-    await vi.waitFor(() => expect(x.operation.status).toBe("SUCCEEDED"));
+    await vi.waitFor(() => expect(x.operation.status).toBe("OUTCOME_UNKNOWN"));
 
     expect(x.workerOperations.listWorkers).toHaveBeenCalledWith({ tenant: "tenant-1", limit: 100, cursor: null });
     expect(x.provider.observe).toHaveBeenCalledTimes(1);
@@ -221,17 +277,121 @@ describe("CP-owned MCP image build runner (#858)", () => {
       region: "cn-home", instanceId: "i-worker-1", name: "captured-worker-image",
     });
     expect(x.operations.recordImageBuildProviderResult).toHaveBeenCalledTimes(2);
+    // AVAILABLE-only publication is forbidden: no READY revision, no
+    // activation, nothing a later promotion could turn into a worker image.
+    expect(x.operations.publishImageReady).not.toHaveBeenCalled();
+    expect(x.published).toBeNull();
+    expect(x.activated).toBeNull();
+    // The provider image identity stays journaled for explicit reconciliation.
     expect(x.operation.output).toMatchObject({
       image_id: "img-captured",
       instance_id: "i-worker-1",
       source_lease_id: "lease-worker-1",
       source_plan_revision: x.plan.planRevision,
     });
+    expect(x.operation.error).toMatch(/no trusted VM fresh-boot qualification capability is composed/);
+  });
+
+  it("publishes an inactive revision only after a trusted fresh-boot qualification receipt bound to the operation", async () => {
+    const qualification = echoQualification(async (input) => boundReceipt(input));
+    const x = makeRig({ qualification });
+    x.runner.schedule(x.operation.op_id);
+    await vi.waitFor(() => expect(x.operation.status).toBe("SUCCEEDED"));
+
+    expect(qualification.qualify).toHaveBeenCalledWith({
+      opId: "rop-image-1",
+      planRevision: x.plan.planRevision,
+      provider: "aliyun",
+      region: "cn-home",
+      imageId: "img-captured",
+    });
     expect(x.published).toMatchObject({
       platform: "linux",
       arch: "x86_64",
       provider_metadata_verified: true,
+      kernel: "6.6.0-ecf",
+      container_runtime: "containerd://1.7.20",
+      node_agent_version: "0.6.3",
       system_disk_gib: 20,
+      images: [{ provider: "aliyun", region: "cn-home", image_id: "img-captured" }],
+    });
+    expect(x.activated).toBe(false);
+  });
+
+  it.each([
+    {
+      label: "the qualification capability returns no receipt",
+      make: () => echoQualification(async () => null),
+      reason: /produced no receipt/,
+    },
+    {
+      label: "the qualification capability throws",
+      make: () => echoQualification(async () => { throw new Error("qualification host unreachable"); }),
+      reason: /qualification did not complete/,
+    },
+    {
+      label: "the receipt is bound to a different image",
+      make: () => echoQualification(async (input) => boundReceipt({ ...input, imageId: "img-other" })),
+      reason: /not bound to this operation, plan, or image/,
+    },
+    {
+      label: "the receipt is bound to a different WorkerLaunchPlan revision",
+      make: () => echoQualification(async (input) => boundReceipt({ ...input, planRevision: "b".repeat(64) })),
+      reason: /not bound to this operation, plan, or image/,
+    },
+    {
+      label: "the receipt does not prove agent readiness",
+      make: () => echoQualification(async (input) => ({
+        ...boundReceipt(input),
+        freshBoot: { ...boundReceipt(input).freshBoot, readiness: "boot_only" as never },
+      })),
+      reason: /does not prove agent\/toolchain readiness/,
+    },
+  ])("refuses READY and never publishes when $label", async ({ make, reason }) => {
+    const x = makeRig({ qualification: make() });
+    x.runner.schedule(x.operation.op_id);
+    await vi.waitFor(() => expect(x.operation.status).toBe("OUTCOME_UNKNOWN"));
+    expect(x.operations.publishImageReady).not.toHaveBeenCalled();
+    expect(x.published).toBeNull();
+    expect(x.operation.error).toMatch(reason);
+  });
+
+  it("restart reconciliation of a recorded provider image id still refuses READY without qualification", async () => {
+    const x = makeRig({
+      status: "OUTCOME_UNKNOWN",
+      output: {
+        image_id: "img-captured",
+        instance_id: "i-worker-1",
+        source_lease_id: "lease-worker-1",
+        source_plan_revision: "replace-with-plan",
+      },
+    });
+    x.operation.output!.source_plan_revision = x.plan.planRevision;
+    x.runner.schedule(x.operation.op_id);
+    await vi.waitFor(() => expect(x.operation.status).toBe("OUTCOME_UNKNOWN"));
+    expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
+    expect(x.provider.imageStatus).toHaveBeenCalledWith({ region: "cn-home", imageId: "img-captured" });
+    expect(x.operations.publishImageReady).not.toHaveBeenCalled();
+  });
+
+  it("restart reconciliation publishes a receipt-qualified revision without a second CreateImage", async () => {
+    const x = makeRig({
+      status: "OUTCOME_UNKNOWN",
+      output: {
+        image_id: "img-captured",
+        instance_id: "i-worker-1",
+        source_lease_id: "lease-worker-1",
+        source_plan_revision: "replace-with-plan",
+      },
+      qualification: echoQualification(async (input) => boundReceipt(input)),
+    });
+    x.operation.output!.source_plan_revision = x.plan.planRevision;
+    x.runner.schedule(x.operation.op_id);
+    await vi.waitFor(() => expect(x.operation.status).toBe("SUCCEEDED"));
+    expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
+    expect(x.published).toMatchObject({
+      kernel: "6.6.0-ecf",
+      node_agent_version: "0.6.3",
       images: [{ provider: "aliyun", region: "cn-home", image_id: "img-captured" }],
     });
     expect(x.activated).toBe(false);
@@ -250,24 +410,6 @@ describe("CP-owned MCP image build runner (#858)", () => {
     await vi.waitFor(() => expect(x.operation.status).toBe("OUTCOME_UNKNOWN"));
     expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
     expect(x.operations.markImageBuildOutcomeUnknown).toHaveBeenCalledTimes(1);
-  });
-
-  it("restart reconciles a recorded provider image id without issuing CreateImage again", async () => {
-    const x = makeRig({
-      status: "OUTCOME_UNKNOWN",
-      output: {
-        image_id: "img-captured",
-        instance_id: "i-worker-1",
-        source_lease_id: "lease-worker-1",
-        source_plan_revision: "replace-with-plan",
-      },
-    });
-    x.operation.output!.source_plan_revision = x.plan.planRevision;
-    x.runner.schedule(x.operation.op_id);
-    await vi.waitFor(() => expect(x.operation.status).toBe("SUCCEEDED"));
-    expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
-    expect(x.provider.imageStatus).toHaveBeenCalledWith({ region: "cn-home", imageId: "img-captured" });
-    expect(x.activated).toBe(false);
   });
 
   it("fails closed for a non-Active source Worker before provider mutation", async () => {
@@ -325,7 +467,7 @@ describe("CP-owned MCP image build runner (#858)", () => {
   });
 
   it("preserves the winning runner's RUNNING journal row after a second dispatcher loses the PENDING CAS", async () => {
-    const x = makeRig();
+    const x = makeRig({ qualification: echoQualification(async (input) => boundReceipt(input)) });
     let observed = 0;
     let releaseObserved = () => {};
     const bothObserved = new Promise<void>((resolve) => {
@@ -344,10 +486,12 @@ describe("CP-owned MCP image build runner (#858)", () => {
       x.operation.status = "RUNNING";
       return x.operation;
     });
+    const qualification = echoQualification(async (input) => boundReceipt(input));
     const competingRunner = composeMcpImageBuildRunner({
       system: x.system,
       tenant: "tenant-1",
       workerOperations: x.workerOperations,
+      imageQualification: qualification,
       pollIntervalMs: 0,
       maxPolls: 2,
     });
@@ -359,6 +503,7 @@ describe("CP-owned MCP image build runner (#858)", () => {
     expect(x.provider.createImageFromInstance).toHaveBeenCalledTimes(1);
     expect(x.operations.failImageBuild).not.toHaveBeenCalled();
     expect(x.operations.publishImageReady).toHaveBeenCalledTimes(1);
+    expect(x.published).toMatchObject({ kernel: "6.6.0-ecf" });
   });
 
   it("never downgrades qualified_build into instance_capture", async () => {
