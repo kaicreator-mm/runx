@@ -97,6 +97,8 @@ export const NodeImageRevisionSchema = z.object({
   /** Provider-read OS family and CPU architecture; absent on legacy revisions. */
   platform: z.enum(["linux", "windows"]).optional(),
   arch: ArchSchema.optional(),
+  /** Set only after a provider DescribeImages readback was validated. */
+  provider_metadata_verified: z.boolean().optional(),
   system_disk_gib: z.number().positive().default(NODE_IMAGE_SYSTEM_DISK_TARGET_GIB),
   /** Per-provider/region image ids produced by this build. */
   images: z.array(NodeImageEntrySchema).default([]),
