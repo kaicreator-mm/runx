@@ -259,7 +259,7 @@ export class LeaseManager {
         !billingAllowed ||
         offer.vcpu < plan.resources.cpuCount ||
         offer.memory_gib < plan.resources.memoryGib ||
-        offer.arch !== "x86_64" ||
+        offer.arch !== plan.arch ||
         offer.isolation !== "vm" ||
         offer.provider !== plan.backend ||
         offer.provider !== lease.provider ||
