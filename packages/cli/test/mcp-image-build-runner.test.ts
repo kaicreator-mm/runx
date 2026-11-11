@@ -18,6 +18,19 @@ function makeRig(options: {
   output?: Record<string, unknown> | null;
   buildKind?: "instance_capture" | "qualified_build";
   workerState?: string;
+  leaseTenant?: string;
+  leaseExpiresAt?: string;
+  buildProvider?: string;
+  buildRegion?: string;
+  sourceImageDetails?: {
+    image_id: string; platform: "linux" | "windows" | null;
+    arch: "x86_64" | "arm64" | null; system_disk_gib: number | null;
+  } | null;
+  capturedImageDetails?: {
+    image_id: string; platform: "linux" | "windows" | null;
+    arch: "x86_64" | "arm64" | null; system_disk_gib: number | null;
+  } | null;
+  createImageError?: Error;
 } = {}) {
   const profile = CellProfileSchema.parse({
     cellId: "cell-1",
@@ -44,7 +57,7 @@ function makeRig(options: {
   const lease = {
     ...ComputeLeaseSchema.parse({
       lease_id: "lease-worker-1",
-      tenant: "tenant-1",
+      tenant: options.leaseTenant ?? "tenant-1",
       epoch: 1,
       provider: "aliyun",
       account: "account-1",
@@ -56,7 +69,7 @@ function makeRig(options: {
       isolation: "vm",
       enforcement: "both",
       billing: "spot",
-      expires_at: "2099-01-01T00:00:00.000Z",
+      expires_at: options.leaseExpiresAt ?? "2099-01-01T00:00:00.000Z",
       idle_until: null,
       interruptible: true,
       idempotency_key: "worker-request-1",
@@ -97,8 +110,8 @@ function makeRig(options: {
     input_fingerprint: "a".repeat(64),
     operation_token: "token-image-1",
     input: {
-      provider: "aliyun",
-      region: "cn-home",
+      provider: options.buildProvider ?? "aliyun",
+      region: options.buildRegion ?? "cn-home",
       build_kind: options.buildKind ?? "instance_capture",
       image_name: "captured-worker-image",
       instance_id: "i-worker-1",
@@ -144,14 +157,21 @@ function makeRig(options: {
     listOffers: vi.fn(async () => []),
     checkStock: vi.fn(async () => true),
     observe: vi.fn(async () => ({ status: "running", observed_at: NOW })),
-    createImageFromInstance: vi.fn(async () => ({ imageId: "img-captured" })),
+    createImageFromInstance: vi.fn(async () => {
+      if (options.createImageError != null) throw options.createImageError;
+      return { imageId: "img-captured" };
+    }),
     imageStatus: vi.fn(async () => "available" as const),
-    imageDetails: vi.fn(async ({ imageId }: { region: string; imageId: string }) => ({
-      image_id: imageId,
-      platform: "linux" as const,
-      arch: "x86_64" as const,
-      system_disk_gib: 20,
-    })),
+    imageDetails: vi.fn(async ({ imageId }: { region: string; imageId: string }) => {
+      if (imageId === "img-base") {
+        return options.sourceImageDetails === undefined
+          ? { image_id: imageId, platform: "linux" as const, arch: "x86_64" as const, system_disk_gib: 20 }
+          : options.sourceImageDetails;
+      }
+      return options.capturedImageDetails === undefined
+        ? { image_id: imageId, platform: "linux" as const, arch: "x86_64" as const, system_disk_gib: 20 }
+        : options.capturedImageDetails;
+    }),
   } as unknown as Provider & ImageBakingProvider;
 
   const system = {
@@ -255,6 +275,53 @@ describe("CP-owned MCP image build runner (#858)", () => {
     x.runner.schedule(x.operation.op_id);
     await vi.waitFor(() => expect(x.operation.status).toBe("FAILED"));
     expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
+  });
+
+
+  it("rejects a caller journal row whose provider or region differs from the frozen Cell", async () => {
+    for (const overrides of [{ buildProvider: "tencent" }, { buildRegion: "cn-away" }]) {
+      const x = makeRig(overrides);
+      x.runner.schedule(x.operation.op_id);
+      await vi.waitFor(() => expect(x.operation.status).toBe("FAILED"));
+      expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
+    }
+  });
+
+  it("rejects foreign and expired source leases before provider mutation", async () => {
+    for (const overrides of [
+      { leaseTenant: "tenant-foreign" },
+      { leaseExpiresAt: "2020-01-01T00:00:00.000Z" },
+    ]) {
+      const x = makeRig(overrides);
+      x.runner.schedule(x.operation.op_id);
+      await vi.waitFor(() => expect(x.operation.status).toBe("FAILED"));
+      expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
+    }
+  });
+
+  it("requires provider readback of source and captured image metadata before READY", async () => {
+    const sourceUnknown = makeRig({
+      sourceImageDetails: { image_id: "img-base", platform: null, arch: null, system_disk_gib: null },
+    });
+    sourceUnknown.runner.schedule(sourceUnknown.operation.op_id);
+    await vi.waitFor(() => expect(sourceUnknown.operation.status).toBe("FAILED"));
+    expect(sourceUnknown.provider.createImageFromInstance).not.toHaveBeenCalled();
+
+    const capturedUnknown = makeRig({ capturedImageDetails: null });
+    capturedUnknown.runner.schedule(capturedUnknown.operation.op_id);
+    await vi.waitFor(() => expect(capturedUnknown.operation.status).toBe("FAILED"));
+    expect(capturedUnknown.provider.createImageFromInstance).toHaveBeenCalledTimes(1);
+    expect(capturedUnknown.operations.publishImageReady).not.toHaveBeenCalled();
+  });
+
+  it("records OUTCOME_UNKNOWN after an ambiguous CreateImage and never retries it", async () => {
+    const x = makeRig({ createImageError: new Error("connection lost after request dispatch") });
+    x.runner.schedule(x.operation.op_id);
+    await vi.waitFor(() => expect(x.operation.status).toBe("OUTCOME_UNKNOWN"));
+    x.runner.schedule(x.operation.op_id);
+    await Promise.resolve();
+    expect(x.provider.createImageFromInstance).toHaveBeenCalledTimes(1);
+    expect(x.operations.publishImageReady).not.toHaveBeenCalled();
   });
 
   it("never downgrades qualified_build into instance_capture", async () => {
