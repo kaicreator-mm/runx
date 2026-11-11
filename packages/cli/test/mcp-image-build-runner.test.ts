@@ -266,30 +266,23 @@ function makeRig(options: {
 }
 
 describe("CP-owned MCP image build runner (#858)", () => {
-  it("captures a current ready Worker but refuses READY when no trusted VM qualification capability is composed", async () => {
+  it("rejects an unqualifiable capture before any Provider image or journal side effect", async () => {
     const x = makeRig();
     x.runner.schedule(x.operation.op_id);
-    await vi.waitFor(() => expect(x.operation.status).toBe("OUTCOME_UNKNOWN"));
+    await vi.waitFor(() => expect(x.operation.status).toBe("FAILED"));
 
-    expect(x.workerOperations.listWorkers).toHaveBeenCalledWith({ tenant: "tenant-1", limit: 100, cursor: null });
-    expect(x.provider.observe).toHaveBeenCalledTimes(1);
-    expect(x.provider.createImageFromInstance).toHaveBeenCalledWith({
-      region: "cn-home", instanceId: "i-worker-1", name: "captured-worker-image",
-    });
-    expect(x.operations.recordImageBuildProviderResult).toHaveBeenCalledTimes(2);
-    // AVAILABLE-only publication is forbidden: no READY revision, no
-    // activation, nothing a later promotion could turn into a worker image.
+    // No CP-qualified fresh-boot verifier is composed on the real MCP facade.
+    // An accepted image request must not incur storage cost for an image that
+    // can never become READY or be selected by a Worker.
+    expect(x.workerOperations.listWorkers).not.toHaveBeenCalled();
+    expect(x.provider.observe).not.toHaveBeenCalled();
+    expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
+    expect(x.operations.recordImageBuildProviderResult).not.toHaveBeenCalled();
     expect(x.operations.publishImageReady).not.toHaveBeenCalled();
     expect(x.published).toBeNull();
     expect(x.activated).toBeNull();
-    // The provider image identity stays journaled for explicit reconciliation.
-    expect(x.operation.output).toMatchObject({
-      image_id: "img-captured",
-      instance_id: "i-worker-1",
-      source_lease_id: "lease-worker-1",
-      source_plan_revision: x.plan.planRevision,
-    });
-    expect(x.operation.error).toMatch(/no trusted VM fresh-boot qualification capability is composed/);
+    expect(x.operation.output).toBeNull();
+    expect(x.operation.error).toMatch(/qualification is not composed; refusing provider CreateImage/);
   });
 
   it("publishes an inactive revision only after a trusted fresh-boot qualification receipt bound to the operation", async () => {
@@ -413,7 +406,7 @@ describe("CP-owned MCP image build runner (#858)", () => {
   });
 
   it("fails closed for a non-Active source Worker before provider mutation", async () => {
-    const x = makeRig({ workerState: "Bound" });
+    const x = makeRig({ workerState: "Bound", qualification: echoQualification(async (input) => boundReceipt(input)) });
     x.runner.schedule(x.operation.op_id);
     await vi.waitFor(() => expect(x.operation.status).toBe("FAILED"));
     expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
@@ -434,7 +427,7 @@ describe("CP-owned MCP image build runner (#858)", () => {
       { leaseTenant: "tenant-foreign" },
       { leaseExpiresAt: "2020-01-01T00:00:00.000Z" },
     ]) {
-      const x = makeRig(overrides);
+      const x = makeRig({ ...overrides, qualification: echoQualification(async (input) => boundReceipt(input)) });
       x.runner.schedule(x.operation.op_id);
       await vi.waitFor(() => expect(x.operation.status).toBe("FAILED"));
       expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
@@ -443,13 +436,17 @@ describe("CP-owned MCP image build runner (#858)", () => {
 
   it("requires provider readback of source and captured image metadata before READY", async () => {
     const sourceUnknown = makeRig({
+      qualification: echoQualification(async (input) => boundReceipt(input)),
       sourceImageDetails: { image_id: "img-base", platform: null, arch: null, system_disk_gib: null },
     });
     sourceUnknown.runner.schedule(sourceUnknown.operation.op_id);
     await vi.waitFor(() => expect(sourceUnknown.operation.status).toBe("FAILED"));
     expect(sourceUnknown.provider.createImageFromInstance).not.toHaveBeenCalled();
 
-    const capturedUnknown = makeRig({ capturedImageDetails: null });
+    const capturedUnknown = makeRig({
+      capturedImageDetails: null,
+      qualification: echoQualification(async (input) => boundReceipt(input)),
+    });
     capturedUnknown.runner.schedule(capturedUnknown.operation.op_id);
     await vi.waitFor(() => expect(capturedUnknown.operation.status).toBe("FAILED"));
     expect(capturedUnknown.provider.createImageFromInstance).toHaveBeenCalledTimes(1);
@@ -457,7 +454,10 @@ describe("CP-owned MCP image build runner (#858)", () => {
   });
 
   it("records OUTCOME_UNKNOWN after an ambiguous CreateImage and never retries it", async () => {
-    const x = makeRig({ createImageError: new Error("connection lost after request dispatch") });
+    const x = makeRig({
+      createImageError: new Error("connection lost after request dispatch"),
+      qualification: echoQualification(async (input) => boundReceipt(input)),
+    });
     x.runner.schedule(x.operation.op_id);
     await vi.waitFor(() => expect(x.operation.status).toBe("OUTCOME_UNKNOWN"));
     x.runner.schedule(x.operation.op_id);

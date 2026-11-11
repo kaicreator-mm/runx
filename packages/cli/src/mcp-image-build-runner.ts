@@ -399,6 +399,17 @@ export function composeMcpImageBuildRunner(input: {
       return;
     }
     const output = isRecord(current.output) ? current.output as OperationOutput : {};
+    // No serving v0.6.3 composition supplies imageQualification today.
+    // Fail a *new* capture before the paid Provider CreateImage side effect:
+    // otherwise each request would create an unusable image, then report
+    // OUTCOME_UNKNOWN and leave an artifact requiring reconciliation.
+    // Previously issued images MUST retain their existing restart/UNKNOWN path.
+    if (current.status === "PENDING" && imageQualification == null &&
+        (typeof output.image_id !== "string" || output.image_id.trim() === "")) {
+      fail(opId, token,
+        "trusted VM fresh-boot qualification is not composed; refusing provider CreateImage before side effect");
+      return;
+    }
     if (typeof output.image_id === "string" && output.image_id.trim() !== "") {
       // A restart may poll an already-recorded provider identity, but it may
       // never issue a second CreateImage.
