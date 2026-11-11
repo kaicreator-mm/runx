@@ -98,7 +98,6 @@ export async function run(
   } finally {
     imageBuildRunner?.stop();
     try {
-      facadeRunner?.stop();
       await handle?.close();
     } finally {
       // Closing the real CP releases handles only; persisted operations and
