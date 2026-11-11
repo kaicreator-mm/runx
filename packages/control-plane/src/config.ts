@@ -393,6 +393,19 @@ export class NodeImageRegistry {
       throw new EcfError("conflict", `node image revision ${revision.revision_id} is already registered with different content`);
     }
     this.persistence?.register(revision, activate);
+    this.adoptPublished(revision, activate);
+  }
+
+  /**
+   * Update this process-local projection after NodeImageOperations has already
+   * committed the revision and journal SUCCEEDED in one Store transaction.
+   * Deliberately skips persistence: the durable write has already happened.
+   */
+  adoptPublished(revision: NodeImageRevision, activate = false): void {
+    const existing = this.revisions.find((r) => r.revision_id === revision.revision_id);
+    if (existing && canonicalNodeImageJson(existing) !== canonicalNodeImageJson(revision)) {
+      throw new EcfError("conflict", `node image revision ${revision.revision_id} is already registered with different content`);
+    }
     if (!existing) {
       this.revisions.push(revision);
       this.revisions.sort(compareNodeImageRevisions);
