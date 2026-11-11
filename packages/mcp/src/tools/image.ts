@@ -67,6 +67,13 @@ export function createImageOperationTools(
         "the same key with identical input replays the existing operation, different input is a conflict.",
       inputSchema: {
         request_key: z.string().min(1).max(256),
+        // These are server-composed authority facts, never MCP caller inputs.
+        provider: z.never().optional(),
+        region: z.never().optional(),
+        tenant: z.never().optional(),
+        effective_tenant: z.never().optional(),
+        cell_id: z.never().optional(),
+        deployment_id: z.never().optional(),
         image_name: z.string().min(1).max(256).optional(),
         instance_id: z.string().min(1).max(256).optional(),
         build_kind: z.enum(["qualified_build", "instance_capture"]),
