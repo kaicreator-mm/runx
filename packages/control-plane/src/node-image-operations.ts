@@ -179,7 +179,12 @@ export class NodeImageOperations {
    * same value, but a different provider image/instance identity conflicts.
    */
   recordImageBuildProviderResult(
-    input: ImageBuildGuardInput & { imageId?: string; instanceId?: string },
+    input: ImageBuildGuardInput & {
+      imageId?: string;
+      instanceId?: string;
+      leaseId?: string;
+      sourcePlanRevision?: string;
+    },
   ): ResourceOperationRecord {
     const output: Record<string, unknown> = {};
     if (input.imageId !== undefined) {
@@ -190,8 +195,18 @@ export class NodeImageOperations {
       if (input.instanceId.trim() === "") throw new EcfError("validation", "provider instance id must be non-empty");
       output.instance_id = input.instanceId;
     }
+    if (input.leaseId !== undefined) {
+      if (input.leaseId.trim() === "") throw new EcfError("validation", "source lease id must be non-empty");
+      output.source_lease_id = input.leaseId;
+    }
+    if (input.sourcePlanRevision !== undefined) {
+      if (!/^[0-9a-f]{64}$/.test(input.sourcePlanRevision)) {
+        throw new EcfError("validation", "source WorkerLaunchPlan revision must be sha256");
+      }
+      output.source_plan_revision = input.sourcePlanRevision;
+    }
     if (Object.keys(output).length === 0) {
-      throw new EcfError("validation", "provider result must include an image or instance identity");
+      throw new EcfError("validation", "image build result must include a source or provider identity");
     }
     const current = this.requireOperation(input);
     if (current.status !== "RUNNING") {
