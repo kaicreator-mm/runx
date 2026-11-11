@@ -188,7 +188,7 @@ export interface CvmClientLike {
   /** Optional: admin-initiated node-image baking (CreateImage from an instance). */
   CreateImage?(params: { InstanceId: string; ImageName: string; ImageDescription?: string }): Promise<{ ImageId?: string; RequestId?: string }>;
   /** Optional: poll a custom image's state (ImageState: CREATING/NORMAL/CREATEFAILED). */
-  DescribeImages?(params: { Filters?: CvmFilter[] }): Promise<{ TotalCount?: number; ImageSet?: { ImageId?: string; ImageState?: string }[]; RequestId?: string }>;
+  DescribeImages?(params: { Filters?: CvmFilter[] }): Promise<{ TotalCount?: number; ImageSet?: { ImageId?: string; ImageState?: string; Architecture?: string; OsType?: string; OsName?: string; Platform?: string; ImageSize?: number }[]; RequestId?: string }>;
   /** Optional: break-glass SSH keypair import (§10.1). */
   ImportKeyPair?(params: { KeyName: string; ProjectId: number; PublicKey: string }): Promise<{ KeyId?: string; RequestId?: string }>;
   DescribeKeyPairs?(params: { Filters?: CvmFilter[] }): Promise<{ TotalCount?: number; KeyPairSet?: { KeyId?: string; KeyName?: string }[]; RequestId?: string }>;
