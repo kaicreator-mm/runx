@@ -17,6 +17,8 @@ import {
 } from "@ecf/mcp";
 import type { ImageOperationsPort, WorkerOperationsPort } from "@ecf/mcp";
 import type { System } from "./compose.ts";
+import { composeMcpImageBuildRunner } from "./mcp-image-build-runner.ts";
+import type { McpImageBuildRunner } from "./mcp-image-build-runner.ts";
 import { composeM02McpTools } from "./mcp-composition.ts";
 import {
   composeWorkerSshGateway,
@@ -36,6 +38,7 @@ export interface McpFacadeComposition {
   tools: ReturnType<typeof composeM02McpTools>;
   workerSshEnabled: boolean;
   workerSshStatus: string;
+  imageBuildRunner: McpImageBuildRunner;
 }
 
 /** Structural port-injection surface (mirrors the standalone command's
@@ -57,14 +60,24 @@ export function composeMcpFacadeTools(
   trustedPorts?: McpFacadeTrustedPorts | null,
 ): McpFacadeComposition {
   const imageOperations: ImageOperationsPort = system.cp.nodeImageOperations;
-  const imageTools = createImageOperationTools(imageOperations, tenant);
-  const workerOperations: WorkerOperationsPort = new WorkerOperations({
+  const workerOperations = new WorkerOperations({
     store: system.cp.store,
     leases: system.cp.leases,
     offerEngine: system.offerEngine,
     config: system.cp.config,
     nodeImages: system.cp.nodeImages,
     ...(system.cp.agentBoot != null ? { agentBoot: system.cp.agentBoot } : {}),
+  });
+  const imageBuildRunner = composeMcpImageBuildRunner({
+    system,
+    tenant,
+    workerOperations,
+  });
+  const effectiveCell = system.effectiveCell?.profile;
+  const imageTools = createImageOperationTools(imageOperations, tenant, {
+    provider: effectiveCell?.provider ?? "",
+    region: effectiveCell?.topology.region ?? "",
+    schedule: imageBuildRunner.schedule,
   });
   const workerTools = createWorkerOperationTools(workerOperations, tenant);
   // A03: the task journal service binds to the SAME WorkerOperations lease
@@ -107,6 +120,7 @@ export function composeMcpFacadeTools(
     workerSshStatus: workerSshEnabled
       ? `enabled (heartbeat-serving CP; operator Gateway ${sshGatewayEnv.config.id})`
       : "registered, typed-unavailable",
+    imageBuildRunner,
   };
 }
 
