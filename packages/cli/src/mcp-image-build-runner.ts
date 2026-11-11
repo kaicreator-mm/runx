@@ -14,7 +14,7 @@ import {
   sanitizeErrorText,
 } from "@ecf/contracts";
 import type { ImageBakingProvider, NodeImageRevision, Provider } from "@ecf/contracts";
-import type { WorkerOperations } from "@ecf/control-plane";
+import type { WorkerOperations, LeaseRecord } from "@ecf/control-plane";
 import type { System } from "./compose.ts";
 
 const IMAGE_POLL_INTERVAL_MS = 10_000;
@@ -190,7 +190,7 @@ export function composeMcpImageBuildRunner(input: {
       cursor = page.next_cursor;
       if (cursor == null) throw new EcfError("internal", "Worker lease pagination lost its continuation cursor");
       if (pageNumber + 1 === WORKER_LOOKUP_MAX_PAGES) {
-        throw new EcfError("unavailable", "source Worker lookup exceeded its bounded page budget");
+        throw new EcfError("no_capacity", "source Worker lookup exceeded its bounded page budget");
       }
     }
     if (match == null) throw new EcfError("not_found", "instance_id is not owned by a current Worker lease in this tenant");
@@ -346,7 +346,7 @@ export function composeMcpImageBuildRunner(input: {
       }
       const sourceDetails = await provider.imageDetails({
         region: cell.topology.region,
-        imageId: lease.node_image.provider_image_id,
+        imageId: lease.node_image.provider_image_id as string,
       });
       if (sourceDetails == null || sourceDetails.image_id !== lease.node_image.provider_image_id ||
           sourceDetails.platform !== plan.platform || sourceDetails.arch !== plan.arch ||
