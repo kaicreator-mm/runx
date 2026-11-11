@@ -94,6 +94,9 @@ export const NodeImageRevisionSchema = z.object({
   kernel: z.string().default(""),
   container_runtime: z.string().default(""),
   node_agent_version: z.string().default(""),
+  /** Provider-read OS family and CPU architecture; absent on legacy revisions. */
+  platform: z.enum(["linux", "windows"]).optional(),
+  arch: ArchSchema.optional(),
   system_disk_gib: z.number().positive().default(NODE_IMAGE_SYSTEM_DISK_TARGET_GIB),
   /** Per-provider/region image ids produced by this build. */
   images: z.array(NodeImageEntrySchema).default([]),
