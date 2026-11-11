@@ -281,6 +281,10 @@ export class NodeImageOperations {
       activate: input.activate,
       updatedAt: input.updatedAt ?? this.clock(),
     });
+    // SQLite has atomically committed both the revision and terminal journal
+    // row. Bring the scheduler's in-process registry projection into sync
+    // without issuing a second durable write.
+    this.registry?.adoptPublished(input.revision, input.activate);
     return { operation: result.operation, activated: input.activate };
   }
 
