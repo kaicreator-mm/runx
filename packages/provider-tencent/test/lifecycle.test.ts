@@ -31,6 +31,49 @@ function makeLifecycle(client: ReturnType<typeof makeMockClient>, sleeps: number
   return { lc, warnings };
 }
 
+describe("image metadata readback", () => {
+  it("normalizes Tencent OS, architecture and system image size from the exact image id", async () => {
+    const client = makeMockClient();
+    client.DescribeImages.mockResolvedValueOnce({
+      TotalCount: 1,
+      ImageSet: [{
+        ImageId: "img-details-1",
+        ImageState: "NORMAL",
+        OsType: "LINUX",
+        OsName: "Ubuntu 22.04",
+        Platform: "Ubuntu",
+        Architecture: "x86_64",
+        ImageSize: 50,
+      }],
+    });
+    const { lc } = makeLifecycle(client);
+    await expect(lc.imageDetails({ region: "ap-guangzhou", imageId: "img-details-1" })).resolves.toEqual({
+      image_id: "img-details-1",
+      platform: "linux",
+      arch: "x86_64",
+      system_disk_gib: 50,
+    });
+    expect(client.DescribeImages).toHaveBeenCalledWith({
+      Filters: [{ Name: "image-id", Values: ["img-details-1"] }],
+    });
+  });
+
+  it("does not invent OS/architecture/disk facts when provider metadata is incomplete", async () => {
+    const client = makeMockClient();
+    client.DescribeImages.mockResolvedValueOnce({
+      TotalCount: 1,
+      ImageSet: [{ ImageId: "img-incomplete", ImageState: "NORMAL", OsName: "unknown" }],
+    });
+    const { lc } = makeLifecycle(client);
+    await expect(lc.imageDetails({ region: "ap-guangzhou", imageId: "img-incomplete" })).resolves.toEqual({
+      image_id: "img-incomplete",
+      platform: null,
+      arch: null,
+      system_disk_gib: null,
+    });
+  });
+});
+
 describe("acquire", () => {
   it("sends deterministic ClientToken = leaseAcquireToken and full private-worker params", async () => {
     const client = makeMockClient();
