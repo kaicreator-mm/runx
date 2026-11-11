@@ -47,6 +47,7 @@ import type {
   SshOpenSshInput,
   SshOpenSshResult,
   Timestamp,
+  ProviderImageDetails,
 } from "@ecf/contracts";
 import {
   errorCodeMatches,
@@ -637,6 +638,36 @@ export class TencentLifecycle implements ProviderLifecycle {
       return "unknown";
     } catch {
       return "unknown";
+    }
+  }
+
+  async imageDetails(input: { region: string; imageId: string }): Promise<ProviderImageDetails | null> {
+    const client = await this.factory(input.region);
+    if (!client.DescribeImages) return null;
+    try {
+      const resp = await client.DescribeImages({ Filters: [{ Name: "image-id", Values: [input.imageId] }] });
+      const image = resp.ImageSet?.find((item) => item.ImageId === input.imageId);
+      if (!image) return null;
+      const osType = image.OsType?.toLowerCase() ?? "";
+      const osLabel = (image.Platform ?? image.OsName ?? "").toLowerCase();
+      const platform = osType === "linux" || osType === "windows"
+        ? osType
+        : /windows/.test(osLabel)
+          ? "windows"
+          : /(linux|centos|ubuntu|debian|tencent|red hat|rhel|rocky|alma|anolis|openeuler|suse|fedora|kylin|uos)/.test(osLabel)
+            ? "linux"
+            : null;
+      const rawArch = image.Architecture?.toLowerCase();
+      const arch = rawArch === "x86_64" || rawArch === "arm64" ? rawArch : null;
+      const size = image.ImageSize;
+      return {
+        image_id: image.ImageId ?? "",
+        platform,
+        arch,
+        system_disk_gib: typeof size === "number" && Number.isSafeInteger(size) && size > 0 ? size : null,
+      };
+    } catch {
+      return null;
     }
   }
 
