@@ -29,7 +29,7 @@ export const ImageBuildOperationInputSchema = z
     provider: z.string().min(1).max(128),
     region: z.string().min(1).max(128),
     /** Revision the build was based on, when known (informational identity). */
-    base_revision_id: z.string().min(1).max(256).nullish(),
+    base_revision_id: z.string().min(1).max(256).nullable().default(null),
     /** Display/recovery metadata for CLI-owned image capture flows. */
     image_name: z.string().min(1).max(256).optional(),
     instance_id: z.string().min(1).max(256).optional(),
