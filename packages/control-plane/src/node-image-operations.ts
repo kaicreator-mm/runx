@@ -15,7 +15,7 @@ import { z } from "zod";
 import { EcfError, newId } from "@ecf/contracts";
 import type { NodeImageRevision, Timestamp } from "@ecf/contracts";
 import { canonicalJson } from "./config.ts";
-import type { Clock } from "./config.ts";
+import type { Clock, NodeImageRegistry } from "./config.ts";
 import type {
   ClaimResourceOperationResult,
   ResourceOperationListQuery,
