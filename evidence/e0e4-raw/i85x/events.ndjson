@@ -1,0 +1,70 @@
+{"t":"2026-11-11T00:03:23.779Z","kind":"budget-gate","prior_cumulative_worst_cny":20.2,"cap_cny":21,"unit_cell_payg_cny_per_h":0.3,"unit_worker_spot_cny_per_h":0.035,"plan_cell_h_worst":1,"plan_worker_h_worst":0.5,"oss_bytes":"few KB, minutes","increment_worst_cny":0.3175,"cumulative_worst_cny":20.5175}
+{"t":"2026-11-11T00:03:23.782Z","kind":"cell-start-issued"}
+{"t":"2026-11-11T00:03:29.937Z","kind":"cell-status","status":"Running"}
+{"t":"2026-11-11T00:03:46.686Z","kind":"cell-canary","out_tail":["CANARY 2026-11-11T00:03:28Z uptime=7","v24.21.0","systemd 255 (255.4-1ubuntu8.18)","/etc/ssh/ssh_host_ed25519_key.pub","256 SHA256:yMGSZFoKog8424e0LKuY2gA7CSY91a+bzzNb9xrBO2s root@cellcp (ED25519)","LISTEN 0      4096         0.0.0.0:22         0.0.0.0:*          ","LISTEN 0      4096            [::]:22            [::]:*          ","NO_RUNXOP","AGENTS.md","docs","ecf853.config.json",""]}
+{"t":"2026-11-11T00:03:55.008Z","kind":"prep-failed","out_tail":["Failed to reload sshd.service: Unit sshd.service not found.","ssh.service is not active, cannot reload.",""]}
+{"t":"2026-11-11T00:04:25.078Z","kind":"budget-gate","prior_cumulative_worst_cny":20.2,"cap_cny":21,"unit_cell_payg_cny_per_h":0.3,"unit_worker_spot_cny_per_h":0.035,"plan_cell_h_worst":1,"plan_worker_h_worst":0.5,"oss_bytes":"few KB, minutes","increment_worst_cny":0.3175,"cumulative_worst_cny":20.5175}
+{"t":"2026-11-11T00:04:25.081Z","kind":"cell-start-issued"}
+{"t":"2026-11-11T00:04:30.441Z","kind":"cell-status","status":"Running"}
+{"t":"2026-11-11T00:04:38.922Z","kind":"cell-canary","out_tail":["CANARY 2026-11-11T00:04:18Z uptime=56","v24.21.0","systemd 255 (255.4-1ubuntu8.18)","/etc/ssh/ssh_host_ed25519_key.pub","256 SHA256:yMGSZFoKog8424e0LKuY2gA7CSY91a+bzzNb9xrBO2s root@cellcp (ED25519)","LISTEN 0      4096         0.0.0.0:22         0.0.0.0:*          ","LISTEN 0      4096            [::]:22            [::]:*          ","NO_RUNXOP","AGENTS.md","docs","ecf853.config.json",""]}
+{"t":"2026-11-11T00:04:47.239Z","kind":"gateway-prep-done","admin_sshd_port":22222,"socket_installed":true,"cell_host_pub_fingerprint":"AAAAC3NzaC1l…","gw_client_pub_fingerprint":"AAAAC3NzaC1l…"}
+{"t":"2026-11-11T00:05:17.261Z","kind":"budget-gate","prior_cumulative_worst_cny":20.2,"cap_cny":21,"unit_cell_payg_cny_per_h":0.3,"unit_worker_spot_cny_per_h":0.035,"plan_cell_h_worst":1,"plan_worker_h_worst":0.5,"oss_bytes":"few KB, minutes","increment_worst_cny":0.3175,"cumulative_worst_cny":20.5175}
+{"t":"2026-11-11T00:05:17.264Z","kind":"cell-start-issued"}
+{"t":"2026-11-11T00:05:22.619Z","kind":"cell-status","status":"Running"}
+{"t":"2026-11-11T00:05:31.002Z","kind":"cell-canary","out_tail":["CANARY 2026-11-11T00:05:10Z uptime=109","v24.21.0","systemd 255 (255.4-1ubuntu8.18)","/etc/ssh/ssh_host_ed25519_key.pub","256 SHA256:yMGSZFoKog8424e0LKuY2gA7CSY91a+bzzNb9xrBO2s root@cellcp (ED25519)","PORTS_FREE","uid=1000(runxop) gid=1000(runxop) groups=1000(runxop)","AGENTS.md","docs","ecf853.config.json",""]}
+{"t":"2026-11-11T00:05:39.343Z","kind":"gateway-prep-done","admin_sshd_port":22222,"socket_installed":true,"cell_host_pub_fingerprint":"AAAAC3NzaC1l…","gw_client_pub_fingerprint":"AAAAC3NzaC1l…"}
+{"t":"2026-11-11T00:06:58.969Z","kind":"oss-put-src","key":"i85x-hk/runx-src-4b157164.tar.gz","sha256":"09dea9464ec40a01f829463b2a1cf09c94912f7069bf4e41e05581446cc6f875","bytes":17999515}
+{"t":"2026-11-11T00:07:15.968Z","kind":"deploy-serve-trusted","exit":5,"tail":["Nov 11 08:06:53 cellcp node[1597]: Error: ECF_MCP_TOKEN must be a protected, high-entropy base64url token (32..256 chars)","Nov 11 08:06:53 cellcp node[1597]:     at parseMcpFacadeToken (/opt/runx85x/packages/cli/src/mcp-facade.ts:117:11)","Nov 11 08:06:53 cellcp node[1597]:     at run (/opt/runx85x/packages/cli/src/commands/serve.ts:188:21)","Nov 11 08:06:53 cellcp node[1597]:     at process.processTicksAndRejections (node:internal/process/task_queues:104:5)","Nov 11 08:06:53 cellcp node[1597]:     at async file:///opt/runx85x/serve-trusted.mjs:102:14","Nov 11 08:06:53 cellcp node[1597]: Node.js v24.21.0","Nov 11 08:06:53 cellcp systemd[1]: i85x-serve.service: Main process exited, code=exited, status=1/FAILURE","Nov 11 08:06:53 cellcp systemd[1]: i85x-serve.service: Failed with result 'exit-code'.","Nov 11 08:06:53 cellcp systemd[1]: i85x-serve.service: Consumed 1.799s CPU time.",""]}
+{"t":"2026-11-11T00:08:01.342Z","kind":"oss-put-src","key":"i85x-hk/runx-src-4b157164.tar.gz","sha256":"09dea9464ec40a01f829463b2a1cf09c94912f7069bf4e41e05581446cc6f875","bytes":17999515}
+{"t":"2026-11-11T00:08:10.131Z","kind":"deploy-serve-trusted","exit":0,"tail":["Running as unit: i85x-serve.service; invocation ID: 17173d472cc54e22ba3625085703f61d","Nov 11 08:07:53 cellcp node[1668]:   mcp facade: in-process http://127.0.0.1:8899/mcp (worker_ssh_info enabled (heartbeat-serving CP; operator Gateway i85x-cellgw-r1))","Nov 11 08:07:54 cellcp node[1668]:   worker_ssh_info: heartbeat CP bridge 127.0.0.1:18899 (token required)","Nov 11 08:07:54 cellcp node[1668]:   ssh gateway: dedicated session admission open (sweep watchdog armed)","Nov 11 08:07:54 cellcp node[1668]: Press Ctrl+C to stop.","active","GATEWAY_SOCKET_ACTIVE","UDS_PRESENT","{\"ok\":true,\"deployment\":\"i85x-hk-v063\"}",""]}
+{"t":"2026-11-11T00:08:35.309Z","kind":"worker-created","lease":"lease-7740fa7a-c62d-4669-832d-03847498c55e","state":"Bound","rid":"i-t4n4uwc6bewf0dlrt6li","rev":"ni-a01-ubuntu2404-deb3163-20261111"}
+{"t":"2026-11-11T00:08:43.851Z","kind":"worker-ready-timeout"}
+{"t":"2026-11-11T00:11:59.224Z","kind":"worker-created","lease":"lease-7740fa7a-c62d-4669-832d-03847498c55e","state":"Active","rid":"i-t4n4uwc6bewf0dlrt6li","rev":"ni-a01-ubuntu2404-deb3163-20261111"}
+{"t":"2026-11-11T00:12:07.808Z","kind":"worker-ready","rid":"i-t4n4uwc6bewf0dlrt6li","ip":"172.30.0.197","readyLine":"{\"found\":true,\"state\":\"Active\",\"ready\":true,\"zc\":\"yes\"}","spot":"SpotAsPriceGo","publicIp":null}
+{"t":"2026-11-11T00:12:16.232Z","kind":"worker-unit-fixed","ok":true}
+{"t":"2026-11-11T00:12:24.563Z","kind":"ssh-info-failed","out_tail":"STATUS_UNAVAILABLE_Worker SSH CP and MCP Gateway identity mismatch\n"}
+{"t":"2026-11-11T00:14:39.748Z","kind":"worker-release-pre-redeploy"}
+{"t":"2026-11-11T00:14:49.860Z","kind":"worker-absent-pre-redeploy","gone":true}
+{"t":"2026-11-11T00:15:21.321Z","kind":"oss-put-src","key":"i85x-hk/runx-src-4b157164.tar.gz","sha256":"09dea9464ec40a01f829463b2a1cf09c94912f7069bf4e41e05581446cc6f875","bytes":17999515}
+{"t":"2026-11-11T00:15:30.122Z","kind":"deploy-serve-trusted","exit":7,"tail":["(node:2006) ExperimentalWarning: Transform Types is an experimental feature and might change at any time","(Use `node --trace-warnings ...` to show where the warning was created)","CLI_OK","Running as unit: i85x-serve.service; invocation ID: 7ac97b8ff4a24d7e943f20af020b4963","Nov 11 08:07:53 cellcp node[1668]:   mcp facade: in-process http://127.0.0.1:8899/mcp (worker_ssh_info enabled (heartbeat-serving CP; operator Gateway i85x-cellgw-r1))","Nov 11 08:07:54 cellcp node[1668]:   worker_ssh_info: heartbeat CP bridge 127.0.0.1:18899 (token required)","Nov 11 08:07:54 cellcp node[1668]:   ssh gateway: dedicated session admission open (sweep watchdog armed)","Nov 11 08:07:54 cellcp node[1668]: Press Ctrl+C to stop.","failed",""]}
+{"t":"2026-11-11T00:15:38.785Z","kind":"worker-created","lease":"lease-f46aa452-57d0-4c71-b8be-7ba3e2fa2a19","state":"Bound","rid":"i-t4n5wx5i92lpz3vagosj","rev":"ni-a01-ubuntu2404-deb3163-20261111"}
+{"t":"2026-11-11T00:15:47.209Z","kind":"worker-ready-timeout"}
+{"t":"2026-11-11T00:20:00.440Z","kind":"serve-restart-fixed-pause","exit":6}
+{"t":"2026-11-11T00:22:50.809Z","kind":"serve-restart-fixed-pause","exit":0}
+{"t":"2026-11-11T00:23:11.085Z","kind":"worker-created","lease":"lease-f46aa452-57d0-4c71-b8be-7ba3e2fa2a19","state":"Active","rid":"i-t4n5wx5i92lpz3vagosj","rev":"ni-a01-ubuntu2404-deb3163-20261111"}
+{"t":"2026-11-11T00:23:19.668Z","kind":"worker-ready","rid":"i-t4n5wx5i92lpz3vagosj","ip":"172.30.0.198","readyLine":"{\"found\":true,\"state\":\"Active\",\"ready\":true,\"zc\":\"yes\"}","spot":"SpotAsPriceGo","publicIp":null}
+{"t":"2026-11-11T00:23:28.064Z","kind":"worker-unit-fixed","ok":true}
+{"t":"2026-11-11T00:23:36.378Z","kind":"ssh-info-failed","out_tail":"STATUS_UNAVAILABLE_Worker SSH CP and MCP Gateway identity mismatch\n"}
+{"t":"2026-11-11T00:24:38.788Z","kind":"serve-env-canonical-restart","exit":0}
+{"t":"2026-11-11T00:24:56.825Z","kind":"worker-created","lease":"lease-f46aa452-57d0-4c71-b8be-7ba3e2fa2a19","state":"Active","rid":"i-t4n5wx5i92lpz3vagosj","rev":"ni-a01-ubuntu2404-deb3163-20261111"}
+{"t":"2026-11-11T00:25:05.322Z","kind":"worker-ready","rid":"i-t4n5wx5i92lpz3vagosj","ip":"172.30.0.198","readyLine":"{\"found\":true,\"state\":\"Active\",\"ready\":true,\"zc\":\"yes\"}","spot":"SpotAsPriceGo","publicIp":null}
+{"t":"2026-11-11T00:25:13.603Z","kind":"worker-unit-fixed","ok":true}
+{"t":"2026-11-11T00:25:21.913Z","kind":"worker-ssh-info-available","ssh_host":"runx-instance-lease-f46aa452-57d0-4c71-b8be-7ba3e2fa2a19","fingerprint":"SHA256:tcPYN9AmdWHe8ZZtY44qkGwoXbf2rhIp/kFhGz2Dfoo"}
+{"t":"2026-11-11T00:25:42.527Z","kind":"strict-ssh-gate","exit":255,"strict_login":false,"tamper_blocked":false,"bogus_lease_not_available":false}
+{"t":"2026-11-11T00:31:49.389Z","kind":"gateway-dispatch-installed","exit":0}
+{"t":"2026-11-11T00:32:22.369Z","kind":"gateway-dispatch-installed","exit":0}
+{"t":"2026-11-11T00:32:44.352Z","kind":"worker-created","lease":"lease-f46aa452-57d0-4c71-b8be-7ba3e2fa2a19","state":"Active","rid":"i-t4n5wx5i92lpz3vagosj","rev":"ni-a01-ubuntu2404-deb3163-20261111"}
+{"t":"2026-11-11T00:32:52.908Z","kind":"worker-ready","rid":"i-t4n5wx5i92lpz3vagosj","ip":"172.30.0.198","readyLine":"{\"found\":true,\"state\":\"Active\",\"ready\":true,\"zc\":\"yes\"}","spot":"SpotAsPriceGo","publicIp":null}
+{"t":"2026-11-11T00:33:01.229Z","kind":"worker-unit-fixed","ok":true}
+{"t":"2026-11-11T00:33:09.549Z","kind":"worker-ssh-info-available","ssh_host":"runx-instance-lease-f46aa452-57d0-4c71-b8be-7ba3e2fa2a19","fingerprint":"SHA256:tcPYN9AmdWHe8ZZtY44qkGwoXbf2rhIp/kFhGz2Dfoo"}
+{"t":"2026-11-11T00:33:18.228Z","kind":"strict-ssh-gate","exit":255,"strict_login":false,"tamper_blocked":false,"bogus_lease_not_available":false}
+{"t":"2026-11-11T00:34:22.591Z","kind":"worker-created","lease":"lease-f46aa452-57d0-4c71-b8be-7ba3e2fa2a19","state":"Active","rid":"i-t4n5wx5i92lpz3vagosj","rev":"ni-a01-ubuntu2404-deb3163-20261111"}
+{"t":"2026-11-11T00:34:31.188Z","kind":"worker-ready","rid":"i-t4n5wx5i92lpz3vagosj","ip":"172.30.0.198","readyLine":"{\"found\":true,\"state\":\"Active\",\"ready\":true,\"zc\":\"yes\"}","spot":"SpotAsPriceGo","publicIp":null}
+{"t":"2026-11-11T00:34:39.788Z","kind":"worker-unit-fixed","ok":true}
+{"t":"2026-11-11T00:34:48.441Z","kind":"ssh-info-failed","out_tail":"STATUS_DENIED_SSH key already assigned or grant identity conflict\n"}
+{"t":"2026-11-11T00:34:57.194Z","kind":"strict-ssh-gate","exit":1,"strict_login":false,"tamper_blocked":false,"bogus_lease_not_available":false}
+{"t":"2026-11-11T00:36:34.861Z","kind":"strict-ssh-gate-complete","exit":2,"equal":true,"tamper_blocked":true,"bogus_lease_typed":false}
+{"t":"2026-11-11T00:36:58.115Z","kind":"strict-ssh-gate-complete","exit":0,"equal":true,"tamper_blocked":true,"bogus_lease_typed":true}
+{"t":"2026-11-11T00:37:24.396Z","kind":"worker-release"}
+{"t":"2026-11-11T00:37:34.516Z","kind":"worker-absent","gone":true,"rid":"i-t4n5wx5i92lpz3vagosj"}
+{"t":"2026-11-11T00:37:42.842Z","kind":"cell-clean","ok":true}
+{"t":"2026-11-11T00:37:43.174Z","kind":"oss-delete","key":"i85x-hk/secrets/serve.env","ok":true}
+{"t":"2026-11-11T00:37:43.385Z","kind":"oss-delete","key":"i85x-hk/runx-src-4b157164.tar.gz","ok":true}
+{"t":"2026-11-11T00:37:43.436Z","kind":"oss-delete","key":"i85x-hk/ecf85x.config.json","ok":true}
+{"t":"2026-11-11T00:37:43.486Z","kind":"oss-delete","key":"i85x-hk/serve-trusted.mjs","ok":true}
+{"t":"2026-11-11T00:37:51.780Z","kind":"evidence-bundle","sha":"d12a9e3b023dde711e3caec019e7ecb458219821da08934bd54d2ce00f878249","bytes":1908}
+{"t":"2026-11-11T00:38:00.461Z","kind":"cell-stop-issued","stop":"ok"}
+{"t":"2026-11-11T00:38:46.539Z","kind":"e4-final-census","cell":"Stopped","residue":[]}
+{"t":"2026-11-11T00:38:46.540Z","kind":"budget-final","cell_hours_actual":0.55,"cell_cny":0.17,"worker_hours_est":0.35,"worker_cny":0.01,"increment_cny":0.18,"cumulative_worst_cny":20.38,"cap_cny":21}
+{"t":"2026-11-11T00:39:40.704Z","kind":"post-reboot-ssh-verify","restored":true}
+{"t":"2026-11-11T00:40:26.764Z","kind":"cell-restopped","st2":"Stopped"}
