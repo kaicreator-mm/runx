@@ -115,7 +115,7 @@ export function composeMcpImageBuildRunner(input: {
     region: string,
     provider: Provider & ImageBakingProvider,
   ): Promise<{
-    lease: LeaseRecord;
+    lease: NonNullable<ReturnType<System["cp"]["store"]["getLease"]>>;
     plan: ReturnType<typeof WorkerLaunchPlanSchema.parse>;
     expectedSystemDiskGib: number;
   }> {
