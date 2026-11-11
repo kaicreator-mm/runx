@@ -71,6 +71,9 @@ describe("CellProfileSchema — strict positive parse", () => {
     expect(profile.topology.egressClass).toBe("registries");
     expect(profile.topology.publicIp).toBe(false);
     expect(profile.env).toEqual({});
+    expect(profile.workers.platform).toBe("linux");
+    expect(profile.workers.arch).toBe("x86_64");
+    expect(profile.workers.systemDiskGib).toBe(5);
   });
 
   it("parses a minimal fake profile with no cloud topology", () => {
@@ -209,7 +212,42 @@ describe("buildWorkerLaunchPlan — deterministic, frozen, revision-bound", () =
     expect(first.configRevision).toBe(effectiveCellRevision(profile));
     expect(first.planRevision).toMatch(/^[0-9a-f]{64}$/);
     expect(first.leaseTtlSeconds).toBe(profile.scaling.leaseTtlSeconds);
+    expect(first.platform).toBe("linux");
+    expect(first.arch).toBe("x86_64");
+    expect(first.systemDiskGib).toBe(5);
     expect(WorkerLaunchPlanSchema.safeParse(first).success).toBe(true);
+  });
+
+  it("binds explicit guest OS, architecture and system disk into the immutable plan", () => {
+    const profile = parseProfile({
+      ...validProfileInput(),
+      workers: {
+        imageRef: `registry.internal/ecf/agent@${DIGEST}`,
+        platform: "windows",
+        arch: "arm64",
+        systemDiskGib: 40,
+      },
+    });
+    const plan = buildWorkerLaunchPlan({ profile, leaseId: "lease-platform-1" });
+    expect(plan).toMatchObject({ platform: "windows", arch: "arm64", systemDiskGib: 40 });
+    expect(plan.planRevision).toBe(specHash({
+      backend: plan.backend,
+      cellId: plan.cellId,
+      topology: plan.topology,
+      imageRef: plan.imageRef,
+      resources: plan.resources,
+      platform: plan.platform,
+      arch: plan.arch,
+      systemDiskGib: plan.systemDiskGib,
+      labels: plan.labels,
+      env: plan.env,
+      routePlan: plan.routePlan,
+      sgPlan: plan.sgPlan,
+      requiredCapabilities: plan.requiredCapabilities,
+      leaseTtlSeconds: plan.leaseTtlSeconds,
+      leaseId: plan.leaseId,
+      configRevision: plan.configRevision,
+    }));
   });
 
   it("varies per acquire without moving the effective config revision", () => {
