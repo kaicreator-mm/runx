@@ -157,14 +157,15 @@ export function composeMcpImageBuildRunner(input: {
             plan.cellId !== lease.cell_id || plan.configRevision !== lease.cell_config_revision) {
           throw new EcfError("validation", "source WorkerLaunchPlan identity does not match the persisted lease digest");
         }
-        if (lease.node_image == null || !lease.node_image.provider_image_id) {
+        const sourceImageRef = lease.node_image;
+        if (sourceImageRef == null || !sourceImageRef.provider_image_id) {
           throw new EcfError("validation", "source Worker lease has no pinned provider image identity");
         }
-        const sourceRevision = system.cp.nodeImages.revision(lease.node_image.revision_id);
+        const sourceRevision = system.cp.nodeImages.revision(sourceImageRef.revision_id);
         if (sourceRevision == null ||
             !sourceRevision.images.some((image) =>
               image.provider === providerName && image.region === region &&
-              image.image_id === lease.node_image!.provider_image_id)) {
+              image.image_id === sourceImageRef.provider_image_id)) {
           throw new EcfError("validation", "source NodeImageRevision does not pin this provider image in the trusted region");
         }
         // Legacy NodeImageRevision rows may predate provider metadata fields.
@@ -172,9 +173,9 @@ export function composeMcpImageBuildRunner(input: {
         // guessing its OS/architecture or requiring a migration of old rows.
         const sourceDetails = await provider.imageDetails({
           region,
-          imageId: lease.node_image.provider_image_id,
+          imageId: sourceImageRef.provider_image_id,
         });
-        if (sourceDetails == null || sourceDetails.image_id !== lease.node_image.provider_image_id ||
+        if (sourceDetails == null || sourceDetails.image_id !== sourceImageRef.provider_image_id ||
             sourceDetails.platform == null || sourceDetails.arch == null ||
             sourceDetails.system_disk_gib == null ||
             sourceDetails.platform !== plan.platform || sourceDetails.arch !== plan.arch) {
@@ -217,6 +218,7 @@ export function composeMcpImageBuildRunner(input: {
         markUnknown(opId, token, safeReason(error));
         return;
       }
+      if (stopped) return;
       if (status === "creating") {
         if (attempt + 1 < maxPolls) await new Promise<void>((resolve) => setTimeout(resolve, pollIntervalMs));
         continue;
@@ -242,6 +244,7 @@ export function composeMcpImageBuildRunner(input: {
         fail(opId, token, "provider image metadata readback is incomplete");
         return;
       }
+      if (stopped) return;
       if (details.platform !== plan.platform || details.arch !== plan.arch ||
           details.system_disk_gib !== expectedSystemDiskGib) {
         fail(opId, token, "provider image platform, architecture, or system disk differs from the trusted source WorkerLaunchPlan");
