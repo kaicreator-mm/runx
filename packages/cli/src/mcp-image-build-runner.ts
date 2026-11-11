@@ -183,7 +183,7 @@ export function composeMcpImageBuildRunner(input: {
         // buildLaunchSpec uses max(image revision disk, Cell request disk).
         // Provider readback is authoritative for legacy revisions whose
         // system_disk_gib field was defaulted before this metadata existed.
-        const expectedSystemDiskGib = Math.max(sourceDetails.system_disk_gib, plan.systemDiskGib);
+        const expectedSystemDiskGib = Math.max(sourceDetails.system_disk_gib, sourceRevision.system_disk_gib, plan.systemDiskGib);
         match = { lease, plan, expectedSystemDiskGib };
       }
       if (!page.has_more) break;
@@ -352,7 +352,7 @@ export function composeMcpImageBuildRunner(input: {
         markUnknown(opId, token, "persisted source provider image metadata cannot be revalidated; image is not re-created");
         return;
       }
-      const expectedSystemDiskGib = Math.max(sourceDetails.system_disk_gib, plan.systemDiskGib);
+      const expectedSystemDiskGib = Math.max(sourceDetails.system_disk_gib, sourceRevision.system_disk_gib, plan.systemDiskGib);
       await pollAndPublish(opId, token, provider, cell.provider, cell.topology.region,
         output.image_id, sourceLeaseId, plan, expectedSystemDiskGib);
       return;
