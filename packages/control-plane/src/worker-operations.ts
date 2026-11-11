@@ -183,6 +183,10 @@ function samePlanContent(a: WorkerLaunchPlan, b: WorkerLaunchPlan): boolean {
 
 function imageSupportsPlan(image: ReturnType<NodeImageRegistry["revision"]>, plan: WorkerLaunchPlan): boolean {
   if (image == null) return false;
+  // Legacy revisions may omit OS/architecture metadata; when a revision does
+  // carry provider-read facts, they must agree with the immutable Cell plan.
+  if (image.platform != null && image.platform !== plan.platform) return false;
+  if (image.arch != null && image.arch !== plan.arch) return false;
   const features = new Set<string>(image.agent_capabilities?.features ?? []);
   return plan.requiredCapabilities.every((capability) => features.has(capability));
 }
