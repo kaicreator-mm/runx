@@ -133,9 +133,8 @@ export function composeMcpImageBuildRunner(input: {
         if (worker.resource_id !== instanceId) continue;
         if (match != null) throw new EcfError("conflict", "provider instance id maps to multiple Worker leases");
         if (worker.state !== "Active" || worker.certainty !== "KNOWN" ||
-            worker.provider !== providerName || worker.region !== region ||
-            worker.readiness?.ok !== true || worker.readiness.ready !== true) {
-          throw new EcfError("validation", "source instance is not a current ready Worker in the trusted Cell");
+            worker.provider !== providerName || worker.region !== region) {
+          throw new EcfError("validation", "source instance is not a current Active Worker in the trusted Cell");
         }
         const lease = system.cp.store.getLease(worker.lease_id);
         if (lease == null || lease.tenant !== tenant || lease.purpose !== "worker" ||
