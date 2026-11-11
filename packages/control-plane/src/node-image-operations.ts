@@ -264,6 +264,9 @@ export class NodeImageOperations {
       // a different revision under the same operation is a typed conflict.
       const output = (current.output ?? {}) as { revision_id?: string; activated?: boolean };
       if (output.revision_id === input.revision.revision_id) {
+        // Also heal the process-local projection on an idempotent replay. The
+        // durable row already owns this revision; adoption performs no write.
+        this.registry?.adoptPublished(input.revision, output.activated === true);
         return { operation: current, activated: output.activated === true };
       }
       throw new EcfError(
