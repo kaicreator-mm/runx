@@ -68,6 +68,9 @@ function rig(options: {
     acquire: vi.fn(async () => ({ status: "acquired" as const, resource_id: "instance-test" })),
     createImageFromInstance: vi.fn(async () => ({ imageId: "img-built" })),
     imageStatus: vi.fn(async () => "available" as const),
+    imageDetails: vi.fn(async () => ({
+      image_id: "img-built", platform: "linux" as const, arch: "x86_64" as const, system_disk_gib: 5,
+    })),
   } as unknown as Provider & ImageBakingProvider;
   const calls = {
     createImageBuild: vi.fn((requestKey: string, input: unknown) => {
@@ -135,7 +138,9 @@ describe("M03 real CP/CLI/MCP image journal composition (#657)", () => {
       getProvider: () => provider,
       operations: createNodeImageJournalPort(system.cp.nodeImageOperations, tenant),
     }, () => {});
-    const imageTools = createImageOperationTools(system.cp.nodeImageOperations, tenant);
+    const imageTools = createImageOperationTools(system.cp.nodeImageOperations, tenant, {
+      provider: "aliyun", region: "cn-home", schedule: () => {},
+    });
     const statusTool = imageTools.find((tool) => tool.name === "image_build_status");
     expect(statusTool).toBeDefined();
     expect(imageTools.some((tool) => tool.name === "image_build_create")).toBe(true);
