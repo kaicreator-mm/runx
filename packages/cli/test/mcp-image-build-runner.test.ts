@@ -205,7 +205,7 @@ function makeRig(options: {
     pollIntervalMs: 0,
     maxPolls: 2,
   });
-  return { runner, operation, operations, provider, workerOperations, lease, plan, baseRevision,
+  return { runner, system, operation, operations, provider, workerOperations, lease, plan, baseRevision,
     get published() { return published; }, get activated() { return activated; } };
 }
 
@@ -322,6 +322,43 @@ describe("CP-owned MCP image build runner (#858)", () => {
     await Promise.resolve();
     expect(x.provider.createImageFromInstance).toHaveBeenCalledTimes(1);
     expect(x.operations.publishImageReady).not.toHaveBeenCalled();
+  });
+
+  it("preserves the winning runner's RUNNING journal row after a second dispatcher loses the PENDING CAS", async () => {
+    const x = makeRig();
+    let observed = 0;
+    let releaseObserved = () => {};
+    const bothObserved = new Promise<void>((resolve) => {
+      releaseObserved = () => resolve();
+    });
+    vi.mocked(x.provider.observe).mockImplementation(async () => {
+      observed += 1;
+      if (observed === 2) releaseObserved();
+      await bothObserved;
+      return { status: "running", observed_at: NOW };
+    });
+    vi.mocked(x.operations.startImageBuild).mockImplementation(() => {
+      if (x.operation.status !== "PENDING") {
+        throw new Error("PENDING to RUNNING compare-and-swap already won by a second runner");
+      }
+      x.operation.status = "RUNNING";
+      return x.operation;
+    });
+    const competingRunner = composeMcpImageBuildRunner({
+      system: x.system,
+      tenant: "tenant-1",
+      workerOperations: x.workerOperations,
+      pollIntervalMs: 0,
+      maxPolls: 2,
+    });
+    x.runner.schedule(x.operation.op_id);
+    competingRunner.schedule(x.operation.op_id);
+    await vi.waitFor(() => expect(observed).toBe(2));
+    await vi.waitFor(() => expect(x.operation.status).toBe("SUCCEEDED"));
+    expect(x.operations.startImageBuild).toHaveBeenCalledTimes(2);
+    expect(x.provider.createImageFromInstance).toHaveBeenCalledTimes(1);
+    expect(x.operations.failImageBuild).not.toHaveBeenCalled();
+    expect(x.operations.publishImageReady).toHaveBeenCalledTimes(1);
   });
 
   it("never downgrades qualified_build into instance_capture", async () => {
