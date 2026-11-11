@@ -381,7 +381,19 @@ export function composeMcpImageBuildRunner(input: {
         throw new EcfError("validation", "source Worker provider instance is not running");
       }
       if (stopped) return;
-      operations.startImageBuild({ tenant, opId, operationToken: token });
+      // Multiple MCP compositions may share one durable journal. A losing
+      // PENDING→RUNNING claimant must never mark the winner's RUNNING row
+      // FAILED while its provider side effect is still in progress.
+      try {
+        operations.startImageBuild({ tenant, opId, operationToken: token });
+      } catch (startError) {
+        const fresh = operation(opId);
+        if (fresh != null && fresh.status !== "PENDING") {
+          event("claim_lost", opId, "another image dispatcher owns the journal transition");
+          return;
+        }
+        throw startError;
+      }
       // Persist source authority before the provider mutation. If the process
       // dies after this point and before an image id is recorded, recovery
       // remains UNKNOWN and cannot issue a duplicate CreateImage.
