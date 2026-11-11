@@ -107,7 +107,10 @@ export function httpRegistryClient(cpUrl: string, adminToken: string): NodeImage
 }
 
 function isImageBakingProvider(p: unknown): p is ImageBakingProvider {
-  return typeof (p as ImageBakingProvider | undefined)?.createImageFromInstance === "function";
+  const candidate = p as ImageBakingProvider | undefined;
+  return typeof candidate?.createImageFromInstance === "function" &&
+    typeof candidate.imageStatus === "function" &&
+    typeof candidate.imageDetails === "function";
 }
 
 // ---------------------------------------------------------------------------
