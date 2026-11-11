@@ -614,10 +614,11 @@ export class AliyunLifecycle {
     if (!clients.ecs.describeImages) return "unknown";
     try {
       const { images } = await clients.ecs.describeImages({ regionId: input.region, imageId: input.imageId });
-      const status = images[0]?.status ?? "";
-      if (status === "Available") return "available";
-      if (["Creating", "Waiting", "Converting", "Copying", "Importing"].includes(status)) return "creating";
-      if (["Error", "Failed", "Invalid", "Unavailable", "Deprecated"].includes(status)) return "failed";
+      const image = images.find((item) => item.imageId === input.imageId);
+      const status = image?.status?.toLowerCase() ?? "";
+      if (status === "available") return "available";
+      if (["creating", "waiting", "converting", "copying", "importing"].includes(status)) return "creating";
+      if (["error", "failed", "invalid", "unavailable", "deprecated"].includes(status)) return "failed";
       return "unknown";
     } catch {
       return "unknown";
