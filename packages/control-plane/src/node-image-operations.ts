@@ -117,10 +117,12 @@ export function imageOperationSnapshot(operation: ResourceOperationRecord): {
 export class NodeImageOperations {
   private readonly store: Store;
   private readonly clock: Clock;
+  private readonly registry?: NodeImageRegistry;
 
-  constructor(deps: { store: Store; clock: Clock }) {
+  constructor(deps: { store: Store; clock: Clock; registry?: NodeImageRegistry }) {
     this.store = deps.store;
     this.clock = deps.clock;
+    this.registry = deps.registry;
   }
 
   /** Claim (or idempotently replay) one image build journal operation. */
