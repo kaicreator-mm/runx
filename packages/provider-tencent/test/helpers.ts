@@ -121,6 +121,10 @@ export function makeMockClient() {
       TotalCount: 1,
       InstanceSet: [RUNNING_INSTANCE],
     })),
+    DescribeImages: vi.fn<NonNullable<CvmClientLike["DescribeImages"]>>(async () => ({
+      TotalCount: 0,
+      ImageSet: [],
+    })),
     TerminateInstances: vi.fn<CvmClientLike["TerminateInstances"]>(async () => ({})),
     ImportInstancesActionTimer: vi.fn<CvmClientLike["ImportInstancesActionTimer"]>(async () => ({
       ActionTimerIds: ["timer-1"],
