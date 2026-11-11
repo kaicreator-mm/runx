@@ -631,7 +631,8 @@ export class TencentLifecycle implements ProviderLifecycle {
     if (!client.DescribeImages) return "unknown";
     try {
       const resp = await client.DescribeImages({ Filters: [{ Name: "image-id", Values: [input.imageId] }] });
-      const state = resp.ImageSet?.[0]?.ImageState ?? "";
+      const image = resp.ImageSet?.find((item) => item.ImageId === input.imageId);
+      const state = image?.ImageState ?? "";
       if (state === "NORMAL") return "available";
       if (state === "CREATING") return "creating";
       if (state === "CREATEFAILED") return "failed";
