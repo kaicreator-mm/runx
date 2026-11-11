@@ -12,7 +12,10 @@ describe("S2 systemd-per-connection SSH Gateway install artefacts", () => {
     const x = renderV06SshGatewaySystemd(input);
     expect(x.authorizedKeysWrapper).toContain('exec /usr/bin/node /opt/runx/packages/cli/src/v06-ssh-authorized-keys-command.ts "$@"');
     expect(x.socketUnit).toContain("Accept=yes");
-    expect(x.socketUnit).toContain("Service=runx-ssh@.service");
+    // systemd 255 forbids Service= with Accept=yes; runx-ssh.socket
+    // activates runx-ssh@.service implicitly, per accepted connection.
+    expect(x.socketUnit).not.toContain("Service=");
+    expect(x.socketUnit).toContain("Accept=yes");
     expect(x.socketUnit).toContain("ListenStream=0.0.0.0:2222");
     expect(x.serviceUnit).toContain("ExecStart=/usr/sbin/sshd -i -f /etc/runx/ssh_gateway_sshd_config");
     expect(x.serviceUnit).toContain("StandardInput=socket");
