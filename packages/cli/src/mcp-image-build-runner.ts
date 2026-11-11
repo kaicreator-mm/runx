@@ -15,7 +15,6 @@ import {
 } from "@ecf/contracts";
 import type { ImageBakingProvider, NodeImageRevision, Provider } from "@ecf/contracts";
 import type { WorkerOperations } from "@ecf/control-plane";
-import type { LeaseRecord } from "@ecf/control-plane";
 import type { System } from "./compose.ts";
 
 const IMAGE_POLL_INTERVAL_MS = 10_000;
