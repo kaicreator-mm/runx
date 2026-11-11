@@ -17,7 +17,7 @@ function makeRig(options: {
   status?: "PENDING" | "RUNNING" | "OUTCOME_UNKNOWN";
   output?: Record<string, unknown> | null;
   buildKind?: "instance_capture" | "qualified_build";
-  ready?: boolean;
+  workerState?: string;
 } = {}) {
   const profile = CellProfileSchema.parse({
     cellId: "cell-1",
@@ -167,12 +167,11 @@ function makeRig(options: {
     listWorkers: vi.fn(() => ({
       items: [{
         lease_id: lease.lease_id,
-        state: "Active",
+        state: options.workerState ?? "Active",
         certainty: "KNOWN",
         provider: "aliyun",
         resource_id: "i-worker-1",
         region: "cn-home",
-        readiness: { ok: true, ready: options.ready ?? true },
       }],
       next_cursor: null,
       has_more: false,
@@ -251,8 +250,8 @@ describe("CP-owned MCP image build runner (#858)", () => {
     expect(x.activated).toBe(false);
   });
 
-  it("fails closed for a stale or unready source Worker before provider mutation", async () => {
-    const x = makeRig({ ready: false });
+  it("fails closed for a non-Active source Worker before provider mutation", async () => {
+    const x = makeRig({ workerState: "Bound" });
     x.runner.schedule(x.operation.op_id);
     await vi.waitFor(() => expect(x.operation.status).toBe("FAILED"));
     expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
