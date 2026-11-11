@@ -27,11 +27,14 @@ const T3 = "2026-11-01T00:03:00Z";
 
 const BUILD_INPUT = { provider: "aliyun", region: "cn-home", build_kind: "qualified_build" } as const;
 
-function makeService(store: SqliteStore): { ops: NodeImageOperations; now: () => string } {
+function makeService(store: SqliteStore, registry?: NodeImageRegistry): { ops: NodeImageOperations; now: () => string } {
   let tick = 0;
   const times = [T0, T1, T2, T3, "2026-11-01T00:04:00Z", "2026-11-01T00:05:00Z", "2026-11-01T00:06:00Z"];
   const now = (): string => times[Math.min(tick++, times.length - 1)] as string;
-  return { ops: new NodeImageOperations({ store, clock: now }), now };
+  return {
+    ops: new NodeImageOperations({ store, clock: now, ...(registry == null ? {} : { registry }) }),
+    now,
+  };
 }
 
 function claimImageBuild(
@@ -159,6 +162,11 @@ describe("M03 resource-operation journal: claim fingerprint + typed transitions"
     expect(imageBuildFingerprint({ provider: "a", region: "b", build_kind: "qualified_build", note: "" })).not.toBe(
       imageBuildFingerprint({ provider: "a", region: "b", build_kind: "instance_capture", note: "" }),
     );
+    expect(imageBuildFingerprint({
+      provider: "a", region: "b", build_kind: "instance_capture",
+    })).toBe(imageBuildFingerprint({
+      provider: "a", region: "b", build_kind: "instance_capture", base_revision_id: null,
+    }));
     expect(() => imageBuildFingerprint({ provider: "a", region: "b", build_kind: "bogus" } as never)).toThrow();
   });
 
@@ -257,6 +265,42 @@ describe("M03 resource-operation journal: claim fingerprint + typed transitions"
       // Newest first (created_at DESC), op_id ASC as the stable tie-break.
       expect(bounded.map((o) => o.request_key)).toEqual(["a-3", "a-1"]);
       expect(ops.listImageBuilds({ tenant: "t-image" })).toHaveLength(3);
+    } finally {
+      store.close();
+    }
+  });
+});
+
+
+describe("M03 in-process NodeImage registry projection", () => {
+  it("adopts atomic READY publication without activating the new revision", () => {
+    const store = new SqliteStore();
+    try {
+      const base = makeNodeImage({ revision_id: "base-image" });
+      const seeded = store.seedNodeImageRegistry([base], null, T0);
+      const registry = new NodeImageRegistry(seeded.revisions, seeded.activeRevisionId, {
+        register: (revision, activate) => store.registerNodeImageRevision(revision, activate, T1),
+      });
+      const { ops } = makeService(store, registry);
+      const { operation } = claimImageBuild(ops, {
+        input: { provider: "aliyun", region: "cn-home", build_kind: "instance_capture" },
+      });
+      ops.startImageBuild({ tenant: "t-image", opId: operation.op_id, operationToken: "tok-1", updatedAt: T1 });
+      const revision = makeNodeImage({
+        revision_id: "mcp-captured-image",
+        build_source: "mcp:instance_capture:lease-1",
+        images: [{ provider: "aliyun", region: "cn-home", image_id: "img-captured" }],
+      });
+      const result = ops.publishImageReady({
+        tenant: "t-image", opId: operation.op_id, operationToken: "tok-1",
+        revision, activate: false, updatedAt: T2,
+      });
+      expect(result.operation.status).toBe("SUCCEEDED");
+      expect(registry.revision("mcp-captured-image")).toEqual(revision);
+      expect(registry.activeRevisionId()).toBeNull();
+      expect(store.getNodeImageRegistrySnapshot().revisions.some((item) =>
+        item.revision_id === "mcp-captured-image",
+      )).toBe(true);
     } finally {
       store.close();
     }
