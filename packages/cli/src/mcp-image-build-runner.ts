@@ -12,7 +12,6 @@ import {
   NodeImageRevisionSchema,
   WorkerLaunchPlanSchema,
   sanitizeErrorText,
-  specHash,
 } from "@ecf/contracts";
 import type { ImageBakingProvider, NodeImageRevision, Provider } from "@ecf/contracts";
 import type { WorkerOperations } from "@ecf/control-plane";
@@ -146,18 +145,17 @@ export function composeMcpImageBuildRunner(input: {
         if (!isRecord(lease.worker_launch_plan)) {
           throw new EcfError("validation", "source Worker lease has no persisted WorkerLaunchPlan");
         }
-        const rawPlan = lease.worker_launch_plan;
-        for (const key of ["platform", "arch", "systemDiskGib", "planRevision", "leaseId"]) {
-          if (!Object.prototype.hasOwnProperty.call(rawPlan, key)) {
-            throw new EcfError("validation", `source WorkerLaunchPlan is missing explicit ${key} evidence`);
-          }
-        }
-        const plan = WorkerLaunchPlanSchema.parse(rawPlan);
-        const { planRevision, ...planContent } = plan;
-        if (specHash(planContent) !== planRevision || plan.leaseId !== lease.lease_id ||
+        const plan = WorkerLaunchPlanSchema.parse(lease.worker_launch_plan);
+        // The lease row persists the immutable plan and its digest together.
+        // New plans explicitly carry platform/arch/disk; legacy plans receive
+        // schema defaults, then provider DescribeImages must prove those
+        // compatibility facts before capture is allowed.
+        if (plan.leaseId !== lease.lease_id ||
+            lease.worker_launch_plan_revision !== plan.planRevision ||
+            (lease.worker_launch_plan_digest != null && lease.worker_launch_plan_digest !== plan.planRevision) ||
             plan.backend !== providerName || plan.topology.region !== region ||
             plan.cellId !== lease.cell_id || plan.configRevision !== lease.cell_config_revision) {
-          throw new EcfError("validation", "source WorkerLaunchPlan identity does not match the current lease");
+          throw new EcfError("validation", "source WorkerLaunchPlan identity does not match the persisted lease digest");
         }
         if (lease.node_image == null || !lease.node_image.provider_image_id) {
           throw new EcfError("validation", "source Worker lease has no pinned provider image identity");
@@ -327,11 +325,12 @@ export function composeMcpImageBuildRunner(input: {
         return;
       }
       const plan = WorkerLaunchPlanSchema.parse(lease.worker_launch_plan);
-      const { planRevision, ...planContent } = plan;
       const sourceRevision = lease.node_image == null
         ? undefined
         : system.cp.nodeImages.revision(lease.node_image.revision_id);
-      if (plan.planRevision !== sourcePlanRevision || specHash(planContent) !== planRevision ||
+      if (plan.planRevision !== sourcePlanRevision ||
+          lease.worker_launch_plan_revision !== plan.planRevision ||
+          (lease.worker_launch_plan_digest != null && lease.worker_launch_plan_digest !== plan.planRevision) ||
           plan.leaseId !== sourceLeaseId || plan.backend !== cell.provider ||
           plan.topology.region !== cell.topology.region ||
           plan.cellId !== lease.cell_id || plan.configRevision !== lease.cell_config_revision ||
