@@ -189,7 +189,13 @@ export function composeMcpImageBuildRunner(input: {
   ): Promise<void> {
     for (let attempt = 0; attempt < maxPolls; attempt += 1) {
       if (stopped) return;
-      const status = await provider.imageStatus({ region, imageId });
+      let status: Awaited<ReturnType<typeof provider.imageStatus>>;
+      try {
+        status = await provider.imageStatus({ region, imageId });
+      } catch (error) {
+        markUnknown(opId, token, safeReason(error));
+        return;
+      }
       if (status === "creating") {
         if (attempt + 1 < maxPolls) await new Promise<void>((resolve) => setTimeout(resolve, pollIntervalMs));
         continue;
@@ -202,7 +208,13 @@ export function composeMcpImageBuildRunner(input: {
         markUnknown(opId, token, "provider image status is unknown; operation will not issue another CreateImage");
         return;
       }
-      const details = await provider.imageDetails({ region, imageId });
+      let details: Awaited<ReturnType<typeof provider.imageDetails>>;
+      try {
+        details = await provider.imageDetails({ region, imageId });
+      } catch (error) {
+        markUnknown(opId, token, safeReason(error));
+        return;
+      }
       if (details == null || details.image_id !== imageId ||
           details.platform == null || details.arch == null ||
           details.system_disk_gib == null) {
@@ -226,9 +238,14 @@ export function composeMcpImageBuildRunner(input: {
         images: [{ provider: providerName, region, image_id: imageId }],
         notes: "Provider metadata verified; MCP instance capture; inactive until explicit promotion",
       });
-      operations.publishImageReady({
-        tenant, opId, operationToken: token, revision, activate: false,
-      });
+      try {
+        operations.publishImageReady({
+          tenant, opId, operationToken: token, revision, activate: false,
+        });
+      } catch (error) {
+        markUnknown(opId, token, safeReason(error));
+        return;
+      }
       event("published", opId, `revision=${revisionId}; provider image remains inactive`);
       return;
     }
@@ -287,8 +304,20 @@ export function composeMcpImageBuildRunner(input: {
         return;
       }
       const plan = WorkerLaunchPlanSchema.parse(lease.worker_launch_plan);
-      if (plan.planRevision !== sourcePlanRevision || plan.backend !== cell.provider ||
-          plan.topology.region !== cell.topology.region) {
+      const { planRevision, ...planContent } = plan;
+      const sourceRevision = lease.node_image == null
+        ? undefined
+        : system.cp.nodeImages.revision(lease.node_image.revision_id);
+      if (plan.planRevision !== sourcePlanRevision || specHash(planContent) !== planRevision ||
+          plan.leaseId !== sourceLeaseId || plan.backend !== cell.provider ||
+          plan.topology.region !== cell.topology.region ||
+          lease.provider !== cell.provider || lease.region !== cell.topology.region ||
+          sourceRevision == null || sourceRevision.provider_metadata_verified !== true ||
+          sourceRevision.platform !== plan.platform || sourceRevision.arch !== plan.arch ||
+          sourceRevision.system_disk_gib !== plan.systemDiskGib ||
+          !sourceRevision.images.some((image) =>
+            image.provider === cell.provider && image.region === cell.topology.region &&
+            image.image_id === lease.node_image?.provider_image_id)) {
         markUnknown(opId, token, "persisted source WorkerLaunchPlan no longer matches image operation proof");
         return;
       }
@@ -344,13 +373,18 @@ export function composeMcpImageBuildRunner(input: {
         markUnknown(opId, token, "provider CreateImage returned no immutable image id");
         return;
       }
-      operations.recordImageBuildProviderResult({
-        tenant, opId, operationToken: token,
-        imageId,
-        instanceId: build.instance_id,
-        leaseId: source.lease.lease_id,
-        sourcePlanRevision: source.plan.planRevision,
-      });
+      try {
+        operations.recordImageBuildProviderResult({
+          tenant, opId, operationToken: token,
+          imageId,
+          instanceId: build.instance_id,
+          leaseId: source.lease.lease_id,
+          sourcePlanRevision: source.plan.planRevision,
+        });
+      } catch (error) {
+        markUnknown(opId, token, safeReason(error));
+        return;
+      }
       event("provider_image_created", opId, imageId);
       await pollAndPublish(opId, token, provider, cell.provider, cell.topology.region,
         imageId, source.lease.lease_id, source.plan);
