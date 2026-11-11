@@ -1,0 +1,383 @@
+/**
+ * CP-owned M03 image-build dispatcher for the standard MCP facade.
+ *
+ * The journal and WorkerOperations/Store remain the only lifecycle authorities.
+ * This runner performs only an already-claimed instance_capture from a current
+ * Cell Worker lease. qualified_build is unavailable unless a dedicated trusted
+ * qualification-host composition is added; it never degrades into capture.
+ */
+import { createHash } from "node:crypto";
+import {
+  EcfError,
+  NodeImageRevisionSchema,
+  WorkerLaunchPlanSchema,
+  sanitizeErrorText,
+  specHash,
+} from "@ecf/contracts";
+import type { ImageBakingProvider, NodeImageRevision, Provider } from "@ecf/contracts";
+import type { WorkerOperations } from "@ecf/control-plane";
+import type { LeaseRecord } from "@ecf/control-plane";
+import type { System } from "./compose.ts";
+
+const IMAGE_POLL_INTERVAL_MS = 10_000;
+const IMAGE_POLL_MAX = 180;
+const WORKER_LOOKUP_MAX_PAGES = 100;
+
+type OperationStatus = "PENDING" | "RUNNING" | "OUTCOME_UNKNOWN" | "SUCCEEDED" | "FAILED";
+
+interface ImageBuildInput {
+  provider: string;
+  region: string;
+  build_kind: "qualified_build" | "instance_capture";
+  image_name?: string;
+  instance_id?: string;
+  base_revision_id?: string | null;
+  note?: string;
+}
+
+interface OperationOutput {
+  image_id?: string;
+  instance_id?: string;
+  source_lease_id?: string;
+  source_plan_revision?: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function safeReason(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error);
+  return sanitizeErrorText(raw).slice(0, 512);
+}
+
+function isImageBakingProvider(provider: Provider): provider is Provider & ImageBakingProvider {
+  const candidate = provider as Provider & Partial<ImageBakingProvider>;
+  return typeof candidate.createImageFromInstance === "function" &&
+    typeof candidate.imageStatus === "function" &&
+    typeof candidate.imageDetails === "function";
+}
+
+export interface McpImageBuildRunner {
+  /** Queue a durable image operation; duplicate scheduling is coalesced by op id. */
+  schedule(opId: string): void;
+  /** Resume all recoverable operations for the fixed effective tenant. */
+  start(): void;
+  /** Stop dispatching; in-flight provider calls remain journaled for restart recovery. */
+  stop(): void;
+}
+
+export function composeMcpImageBuildRunner(input: {
+  system: System;
+  tenant: string;
+  workerOperations: WorkerOperations;
+  onEvent?: (event: { kind: string; opId: string; detail?: string }) => void;
+  pollIntervalMs?: number;
+  maxPolls?: number;
+}): McpImageBuildRunner {
+  const { system, tenant, workerOperations } = input;
+  const operations = system.cp.nodeImageOperations;
+  const inFlight = new Set<string>();
+  const pollIntervalMs = input.pollIntervalMs ?? IMAGE_POLL_INTERVAL_MS;
+  const maxPolls = input.maxPolls ?? IMAGE_POLL_MAX;
+  let stopped = false;
+  let started = false;
+
+  const event = (kind: string, opId: string, detail?: string): void => {
+    input.onEvent?.({ kind, opId, ...(detail == null ? {} : { detail: detail.slice(0, 240) }) });
+  };
+
+  function operation(opId: string) {
+    return operations.statusImageBuild({ tenant, opId });
+  }
+
+  function fail(opId: string, token: string, reason: string): void {
+    try {
+      operations.failImageBuild({ tenant, opId, operationToken: token, reason: safeReason(reason) });
+      event("failed", opId, reason);
+    } catch (error) {
+      event("failure_transition_unconfirmed", opId, safeReason(error));
+    }
+  }
+
+  function markUnknown(opId: string, token: string, reason: string): void {
+    const current = operation(opId);
+    if (current?.status !== "RUNNING") return;
+    try {
+      operations.markImageBuildOutcomeUnknown({
+        tenant, opId, operationToken: token, reason: safeReason(reason),
+      });
+      event("outcome_unknown", opId, reason);
+    } catch (error) {
+      event("unknown_transition_unconfirmed", opId, safeReason(error));
+    }
+  }
+
+  async function findSourceWorker(instanceId: string, providerName: string, region: string): Promise<{
+    lease: LeaseRecord;
+    plan: ReturnType<typeof WorkerLaunchPlanSchema.parse>;
+  }> {
+    let cursor: string | null = null;
+    let match: { lease: LeaseRecord; plan: ReturnType<typeof WorkerLaunchPlanSchema.parse> } | null = null;
+    for (let pageNumber = 0; pageNumber < WORKER_LOOKUP_MAX_PAGES; pageNumber += 1) {
+      const page = workerOperations.listWorkers({ tenant, limit: 100, cursor });
+      for (const worker of page.items) {
+        if (worker.resource_id !== instanceId) continue;
+        if (match != null) throw new EcfError("conflict", "provider instance id maps to multiple Worker leases");
+        if (worker.state !== "Active" || worker.certainty !== "KNOWN" ||
+            worker.provider !== providerName || worker.region !== region ||
+            worker.readiness?.ok !== true || worker.readiness.ready !== true) {
+          throw new EcfError("validation", "source instance is not a current ready Worker in the trusted Cell");
+        }
+        const lease = system.cp.store.getLease(worker.lease_id);
+        if (lease == null || lease.tenant !== tenant || lease.purpose !== "worker" ||
+            lease.state !== "Active" || lease.resource_id !== instanceId ||
+            lease.provider !== providerName || lease.region !== region ||
+            Date.parse(lease.expires_at) <= Date.now()) {
+          throw new EcfError("validation", "source Worker lease is not current, active, and tenant-bound");
+        }
+        if (!isRecord(lease.worker_launch_plan)) {
+          throw new EcfError("validation", "source Worker lease has no persisted WorkerLaunchPlan");
+        }
+        const rawPlan = lease.worker_launch_plan;
+        for (const key of ["platform", "arch", "systemDiskGib", "planRevision", "leaseId"]) {
+          if (!Object.prototype.hasOwnProperty.call(rawPlan, key)) {
+            throw new EcfError("validation", `source WorkerLaunchPlan is missing explicit ${key} evidence`);
+          }
+        }
+        const plan = WorkerLaunchPlanSchema.parse(rawPlan);
+        const { planRevision, ...planContent } = plan;
+        if (specHash(planContent) !== planRevision || plan.leaseId !== lease.lease_id ||
+            plan.backend !== providerName || plan.topology.region !== region ||
+            plan.cellId !== lease.cell_id || plan.configRevision !== lease.cell_config_revision) {
+          throw new EcfError("validation", "source WorkerLaunchPlan identity does not match the current lease");
+        }
+        if (lease.node_image == null || !lease.node_image.provider_image_id) {
+          throw new EcfError("validation", "source Worker lease has no pinned provider image identity");
+        }
+        const sourceRevision = system.cp.nodeImages.revision(lease.node_image.revision_id);
+        if (sourceRevision == null || sourceRevision.provider_metadata_verified !== true ||
+            sourceRevision.platform !== plan.platform || sourceRevision.arch !== plan.arch ||
+            sourceRevision.system_disk_gib !== plan.systemDiskGib ||
+            !sourceRevision.images.some((image) =>
+              image.provider === providerName && image.region === region &&
+              image.image_id === lease.node_image!.provider_image_id)) {
+          throw new EcfError("validation", "source NodeImageRevision lacks matching verified provider metadata");
+        }
+        match = { lease, plan };
+      }
+      if (!page.has_more) break;
+      cursor = page.next_cursor;
+      if (cursor == null) throw new EcfError("internal", "Worker lease pagination lost its continuation cursor");
+      if (pageNumber + 1 === WORKER_LOOKUP_MAX_PAGES) {
+        throw new EcfError("unavailable", "source Worker lookup exceeded its bounded page budget");
+      }
+    }
+    if (match == null) throw new EcfError("not_found", "instance_id is not owned by a current Worker lease in this tenant");
+    return match;
+  }
+
+  async function pollAndPublish(
+    opId: string,
+    token: string,
+    provider: Provider & ImageBakingProvider,
+    providerName: string,
+    region: string,
+    imageId: string,
+    sourceLeaseId: string,
+    plan: ReturnType<typeof WorkerLaunchPlanSchema.parse>,
+  ): Promise<void> {
+    for (let attempt = 0; attempt < maxPolls; attempt += 1) {
+      if (stopped) return;
+      const status = await provider.imageStatus({ region, imageId });
+      if (status === "creating") {
+        if (attempt + 1 < maxPolls) await new Promise<void>((resolve) => setTimeout(resolve, pollIntervalMs));
+        continue;
+      }
+      if (status === "failed") {
+        fail(opId, token, "provider reports image creation failed");
+        return;
+      }
+      if (status !== "available") {
+        markUnknown(opId, token, "provider image status is unknown; operation will not issue another CreateImage");
+        return;
+      }
+      const details = await provider.imageDetails({ region, imageId });
+      if (details == null || details.image_id !== imageId ||
+          details.platform == null || details.arch == null ||
+          details.system_disk_gib == null) {
+        fail(opId, token, "provider image metadata readback is incomplete");
+        return;
+      }
+      if (details.platform !== plan.platform || details.arch !== plan.arch ||
+          details.system_disk_gib !== plan.systemDiskGib) {
+        fail(opId, token, "provider image platform, architecture, or system disk differs from the trusted source WorkerLaunchPlan");
+        return;
+      }
+      const revisionId = "mcp-" + createHash("sha256").update(opId, "utf8").digest("hex").slice(0, 24);
+      const revision: NodeImageRevision = NodeImageRevisionSchema.parse({
+        revision_id: revisionId,
+        created_at: new Date().toISOString(),
+        build_source: `mcp:instance_capture:${sourceLeaseId}`,
+        platform: details.platform,
+        arch: details.arch,
+        provider_metadata_verified: true,
+        system_disk_gib: details.system_disk_gib,
+        images: [{ provider: providerName, region, image_id: imageId }],
+        notes: "Provider metadata verified; MCP instance capture; inactive until explicit promotion",
+      });
+      operations.publishImageReady({
+        tenant, opId, operationToken: token, revision, activate: false,
+      });
+      event("published", opId, `revision=${revisionId}; provider image remains inactive`);
+      return;
+    }
+    markUnknown(opId, token, "provider image availability polling budget exhausted; image identity is retained for restart reconciliation");
+  }
+
+  async function runOperation(opId: string): Promise<void> {
+    let current = operation(opId);
+    if (current == null || current.tenant !== tenant ||
+        current.status === "SUCCEEDED" || current.status === "FAILED") return;
+    const token = current.operation_token;
+    if (typeof token !== "string" || token.trim() === "") {
+      event("missing_operation_token", opId);
+      return;
+    }
+    const inputRecord = isRecord(current.input) ? current.input : null;
+    if (inputRecord == null) {
+      fail(opId, token, "image build journal input is unreadable");
+      return;
+    }
+    const build = inputRecord as unknown as ImageBuildInput;
+    const cell = system.effectiveCell?.profile;
+    if (cell == null || build.provider !== cell.provider || build.region !== cell.topology.region) {
+      fail(opId, token, "image build provider/region do not match the frozen effective Cell");
+      return;
+    }
+    if (build.build_kind === "qualified_build") {
+      fail(opId, token, "trusted qualified image-build host is not composed; no instance-capture downgrade is permitted");
+      return;
+    }
+    if (build.build_kind !== "instance_capture") {
+      fail(opId, token, "unsupported image build kind");
+      return;
+    }
+    const provider = system.registry.get(cell.provider);
+    if (provider == null || !isImageBakingProvider(provider)) {
+      fail(opId, token, "trusted Cell provider does not expose image baking and metadata readback");
+      return;
+    }
+    const output = isRecord(current.output) ? current.output as OperationOutput : {};
+    if (typeof output.image_id === "string" && output.image_id.trim() !== "") {
+      // A restart may poll an already-recorded provider identity, but it may
+      // never issue a second CreateImage.
+      const sourceLeaseId = output.source_lease_id;
+      const sourcePlanRevision = output.source_plan_revision;
+      const sourceInstanceId = output.instance_id;
+      if (typeof sourceLeaseId !== "string" || typeof sourcePlanRevision !== "string" ||
+          typeof sourceInstanceId !== "string") {
+        markUnknown(opId, token, "provider image id is missing its persisted source lease/plan proof");
+        return;
+      }
+      const lease = system.cp.store.getLease(sourceLeaseId);
+      if (lease == null || lease.tenant !== tenant || lease.purpose !== "worker" ||
+          lease.resource_id !== sourceInstanceId || !isRecord(lease.worker_launch_plan)) {
+        markUnknown(opId, token, "persisted source Worker proof cannot be re-read; image is not re-created");
+        return;
+      }
+      const plan = WorkerLaunchPlanSchema.parse(lease.worker_launch_plan);
+      if (plan.planRevision !== sourcePlanRevision || plan.backend !== cell.provider ||
+          plan.topology.region !== cell.topology.region) {
+        markUnknown(opId, token, "persisted source WorkerLaunchPlan no longer matches image operation proof");
+        return;
+      }
+      await pollAndPublish(opId, token, provider, cell.provider, cell.topology.region,
+        output.image_id, sourceLeaseId, plan);
+      return;
+    }
+    if (current.status !== "PENDING") {
+      // A RUNNING/OUTCOME_UNKNOWN row without a provider identity is ambiguous.
+      // Do not risk a duplicate provider mutation after restart.
+      markUnknown(opId, token, "image operation has no recorded provider image id; duplicate CreateImage is forbidden");
+      return;
+    }
+    if (stopped) return;
+    if (typeof build.instance_id !== "string" || build.instance_id.trim() === "" ||
+        typeof build.image_name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(build.image_name)) {
+      fail(opId, token, "instance_capture requires a valid instance_id and safe image_name");
+      return;
+    }
+    try {
+      const source = await findSourceWorker(build.instance_id, cell.provider, cell.topology.region);
+      if (build.base_revision_id != null && build.base_revision_id !== source.lease.node_image?.revision_id) {
+        throw new EcfError("conflict", "base_revision_id does not match the source Worker lease's pinned image revision");
+      }
+      const observed = await provider.observe(source.lease);
+      if (observed.status !== "running") {
+        throw new EcfError("validation", "source Worker provider instance is not running");
+      }
+      if (stopped) return;
+      operations.startImageBuild({ tenant, opId, operationToken: token });
+      // Persist source authority before the provider mutation. If the process
+      // dies after this point and before an image id is recorded, recovery
+      // remains UNKNOWN and cannot issue a duplicate CreateImage.
+      operations.recordImageBuildProviderResult({
+        tenant, opId, operationToken: token,
+        instanceId: build.instance_id,
+        leaseId: source.lease.lease_id,
+        sourcePlanRevision: source.plan.planRevision,
+      });
+      let imageId: string;
+      try {
+        const created = await provider.createImageFromInstance({
+          region: cell.topology.region,
+          instanceId: build.instance_id,
+          name: build.image_name,
+        });
+        imageId = created.imageId;
+      } catch (error) {
+        markUnknown(opId, token, safeReason(error));
+        return;
+      }
+      if (typeof imageId !== "string" || imageId.trim() === "") {
+        markUnknown(opId, token, "provider CreateImage returned no immutable image id");
+        return;
+      }
+      operations.recordImageBuildProviderResult({
+        tenant, opId, operationToken: token,
+        imageId,
+        instanceId: build.instance_id,
+        leaseId: source.lease.lease_id,
+        sourcePlanRevision: source.plan.planRevision,
+      });
+      event("provider_image_created", opId, imageId);
+      await pollAndPublish(opId, token, provider, cell.provider, cell.topology.region,
+        imageId, source.lease.lease_id, source.plan);
+    } catch (error) {
+      fail(opId, token, safeReason(error));
+    }
+  }
+
+  function schedule(opId: string): void {
+    if (stopped || !opId || inFlight.has(opId)) return;
+    inFlight.add(opId);
+    void runOperation(opId).catch((error) => event("runner_error", opId, safeReason(error)))
+      .finally(() => inFlight.delete(opId));
+  }
+
+  return {
+    schedule,
+    start() {
+      if (started || stopped) return;
+      started = true;
+      if (system.effectiveCell == null || tenant.trim() === "") return;
+      for (const row of operations.recoverableImageBuilds()) {
+        if (row.tenant === tenant) schedule(row.op_id);
+      }
+    },
+    stop() {
+      stopped = true;
+    },
+  };
+}
