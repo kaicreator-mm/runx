@@ -2,9 +2,9 @@
  * CP-owned M03 image-build dispatcher for the standard MCP facade.
  *
  * The journal and WorkerOperations/Store remain the only lifecycle authorities.
- * This runner performs only an already-claimed instance_capture from a current
- * Cell Worker lease. qualified_build is unavailable unless a dedicated trusted
- * qualification-host composition is added; it never degrades into capture.
+ * This runner drives either a lease-proven instance_capture or an operator-
+ * budgeted qualified_build via the same CP LeaseManager and AgentTask board.
+ * qualified_build never degrades into instance_capture or legacy timer-bake.
  * READY publication additionally requires a trusted VM fresh-boot
  * qualification receipt: provider availability + DescribeImages metadata
  * alone never produces a READY NodeImageRevision, because later activation
@@ -307,6 +307,13 @@ export function composeMcpImageBuildRunner(input: {
       try {
         details = await provider.imageDetails({ region, imageId });
       } catch (error) {
+        // Provider image is already AVAILABLE, so a qualified-build source
+        // can be released even if its metadata readback is inconclusive.
+        // Retain the operation as UNKNOWN, never publish on uncertain facts.
+        if (buildKind === "qualified_build" && qualifiedBuildHost != null) {
+          try { await qualifiedBuildHost.releaseAndConfirm(sourceLeaseId); }
+          catch { /* Sweeper retains the lease for reconciliation. */ }
+        }
         markUnknown(opId, token, safeReason(error));
         return;
       }
