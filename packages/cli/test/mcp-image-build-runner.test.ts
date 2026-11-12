@@ -192,6 +192,12 @@ function makeRig(options: {
       operation.error = input.reason;
       return operation;
     }),
+    failPendingImageBuild: vi.fn((input: { reason: string }) => {
+      if (operation.status !== "PENDING") throw new Error("PENDING CAS lost");
+      operation.status = "FAILED";
+      operation.error = input.reason;
+      return operation;
+    }),
     failImageBuild: vi.fn((input: { reason: string }) => {
       operation.status = "FAILED";
       operation.error = input.reason;
@@ -283,6 +289,8 @@ describe("CP-owned MCP image build runner (#858)", () => {
     expect(x.activated).toBeNull();
     expect(x.operation.output).toBeNull();
     expect(x.operation.error).toMatch(/qualification is not composed; refusing provider CreateImage/);
+    expect(x.operations.failPendingImageBuild).toHaveBeenCalledTimes(1);
+    expect(x.operations.failImageBuild).not.toHaveBeenCalled();
   });
 
   it("publishes an inactive revision only after a trusted fresh-boot qualification receipt bound to the operation", async () => {
