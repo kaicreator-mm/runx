@@ -101,6 +101,8 @@ export interface ImageBuildQualificationReceipt {
  * agent, and toolchain proof is composed.
  */
 export interface ImageQualificationCapability {
+  /** Pre-provider-effect admission for the operator's one approved request key. */
+  admitRequestKey?(requestKey: string): boolean;
   qualify(input: {
     opId: string;
     planRevision: string;
@@ -408,7 +410,13 @@ export function composeMcpImageBuildRunner(input: {
       return;
     }
     const output = isRecord(current.output) ? current.output as OperationOutput : {};
-    // No serving v0.6.3 composition supplies imageQualification today.
+    // An operator budget is not blanket permission for arbitrary MCP callers
+    // or repeated paid images. Reject an unapproved key BEFORE provider I/O.
+    if (current.status === "PENDING" && imageQualification?.admitRequestKey?.(current.request_key) === false) {
+      failPending(opId, token, "MCP image qualification is not approved for this request key");
+      return;
+    }
+    // New candidate-image provider operations require a trusted qualifier.
     // Fail a *new* capture before the paid Provider CreateImage side effect:
     // otherwise each request would create an unusable image, then report
     // OUTCOME_UNKNOWN and leave an artifact requiring reconciliation.

@@ -187,7 +187,7 @@ export async function run(args: string[], ctx: CommandContext,
         throw new EcfError("validation", "--mcp-port requires a configured effective tenant");
       }
       const token = parseMcpFacadeToken(ctx.env);
-      const facade = composeMcpFacadeTools(system, ctx.env, tenant);
+      const facade = composeMcpFacadeTools(system, ctx.env, tenant, null, { servingControlPlane: true });
       mcpImageBuildRunner = facade.imageBuildRunner;
       mcpHandle = await startMcpHttpServer({ host: "127.0.0.1", port: mcpPort, token, tools: facade.tools.tools });
       mcpImageBuildRunner.start();

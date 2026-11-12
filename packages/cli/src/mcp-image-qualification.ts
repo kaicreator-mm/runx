@@ -66,24 +66,29 @@ export interface QuarantineQualificationOptions {
   tenant: string;
   /** Operator-only maximum charge for ONE 8-minute spot VM, in CNY. */
   maxCny: number;
+  /** One exact operator-approved request_key, not a blanket permission to spend. */
+  approvedRequestKey: string;
 }
 
 export function createQuarantineImageQualification(
   options: QuarantineQualificationOptions,
 ): ImageQualificationCapability {
-  const { system, tenant, maxCny } = options;
+  const { system, tenant, maxCny, approvedRequestKey } = options;
   const boot = system.cp.agentBoot;
-  if (!Number.isFinite(maxCny) || maxCny <= 0 || maxCny > 20 ||
+  if (typeof approvedRequestKey !== "string" || approvedRequestKey.length < 1 || approvedRequestKey.length > 256 ||
+      !Number.isFinite(maxCny) || maxCny <= 0 || maxCny > 20 ||
       boot == null || boot.kindForLease(PURPOSE) !== "zcode-llm-agent" ||
       system.effectiveCell?.profile == null) {
     throw new EcfError("validation", "MCP VM qualification requires trusted Cell AgentBoot and a bounded operator CNY budget");
   }
 
   return {
+    admitRequestKey: (requestKey: string) => requestKey === approvedRequestKey,
     async qualify(input): Promise<ImageBuildQualificationReceipt | null> {
       const cell = system.effectiveCell?.profile;
       const operation = system.cp.store.getResourceOperation(input.opId);
       if (cell == null || operation?.tenant !== tenant || operation.kind !== "image_build" ||
+          operation.request_key !== approvedRequestKey ||
           cell.provider !== input.provider || cell.topology.region !== input.region) {
         throw new EcfError("validation", "quarantine image qualification has no matching trusted Cell and journal");
       }
@@ -153,7 +158,9 @@ export function createQuarantineImageQualification(
       if (!lease) {
         const offers = (await system.offerEngine.collectOffers(req))
           .filter((o) => o.resource_class === "elastic" && o.billing === "spot" &&
-            o.provider === input.provider && o.region === input.region && offerSatisfies(o, req) &&
+            o.provider === input.provider && o.region === input.region &&
+            (preview.topology.zone == null || o.zone === preview.topology.zone) &&
+            offerSatisfies(o, req) &&
             o.currency === "CNY")
           .sort((a, b) => a.price_per_hour - b.price_per_hour);
         const eligible = offers.filter((o) => o.price_per_hour *

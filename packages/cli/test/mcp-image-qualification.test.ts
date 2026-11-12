@@ -30,6 +30,12 @@ describe("MCP candidate image quarantine source (R4)", () => {
     expect(isQuarantineAckCurrent(lease, null, NOW)).toBe(false);
     expect(isQuarantineAckCurrent(lease, { error: "corrupt ack" }, NOW)).toBe(false);
   });
+  it("prohibits implicit paid qualification and any guessed authorization", () => {
+    // Approval is checked in the in-process qualifier before a candidate
+    // launch; runner tests separately prove the key gate happens pre-effect.
+    expect(parseMcpQualificationBudget({ ECF_MCP_IMAGE_QUALIFICATION_MAX_CNY: "" })).toBeNull();
+    expect(() => parseMcpQualificationBudget({ ECF_MCP_IMAGE_QUALIFICATION_MAX_CNY: "100" })).toThrow();
+  });
   it("requires bounded explicit operator CNY authorization", () => {
     expect(parseMcpQualificationBudget({})).toBeNull();
     expect(parseMcpQualificationBudget({ ECF_MCP_IMAGE_QUALIFICATION_MAX_CNY: "1.50" })).toBe(1.5);

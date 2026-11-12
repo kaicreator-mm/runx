@@ -272,6 +272,23 @@ function makeRig(options: {
 }
 
 describe("CP-owned MCP image build runner (#858)", () => {
+  it("refuses an unapproved operator request key before any Provider or Worker side effect", async () => {
+    const qualification: ImageQualificationCapability = {
+      admitRequestKey: (requestKey) => requestKey === "different-approved-key",
+      qualify: vi.fn(async (input) => boundReceipt(input)),
+    };
+    const x = makeRig({ qualification });
+    x.runner.schedule(x.operation.op_id);
+    await vi.waitFor(() => expect(x.operation.status).toBe("FAILED"));
+    expect(x.workerOperations.listWorkers).not.toHaveBeenCalled();
+    expect(x.provider.observe).not.toHaveBeenCalled();
+    expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
+    expect(x.operations.recordImageBuildProviderResult).not.toHaveBeenCalled();
+    expect(x.operations.publishImageReady).not.toHaveBeenCalled();
+    expect(qualification.qualify).not.toHaveBeenCalled();
+    expect(x.operations.failPendingImageBuild).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects an unqualifiable capture before any Provider image or journal side effect", async () => {
     const x = makeRig();
     x.runner.schedule(x.operation.op_id);

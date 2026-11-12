@@ -9,6 +9,7 @@
  * "stop MCP → publish → restart MCP" dance.
  */
 import { AgentTaskOperations, WorkerOperations, defaultClock } from "@ecf/control-plane";
+import { EcfError } from "@ecf/contracts";
 import {
   createAgentTaskTools,
   createImageOperationTools,
@@ -59,6 +60,7 @@ export function composeMcpFacadeTools(
   env: McpFacadeEnv,
   tenant: string,
   trustedPorts?: McpFacadeTrustedPorts | null,
+  options?: { servingControlPlane?: boolean },
 ): McpFacadeComposition {
   const imageOperations: ImageOperationsPort = system.cp.nodeImageOperations;
   const workerOperations = new WorkerOperations({
@@ -70,9 +72,13 @@ export function composeMcpFacadeTools(
     ...(system.cp.agentBoot != null ? { agentBoot: system.cp.agentBoot } : {}),
   });
   // Operator-only per-VM spend limit; no MCP caller/config can enable paid effects.
-  const budget = parseMcpQualificationBudget(env);
+  if (!options?.servingControlPlane && env.ECF_MCP_IMAGE_QUALIFICATION_MAX_CNY != null) {
+    throw new EcfError("validation", "paid VM image qualification requires the heartbeat-serving ecf serve --mcp-port process");
+  }
+  const budget = options?.servingControlPlane ? parseMcpQualificationBudget(env) : null;
   const qualification = budget == null ? null : createQuarantineImageQualification({
     system, tenant, maxCny: budget,
+    approvedRequestKey: env.ECF_MCP_IMAGE_QUALIFICATION_REQUEST_KEY ?? "",
   });
   const imageBuildRunner = composeMcpImageBuildRunner({
     system,
