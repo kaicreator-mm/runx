@@ -187,7 +187,14 @@ export interface WorkerSshGatewayDeps {
  */
 export function composeWorkerSshGateway(deps: WorkerSshGatewayDeps): WorkerSshInfoPort {
   const config = deps.config;
-  const gatewayKeyFingerprint = parseSshEd25519PublicKey(config.gatewayHostPublicKey)!.fingerprint;
+  const gatewayHost = parseSshEd25519PublicKey(config.gatewayHostPublicKey)!;
+  const gatewayKeyFingerprint = gatewayHost.fingerprint;
+  // The CP bridge's identity renders the gateway host key in CANONICAL form
+  // (`type base64`, comment stripped — worker-ssh-bridge.ts). The env value
+  // may carry an ssh-keygen comment ("root@cell"); comparing the raw env
+  // string against the bridge's canonical rendering failed every identity
+  // check (R9 physical E3 finding #6). Compare the same canonical rendering.
+  const gatewayHostPublicKeyCanonical = `${gatewayHost.type} ${gatewayHost.base64}`;
   const clientKeyFingerprint = parseSshEd25519PublicKey(config.clientGatewayPublicKey)!.fingerprint;
 
   return {
@@ -207,7 +214,7 @@ export function composeWorkerSshGateway(deps: WorkerSshGatewayDeps): WorkerSshIn
           identity.deployment_id !== deps.domain.deployment_id ||
           identity.gateway_id !== config.id ||
           identity.gateway_key_fingerprint !== gatewayKeyFingerprint ||
-          identity.gateway_host_public_key !== config.gatewayHostPublicKey ||
+          identity.gateway_host_public_key !== gatewayHostPublicKeyCanonical ||
           identity.client_gateway_key_fingerprint !== clientKeyFingerprint) {
         return {
           status: "UNAVAILABLE",
@@ -248,7 +255,7 @@ export function composeWorkerSshGateway(deps: WorkerSshGatewayDeps): WorkerSshIn
           gatewayIdentityFile: config.gatewayIdentityFile,
           instanceIdentityFile: config.workerIdentityFile,
           knownHostsFile: config.knownHostsFile,
-          gatewayHostPublicKey: config.gatewayHostPublicKey,
+          gatewayHostPublicKey: gatewayHostPublicKeyCanonical,
           instanceHostPublicKey: hostKey.host_key_public,
           now: deps.now(),
         });
@@ -263,7 +270,7 @@ export function composeWorkerSshGateway(deps: WorkerSshGatewayDeps): WorkerSshIn
             port: config.port,
             username: config.username,
             host_key_fingerprint: grant.gateway_key_fingerprint,
-            host_public_key: config.gatewayHostPublicKey,
+            host_public_key: gatewayHostPublicKeyCanonical,
           },
           target: {
             lease_id: grant.lease_id,
