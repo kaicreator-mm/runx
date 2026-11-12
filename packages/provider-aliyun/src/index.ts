@@ -21,11 +21,13 @@ import type {
   ComputeOffer,
   ComputeRequirement,
   GcSupport,
+  ImageBakingProvider,
   LaunchSpec,
   ManagedResource,
   ObserveResult,
   Provider,
   ProviderFacts,
+  ProviderImageDetails,
   ReleaseResult,
   RenewResult,
   SshCloseSshInput,
@@ -85,7 +87,7 @@ export interface AliyunProviderConfig {
   deleteTimeoutMs?: number;
 }
 
-export class AliyunProvider implements Provider, GcSupport, CellNetworkProvider {
+export class AliyunProvider implements Provider, GcSupport, CellNetworkProvider, ImageBakingProvider {
   readonly name: string = PROVIDER_NAME;
   readonly account: string;
   readonly deployment: string;
@@ -170,6 +172,10 @@ export class AliyunProvider implements Provider, GcSupport, CellNetworkProvider 
 
   async imageStatus(input: { region: string; imageId: string }): Promise<"creating" | "available" | "failed" | "unknown"> {
     return this.lifecycle.imageStatus(input);
+  }
+
+  async imageDetails(input: { region: string; imageId: string }): Promise<ProviderImageDetails | null> {
+    return this.lifecycle.imageDetails(input);
   }
 
   async openSsh(input: SshOpenSshInput): Promise<SshOpenSshResult> {

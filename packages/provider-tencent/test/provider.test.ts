@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { ComputeRequirementSchema, ProviderFactsSchema, supportsGc } from "@ecf/contracts";
-import type { Provider } from "@ecf/contracts";
+import type { ImageBakingProvider, Provider } from "@ecf/contracts";
 import { createTencentProvider, TencentProvider } from "../src/index.ts";
 import { tencentCredentialsFromEnv } from "../src/client.ts";
 import { TENCENT_DEFAULT_REGIONS, tencentProviderFacts } from "../src/facts.ts";
@@ -171,5 +171,18 @@ describe("tencentCredentialsFromEnv", () => {
     expect(
       tencentCredentialsFromEnv({ TENCENT_CLOUD_SECRET_ID: "AKIDy", TENCENT_CLOUD_SECRET_KEY: "s2" }),
     ).toEqual({ secretId: "AKIDy", secretKey: "s2" });
+  });
+});
+
+describe("ImageBakingProvider surface", () => {
+  it("exposes every method the MCP image-build runner's fail-closed probe requires", () => {
+    // composeMcpImageBuildRunner rejects a provider unless createImageFromInstance,
+    // imageStatus AND imageDetails are all present — the composed class must
+    // therefore delegate the COMPLETE baking surface, not a subset (#858 R9 E3).
+    const { provider } = makeProvider();
+    const baking = provider as unknown as Partial<ImageBakingProvider>;
+    expect(typeof baking.createImageFromInstance).toBe("function");
+    expect(typeof baking.imageStatus).toBe("function");
+    expect(typeof baking.imageDetails).toBe("function");
   });
 });

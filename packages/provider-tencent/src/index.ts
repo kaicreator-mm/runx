@@ -13,11 +13,13 @@ import type {
   ComputeOffer,
   ComputeRequirement,
   GcSupport,
+  ImageBakingProvider,
   LaunchSpec,
   ManagedResource,
   ObserveResult,
   Provider,
   ProviderFacts,
+  ProviderImageDetails,
   ReleaseResult,
   RenewResult,
   SshCloseSshInput,
@@ -66,7 +68,7 @@ export interface TencentProviderConfig {
   actionTimerDeadman?: boolean;
 }
 
-export class TencentProvider implements Provider, GcSupport {
+export class TencentProvider implements Provider, GcSupport, ImageBakingProvider {
   readonly name = "tencent";
   readonly account: string;
   readonly deployment: string;
@@ -136,6 +138,10 @@ export class TencentProvider implements Provider, GcSupport {
 
   async imageStatus(input: { region: string; imageId: string }): Promise<"creating" | "available" | "failed" | "unknown"> {
     return this.lifecycle.imageStatus(input);
+  }
+
+  async imageDetails(input: { region: string; imageId: string }): Promise<ProviderImageDetails | null> {
+    return this.lifecycle.imageDetails(input);
   }
 
   async openSsh(input: SshOpenSshInput): Promise<SshOpenSshResult> {
