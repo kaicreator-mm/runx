@@ -20,6 +20,7 @@ import {
 import type { ImageBakingProvider, NodeImageRevision, Provider } from "@ecf/contracts";
 import type { WorkerOperations, LeaseRecord } from "@ecf/control-plane";
 import type { System } from "./compose.ts";
+import type { QualifiedBuildHost } from "./mcp-image-qualified-builder.ts";
 
 const IMAGE_POLL_INTERVAL_MS = 10_000;
 const IMAGE_POLL_MAX = 180;
@@ -118,12 +119,15 @@ export function composeMcpImageBuildRunner(input: {
   workerOperations: WorkerOperations;
   /** Trusted VM qualification; absent = READY publication is fail-closed. */
   imageQualification?: ImageQualificationCapability;
+  /** Trusted temporary builder, never an MCP caller-supplied port. */
+  qualifiedBuildHost?: QualifiedBuildHost;
   onEvent?: (event: { kind: string; opId: string; detail?: string }) => void;
   pollIntervalMs?: number;
   maxPolls?: number;
 }): McpImageBuildRunner {
   const { system, tenant, workerOperations } = input;
   const imageQualification = input.imageQualification;
+  const qualifiedBuildHost = input.qualifiedBuildHost;
   const operations = system.cp.nodeImageOperations;
   const inFlight = new Set<string>();
   const pollIntervalMs = input.pollIntervalMs ?? IMAGE_POLL_INTERVAL_MS;
@@ -268,6 +272,7 @@ export function composeMcpImageBuildRunner(input: {
     sourceLeaseId: string,
     plan: ReturnType<typeof WorkerLaunchPlanSchema.parse>,
     expectedSystemDiskGib: number,
+    buildKind: "instance_capture" | "qualified_build" = "instance_capture",
   ): Promise<void> {
     for (let attempt = 0; attempt < maxPolls; attempt += 1) {
       if (stopped) return;
@@ -284,6 +289,11 @@ export function composeMcpImageBuildRunner(input: {
         continue;
       }
       if (status === "failed") {
+        if (buildKind === "qualified_build" &&
+            (qualifiedBuildHost == null || !await qualifiedBuildHost.releaseAndConfirm(sourceLeaseId))) {
+          markUnknown(opId, token, "builder cleanup unconfirmed after failed provider image build");
+          return;
+        }
         fail(opId, token, "provider reports image creation failed");
         return;
       }
@@ -308,6 +318,15 @@ export function composeMcpImageBuildRunner(input: {
       if (details.platform !== plan.platform || details.arch !== plan.arch ||
           details.system_disk_gib !== expectedSystemDiskGib) {
         fail(opId, token, "provider image platform, architecture, or system disk differs from the trusted source WorkerLaunchPlan");
+        return;
+      }
+      // A qualified build's source VM is transient. Provider AVAILABLE
+      // alone is not permission to publish while its builder still exists.
+      // Cleanup must be provider-confirmed before the separate fresh-boot
+      // quarantine qualification begins; ambiguous cleanup preserves UNKNOWN.
+      if (buildKind === "qualified_build" &&
+          (qualifiedBuildHost == null || !await qualifiedBuildHost.releaseAndConfirm(sourceLeaseId))) {
+        markUnknown(opId, token, "temporary qualified image builder deletion remains unconfirmed");
         return;
       }
       // Provider availability + metadata readback is necessary but NOT
@@ -351,7 +370,7 @@ export function composeMcpImageBuildRunner(input: {
       const revision: NodeImageRevision = NodeImageRevisionSchema.parse({
         revision_id: revisionId,
         created_at: new Date().toISOString(),
-        build_source: `mcp:instance_capture:${sourceLeaseId}`,
+        build_source: `mcp:${buildKind}:${sourceLeaseId}`,
         platform: details.platform,
         arch: details.arch,
         provider_metadata_verified: true,
@@ -396,11 +415,7 @@ export function composeMcpImageBuildRunner(input: {
       fail(opId, token, "image build provider/region do not match the frozen effective Cell");
       return;
     }
-    if (build.build_kind === "qualified_build") {
-      fail(opId, token, "trusted qualified image-build host is not composed; no instance-capture downgrade is permitted");
-      return;
-    }
-    if (build.build_kind !== "instance_capture") {
+    if (build.build_kind !== "qualified_build" && build.build_kind !== "instance_capture") {
       fail(opId, token, "unsupported image build kind");
       return;
     }
@@ -410,6 +425,11 @@ export function composeMcpImageBuildRunner(input: {
       return;
     }
     const output = isRecord(current.output) ? current.output as OperationOutput : {};
+    if (current.status === "PENDING" && build.build_kind === "qualified_build" &&
+        (qualifiedBuildHost == null || imageQualification == null)) {
+      failPending(opId, token, "trusted qualified image builder and fresh-boot verifier are not both composed");
+      return;
+    }
     // An operator budget is not blanket permission for arbitrary MCP callers
     // or repeated paid images. Reject an unapproved key BEFORE provider I/O.
     if (current.status === "PENDING" && imageQualification?.admitRequestKey?.(current.request_key) === false) {
@@ -439,7 +459,8 @@ export function composeMcpImageBuildRunner(input: {
         return;
       }
       const lease = system.cp.store.getLease(sourceLeaseId);
-      if (lease == null || lease.tenant !== tenant || lease.purpose !== "worker" ||
+      const expectedPurpose = build.build_kind === "qualified_build" ? "mcp-image-builder" : "worker";
+      if (lease == null || lease.tenant !== tenant || lease.purpose !== expectedPurpose ||
           lease.resource_id !== sourceInstanceId || !isRecord(lease.worker_launch_plan)) {
         markUnknown(opId, token, "persisted source Worker proof cannot be re-read; image is not re-created");
         return;
@@ -474,7 +495,7 @@ export function composeMcpImageBuildRunner(input: {
       }
       const expectedSystemDiskGib = Math.max(sourceDetails.system_disk_gib, sourceRevision.system_disk_gib, plan.systemDiskGib);
       await pollAndPublish(opId, token, provider, cell.provider, cell.topology.region,
-        output.image_id, sourceLeaseId, plan, expectedSystemDiskGib);
+        output.image_id, sourceLeaseId, plan, expectedSystemDiskGib, build.build_kind);
       return;
     }
     if (current.status !== "PENDING") {
@@ -484,6 +505,82 @@ export function composeMcpImageBuildRunner(input: {
       return;
     }
     if (stopped) return;
+    if (build.build_kind === "qualified_build") {
+      if (build.instance_id != null || build.script != null ||
+          typeof build.image_name !== "string" ||
+          !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(build.image_name)) {
+        failPending(opId, token, "qualified_build requires only a safe image name, not an instance id or caller script");
+        return;
+      }
+      // Only the exact PENDING claimant may create the temporary CP lease.
+      // A restarted RUNNING/UNKNOWN operation without a recorded image id
+      // MUST NOT issue another builder acquire or Provider CreateImage.
+      try {
+        operations.startImageBuild({ tenant, opId, operationToken: token });
+      } catch (error) {
+        const latest = operation(opId);
+        if (latest != null && latest.status !== "PENDING") {
+          event("claim_lost", opId, "another dispatcher owns qualified image-build journal transition");
+          return;
+        }
+        throw error;
+      }
+      try {
+        const builder = await qualifiedBuildHost!.prepare({
+          opId,
+          requestKey: current.request_key,
+          provider: cell.provider,
+          region: cell.topology.region,
+          imageName: build.image_name,
+          baseRevisionId: build.base_revision_id ?? null,
+        });
+        // Write source authority BEFORE CreateImage. A crash between this
+        // write and provider response is OUTCOME_UNKNOWN: never re-create.
+        operations.recordImageBuildProviderResult({
+          tenant, opId, operationToken: token,
+          instanceId: builder.instanceId,
+          leaseId: builder.leaseId,
+          sourcePlanRevision: builder.planRevision,
+        });
+        let imageId: string;
+        try {
+          const created = await provider.createImageFromInstance({
+            region: cell.topology.region,
+            instanceId: builder.instanceId,
+            name: build.image_name,
+          });
+          imageId = created.imageId;
+        } catch (error) {
+          markUnknown(opId, token, "qualified Provider CreateImage response uncertain: " + safeReason(error));
+          return;
+        }
+        if (!imageId) {
+          markUnknown(opId, token, "qualified Provider CreateImage returned no immutable image id");
+          return;
+        }
+        operations.recordImageBuildProviderResult({
+          tenant, opId, operationToken: token, imageId,
+          instanceId: builder.instanceId,
+          leaseId: builder.leaseId,
+          sourcePlanRevision: builder.planRevision,
+        });
+        event("provider_qualified_image_created", opId, imageId);
+        const lease = system.cp.store.getLease(builder.leaseId);
+        if (!lease || !isRecord(lease.worker_launch_plan)) {
+          markUnknown(opId, token, "qualified builder source proof unavailable after provider effect");
+          return;
+        }
+        const plan = WorkerLaunchPlanSchema.parse(lease.worker_launch_plan);
+        await pollAndPublish(opId, token, provider, cell.provider, cell.topology.region,
+          imageId, builder.leaseId, plan, builder.expectedSystemDiskGib, "qualified_build");
+      } catch (error) {
+        // Builder acquire, guest preparation, journal write, or Provider
+        // CreateImage may already have happened. Preserve UNKNOWN, leave the
+        // deterministic temporary lease for CP Sweeper/reconciliation.
+        markUnknown(opId, token, "qualified image build outcome uncertain: " + safeReason(error));
+      }
+      return;
+    }
     if (typeof build.instance_id !== "string" || build.instance_id.trim() === "" ||
         typeof build.image_name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(build.image_name)) {
       fail(opId, token, "instance_capture requires a valid instance_id and safe image_name");

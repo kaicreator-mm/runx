@@ -325,7 +325,8 @@ export class WorkerOperations {
     const revisionId = (output as { revision_id: string }).revision_id;
     const revision = this.nodeImages.revision(revisionId);
     if (revision == null || revision.provider_metadata_verified !== true ||
-        !revision.build_source.startsWith("mcp:instance_capture:") ||
+        !(revision.build_source.startsWith("mcp:instance_capture:") ||
+          revision.build_source.startsWith("mcp:qualified_build:")) ||
         revision.platform !== plan.platform || revision.arch !== plan.arch ||
         !revision.kernel || !revision.node_agent_version || !revision.container_runtime ||
         !imageSupportsPlan(revision, plan)) {

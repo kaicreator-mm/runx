@@ -109,7 +109,12 @@ export function createQuarantineImageQualification(
         throw new EcfError("validation", "candidate image operation lacks source lease identity");
       }
       const source = system.cp.store.getLease(sourceLeaseId);
-      if (!source || source.tenant !== tenant || source.purpose !== "worker" ||
+      const buildInput = operation.input != null && typeof operation.input === "object"
+        ? operation.input as Record<string, unknown> : null;
+      const qualifiedBuild = buildInput?.build_kind === "qualified_build";
+      const sourcePurpose = qualifiedBuild ? "mcp-image-builder" : "worker";
+      if (!source || source.tenant !== tenant || source.purpose !== sourcePurpose ||
+          (qualifiedBuild && source.state !== "Released") ||
           !source.worker_launch_plan || source.provider !== input.provider ||
           source.region !== input.region) {
         throw new EcfError("validation", "candidate source lease is not CP-owned");
@@ -148,6 +153,7 @@ export function createQuarantineImageQualification(
         system_disk_gib: details.system_disk_gib,
         images: [{ provider: input.provider, region: input.region, image_id: input.imageId }],
       });
+      const effectiveBudgetCny = qualifiedBuild ? maxCny / 2 : maxCny;
       const req = ComputeRequirementSchema.parse({
         cpu: preview.resources.cpuCount,
         memory_gib: preview.resources.memoryGib,
@@ -175,7 +181,7 @@ export function createQuarantineImageQualification(
             o.currency === "CNY")
           .sort((a, b) => a.price_per_hour - b.price_per_hour);
         const eligible = offers.filter((o) => o.price_per_hour *
-          Math.max(o.min_billable_seconds, 1800) / 3600 <= maxCny);
+          Math.max(o.min_billable_seconds, 1800) / 3600 <= effectiveBudgetCny);
         let offer = undefined as (typeof eligible)[number] | undefined;
         for (const item of eligible) {
           if (await system.offerEngine.checkStock(item)) {

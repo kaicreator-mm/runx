@@ -21,6 +21,7 @@ import type { System } from "./compose.ts";
 import { composeMcpImageBuildRunner } from "./mcp-image-build-runner.ts";
 import type { McpImageBuildRunner } from "./mcp-image-build-runner.ts";
 import { createQuarantineImageQualification, parseMcpQualificationBudget } from "./mcp-image-qualification.ts";
+import { createQualifiedMcpImageBuilder } from "./mcp-image-qualified-builder.ts";
 import { composeM02McpTools } from "./mcp-composition.ts";
 import {
   composeWorkerSshGateway,
@@ -80,11 +81,20 @@ export function composeMcpFacadeTools(
     system, tenant, maxCny: budget,
     approvedRequestKey: env.ECF_MCP_IMAGE_QUALIFICATION_REQUEST_KEY ?? "",
   });
+  // Qualified builds consume TWO temporary VMs (prepared source and
+  // quarantined fresh-boot candidate). Split one explicit operator CNY ceiling
+  // across the pair rather than treating the per-VM cap as a spending grant.
+  const qualifiedBuildHost = budget == null || system.cp.agentTaskDispatch == null
+    ? null : createQualifiedMcpImageBuilder({
+      system, tenant, builderBudgetCny: budget / 2,
+      approvedRequestKey: env.ECF_MCP_IMAGE_QUALIFICATION_REQUEST_KEY ?? "",
+    });
   const imageBuildRunner = composeMcpImageBuildRunner({
     system,
     tenant,
     workerOperations,
     ...(qualification == null ? {} : { imageQualification: qualification }),
+    ...(qualifiedBuildHost == null ? {} : { qualifiedBuildHost }),
   });
   const effectiveCell = system.effectiveCell?.profile;
   const imageTools = createImageOperationTools(imageOperations, tenant, {
