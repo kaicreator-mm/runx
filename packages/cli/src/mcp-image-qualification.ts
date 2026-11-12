@@ -23,7 +23,7 @@ import {
   defaultClock,
   pinnedHandlerDigests,
 } from "@ecf/control-plane";
-import type { AgentBootReadiness, LeaseRecord } from "@ecf/control-plane";
+import type { AgentBootReadiness, AgentRecord, LeaseRecord } from "@ecf/control-plane";
 import type { System } from "./compose.ts";
 import type {
   ImageBuildQualificationReceipt,
@@ -39,13 +39,16 @@ function pause(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-/** Strict guest proof, bound to an authenticated active CP lease and epoch. */
+/** Guest ACK is not authenticated authority: require a separate CP-authenticated heartbeat. */
 export function isQuarantineAckCurrent(
   lease: Pick<LeaseRecord, "lease_id" | "resource_id" | "epoch" | "created_at" | "state">,
   ack: AgentBootReadiness | { error: string } | null,
   nowMs = Date.now(),
+  authenticatedAgent?: Pick<AgentRecord, "agent_id" | "lease_id" | "epoch" | "last_seen"> | null,
 ): ack is AgentBootReadiness {
-  if (!ack || "error" in ack || lease.state !== "Active") return false;
+  if (!ack || "error" in ack || lease.state !== "Active" || lease.resource_id == null ||
+      authenticatedAgent == null || authenticatedAgent.agent_id !== `iid-${lease.resource_id}` ||
+      authenticatedAgent.lease_id !== lease.lease_id || authenticatedAgent.epoch !== lease.epoch) return false;
   if (ack.lease_id !== lease.lease_id || ack.instance_id !== lease.resource_id ||
       ack.epoch !== lease.epoch || ack.kind !== "zcode-llm-agent" || !ack.ready) return false;
   if (ack.capabilities.nfs_rw !== "yes" || ack.capabilities.proxy_connect !== "ok" ||
@@ -54,11 +57,19 @@ export function isQuarantineAckCurrent(
   if (typeof ack.node_version !== "string" || !/^v(2[4-9]|[3-9][0-9])\.[0-9]+\.[0-9]+$/.test(ack.node_version)) return false;
   const started = Date.parse(ack.handler_started_at ?? "");
   const heartbeat = Date.parse(ack.heartbeat_at ?? "");
+  const authenticatedHeartbeat = Date.parse(authenticatedAgent.last_seen);
   const leaseCreated = Date.parse(lease.created_at);
   return Number.isFinite(started) && Number.isFinite(heartbeat) &&
+    Number.isFinite(leaseCreated) && Number.isFinite(authenticatedHeartbeat) &&
     started >= leaseCreated - 5_000 && started <= nowMs + 5_000 &&
     heartbeat >= started && heartbeat <= nowMs + 5_000 &&
-    nowMs - heartbeat <= 90_000 && nowMs - heartbeat >= -5_000;
+    nowMs - heartbeat <= 90_000 && nowMs - heartbeat >= -5_000 &&
+    // A forged guest-written ACK, however fresh, is not a CP token/epoch
+    // heartbeat. The agent row is mutated ONLY after gateway authentication.
+    authenticatedHeartbeat >= leaseCreated &&
+    authenticatedHeartbeat >= started - 5_000 &&
+    authenticatedHeartbeat <= nowMs + 5_000 &&
+    nowMs - authenticatedHeartbeat <= 90_000;
 }
 
 export interface QuarantineQualificationOptions {
@@ -251,7 +262,12 @@ export function createQuarantineImageQualification(
             const observed = await provider.observe(live);
             if (observed.public_ip != null) break;
             const ack = boot.readiness(live.resource_id);
-            if (observed.status === "running" && isQuarantineAckCurrent(live, ack)) {
+            // The NFS ACK is writable by the guest. An isolated worker may
+            // forge it, so NEVER treat gateway_heartbeat=yes as proof without
+            // reading the CP's own authenticated agent-row freshness.
+            const authenticatedAgent = system.cp.store.getAgent(`iid-${live.resource_id}`);
+            if (observed.status === "running" &&
+                isQuarantineAckCurrent(live, ack, Date.now(), authenticatedAgent)) {
               proof = {
                 opId: input.opId,
                 planRevision: input.planRevision,
