@@ -904,7 +904,13 @@ export function wrapEcsClient(sdk: SdkClient, models: SdkModels): EcsClientLike 
           zoneId: i?.zoneId ?? null,
           instanceType: i?.instanceType ?? null,
           privateIpAddress: i?.vpcAttributes?.privateIpAddress?.ipAddress?.[0] ?? null,
-          publicIpAddress: i?.publicIpAddress?.ipAddress?.[0] ?? i?.eipAddress?.ipAddress ?? null,
+          // Private instances carry an EMPTY publicIpAddress array and often an
+          // empty-string EipAddress.IpAddress — normalize both to null so the
+          // `public_ip != null` private-launch guards (MCP image builder /
+          // quarantine) read "no public IP" instead of "" (R9 physical E3
+          // finding #5: observe returned public_ip:"" and the builder's
+          // private-guard broke every poll before the ACK check).
+          publicIpAddress: i?.publicIpAddress?.ipAddress?.[0] || i?.eipAddress?.ipAddress || null,
           vpcId: i?.vpcAttributes?.vpcId ?? null,
           securityGroupIds: (i?.securityGroupIds?.securityGroupId ?? []).map((s: any) => String(s ?? "")).filter((s: string) => s !== ""),
           lockReasons: (i?.operationLocks?.lockReason ?? [])
