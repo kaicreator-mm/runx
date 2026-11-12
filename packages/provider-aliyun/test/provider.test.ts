@@ -1,7 +1,7 @@
 /** Provider facts (§7.2/§18), factory wiring, and contract conformance. */
 import { describe, expect, it } from "vitest";
 import { supportsGc } from "@ecf/contracts";
-import type { Provider } from "@ecf/contracts";
+import type { ImageBakingProvider, Provider } from "@ecf/contracts";
 import { EcfError } from "@ecf/contracts";
 import {
   DEFAULT_REGIONS,
@@ -115,5 +115,21 @@ describe("aliyunCredentialsFromEnv", () => {
       expect((err as EcfError).code).toBe("provider_error");
       expect((err as EcfError).message).toContain("ALIBABA_CLOUD_ACCESS_KEY_ID");
     }
+  });
+});
+
+describe("ImageBakingProvider surface", () => {
+  it("exposes every method the MCP image-build runner's fail-closed probe requires", () => {
+    // composeMcpImageBuildRunner rejects a provider unless createImageFromInstance,
+    // imageStatus AND imageDetails are all present — the composed class must
+    // therefore delegate the COMPLETE baking surface, not a subset (#858 R9 E3).
+    const provider = createAliyunProvider({
+      deployment: "test-deploy",
+      clientFactory: (async () => ({})) as never,
+    });
+    const baking = provider as unknown as Partial<ImageBakingProvider>;
+    expect(typeof baking.createImageFromInstance).toBe("function");
+    expect(typeof baking.imageStatus).toBe("function");
+    expect(typeof baking.imageDetails).toBe("function");
   });
 });
