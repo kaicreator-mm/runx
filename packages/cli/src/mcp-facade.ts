@@ -19,6 +19,7 @@ import type { ImageOperationsPort, WorkerOperationsPort } from "@ecf/mcp";
 import type { System } from "./compose.ts";
 import { composeMcpImageBuildRunner } from "./mcp-image-build-runner.ts";
 import type { McpImageBuildRunner } from "./mcp-image-build-runner.ts";
+import { createQuarantineImageQualification, parseMcpQualificationBudget } from "./mcp-image-qualification.ts";
 import { composeM02McpTools } from "./mcp-composition.ts";
 import {
   composeWorkerSshGateway,
@@ -68,10 +69,16 @@ export function composeMcpFacadeTools(
     nodeImages: system.cp.nodeImages,
     ...(system.cp.agentBoot != null ? { agentBoot: system.cp.agentBoot } : {}),
   });
+  // Operator-only per-VM spend limit; no MCP caller/config can enable paid effects.
+  const budget = parseMcpQualificationBudget(env);
+  const qualification = budget == null ? null : createQuarantineImageQualification({
+    system, tenant, maxCny: budget,
+  });
   const imageBuildRunner = composeMcpImageBuildRunner({
     system,
     tenant,
     workerOperations,
+    ...(qualification == null ? {} : { imageQualification: qualification }),
   });
   const effectiveCell = system.effectiveCell?.profile;
   const imageTools = createImageOperationTools(imageOperations, tenant, {

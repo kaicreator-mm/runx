@@ -44,6 +44,26 @@ describe("AgentBootPublisher (#830)", () => {
     rmSync(root, { recursive: true, force: true });
   });
 
+  it("projects guest candidate-image provenance but leaves legacy ACK fields unknown", () => {
+    const ackDir = join(root, "agent-boot", "ack");
+    mkdirSync(ackDir, { recursive: true });
+    writeFileSync(join(ackDir, "i-proof.json"), JSON.stringify({
+      ready: true, instance_id: "i-proof", lease_id: "lease-proof",
+      epoch: 3, kernel: "6.6.0-ecf", node_version: "v24.21.0",
+      kind: "zcode-llm-agent", handler_started_at: clock.now,
+      heartbeat_at: clock.now, capabilities: { zcode_cli: "yes", gateway_heartbeat: "yes" },
+    }));
+    expect(publisher.readiness("i-proof")).toMatchObject({
+      instance_id: "i-proof", lease_id: "lease-proof", epoch: 3,
+      kernel: "6.6.0-ecf", node_version: "v24.21.0",
+    });
+    writeFileSync(join(ackDir, "i-proof.json"), JSON.stringify({
+      ready: true, instance_id: "i-proof", lease_id: "lease-proof",
+      epoch: "bad", kind: "zcode-llm-agent",
+    }));
+    expect(publisher.readiness("i-proof")).toMatchObject({ epoch: null, kernel: null, node_version: null });
+  });
+
   it("publishes the manifest atomically with identity/kind/lease fields and no tmp residue", () => {
     const out = publisher.publish({
       instanceId: "i-boot-1",
