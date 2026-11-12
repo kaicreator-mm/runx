@@ -132,4 +132,31 @@ describe("ImageBakingProvider surface", () => {
     expect(typeof baking.imageStatus).toBe("function");
     expect(typeof baking.imageDetails).toBe("function");
   });
+
+  it("classifies image platform from the real SDK platform field when osType is absent", async () => {
+    // Real DescribeImages bodies (this SDK version, imported images included)
+    // carry "Others Linux"/"Ubuntu"/... in `platform` and no osType field.
+    const clients = {
+      ecs: { describeImages: async () => ({ images: [
+        { imageId: "m-others-linux", status: "Available", architecture: "x86_64", platform: "Others Linux", sizeGib: 5 },
+      ] }) },
+      vpc: {} as never,
+    };
+    const provider = createAliyunProvider({ deployment: "test-deploy", clientFactory: (async () => clients) as never });
+    await expect(provider.imageDetails({ region: "ap-southeast-1", imageId: "m-others-linux" }))
+      .resolves.toEqual({ image_id: "m-others-linux", platform: "linux", arch: "x86_64", system_disk_gib: 5 });
+  });
+
+  it("fails closed to platform null for an unclassifiable OS family", async () => {
+    const clients = {
+      ecs: { describeImages: async () => ({ images: [
+        { imageId: "m-weird", status: "Available", architecture: "x86_64", platform: "FreeBSD", sizeGib: 5 },
+      ] }) },
+      vpc: {} as never,
+    };
+    const provider = createAliyunProvider({ deployment: "test-deploy", clientFactory: (async () => clients) as never });
+    const details = await provider.imageDetails({ region: "ap-southeast-1", imageId: "m-weird" });
+    expect(details?.platform).toBeNull();
+    expect(details?.arch).toBe("x86_64");
+  });
 });
