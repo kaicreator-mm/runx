@@ -1,0 +1,18 @@
+{
+ "exact_version_sha": "95bf409c39557a2817c78ebad518359c81c55b07",
+ "cell_started_at": "2026-11-12T18:53:29.071Z",
+ "cell_end_status": "Stopped",
+ "qualified_revision": "mcp-3bc138a860134bc11016b861",
+ "qualified_image": "m-t4ndh2y00hy5rmrmp2wr",
+ "evidence_bundle_sha256_cell_reported": "427971ec594cb741a57671d32ae0811c079c5680409e4bce067290407831ec67",
+ "evidence_bundle_sha256_local": "427971ec594cb741a57671d32ae0811c079c5680409e4bce067290407831ec67",
+ "cost": {
+  "cell_payg_cny": 1.41,
+  "builders_spots_cny": 0.05,
+  "candidates_spots_cny": 0.01,
+  "workers_spots_cny": 0.06,
+  "image_storage_retained": "5 GiB custom image + backing snapshot ≈ 0.02 CNY/day, retained for independent reviewer adjudication (deletion on request)",
+  "bss_billing_api": "NotAuthorized (re-probed 2026-11-13) — derived from instance-hours × published unit prices",
+  "total_derived_cny": 1.53
+ }
+}
