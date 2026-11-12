@@ -1,56 +1,51 @@
 # runx v0.6.3 — Current Release Gates R1
 
-> Status snapshot 2026-11-12. **Not a release authorization, not a substitute for original Product authority or native task receipts.** The documents `VALIDATION.md`, `TASK-DAG.md`, `TASK-PACKS.md`, `PLANNING-STATUS.md` and `PRODUCT-RECONCILIATION.md` are historical **R0 planning snapshots**. Their `DRAFT / NOT FROZEN` and `NOT_RUN` language describes their original creation time and MUST NOT be interpreted as the live status. Their exact blobs remain unmodified to preserve provenance.
+> Readback as of **2026-11-12**. This file is a LIVE status overlay, not Product authority or release authorization. Do not rewrite the immutable original `TASK-DAG.md`, `TASK-PACKS.md`, `VALIDATION.md`, `PLANNING-STATUS.md` or `PRODUCT-RECONCILIATION.md`; their original DRAFT/NOT_RUN content is historically pinned and is **not** the current task state.
 
-## Frozen authority and exact inputs
+## Authority and provenance
 
-- Product/version: [#631](https://github.com/kaicreator-mm/runx/issues/631); scoped standard MCP Product [#632](https://github.com/kaicreator-mm/runx/issues/632), Agent [#633](https://github.com/kaicreator-mm/runx/issues/633), image provenance [#634](https://github.com/kaicreator-mm/runx/issues/634). Original Product/L2/DAG freeze: [#644](https://github.com/kaicreator-mm/runx/issues/644). Native graph receipt: [#666](https://github.com/kaicreator-mm/runx/issues/666) (47/47 edges, seven roots, zero cycles).
-- Original native tasks #645–#665: **21/21 CLOSED**. These are implementation task states; they do not automatically satisfy #632's full MCP Product acceptance or grant Release.
-- Current integrated version baseline **before support PR #859**: `version/v0.6.3@d0981f0e1cdac247b82a0085fb0d85a2cf3c978c`, tree `7b7a831b0e41ba813c0baac85fabc755d669fa1c`. This is an evidence pin, not a promise that the branch will remain there.
-- Latest proven Linux **at that version SHA only**: self-hosted Woodpecker [#400 SUCCESS](https://ci.kaicreator.com/repos/29/pipeline/400/1). No GitHub Actions.
-- Independent integrated physical [#637 E0–E4 PASS](https://github.com/kaicreator-mm/runx/issues/637#issuecomment-6783720271), source `4b157164f1e501670efb65d16cc7abdd8a9e8426`, sanitized evidence `evidence/i637-e0e4-raw-r2@82e14972`, 186/186 manifest hashes verified. Includes original Cell/private NFS/real Tally + ZCode worker A→B recovery and trusted SSH. **Do not reuse this as evidence of building a newly captured/qualified image through MCP.**
-- Support source [#858](https://github.com/kaicreator-mm/runx/issues/858) / [PR #859](https://github.com/kaicreator-mm/runx/pull/859) is at `60f89b52ece9bde0e15b48ba70c91e4955ebf788`, tree `1adae3f02aa089ff8286b67db13b5114af3e46fb` **on the separate unmerged Draft branch**, not the integrated version. Its 2-file R2 pre-effect fix has exact-SHA Windows/native evidence and a distinct read-only reviewer; neither qualifies a newly built VM image nor changes the version CI.
-- Final integrated [PR #857](https://github.com/kaicreator-mm/runx/pull/857): **OPEN / DRAFT**, targets main; no main merge, tag, GitHub Release or deployment.
+- Version/Product: [#631](https://github.com/kaicreator-mm/runx/issues/631), standard MCP [#632](https://github.com/kaicreator-mm/runx/issues/632), Agent [#633](https://github.com/kaicreator-mm/runx/issues/633), provenance [#634](https://github.com/kaicreator-mm/runx/issues/634), original freeze [#644](https://github.com/kaicreator-mm/runx/issues/644), native DAG receipt [#666](https://github.com/kaicreator-mm/runx/issues/666).
+- **Original Task DAG: 21/21 CLOSED, 47/47 edges**, seven roots, no cycles. Task closure alone does not certify Product #632 or Release.
+- Previous version HEAD `d0981f0e1cdac247b82a0085fb0d85a2cf3c978c`: self-hosted [Woodpecker #400 SUCCESS](https://ci.kaicreator.com/repos/29/pipeline/400/1); only that *historical exact SHA* is green.
+- [PR #859](https://github.com/kaicreator-mm/runx/pull/859) merged **only into** `version/v0.6.3` from source exact `640e20286044b4ceb677724b3bd3c0b1b47f1c74` (tree `5b3715423f37e08b53ccb6f737281ab8b861d4e7`) at merge commit `bc315d2e3e32f199dc53bc2b90ec95d7e352babd`. [PR #857](https://github.com/kaicreator-mm/runx/pull/857) remains **OPEN / DRAFT**, targets `main`; main, tag, release and production remain untouched.
+- Existing independent cloud [#637 E0–E4 PASS](https://github.com/kaicreator-mm/runx/issues/637#issuecomment-6783720271) on old source `4b157164f1e501670efb65d16cc7abdd8a9e8426`, evidence `evidence/i637-e0e4-raw-r2@82e14972`, 186/186 manifest hashes; this proves Cell/private NFS/Tally/ZCode/SSH exercised there, **NOT** MCP creating a new certified VM image. Reuse only unchanged-scope proof.
+- This docs-only PR [#860](https://github.com/kaicreator-mm/runx/pull/860) remains separate/unmerged until the final version gate is reconciled; do not trigger a second Linux CI merely for a status-file change.
 
-## Incremental R4–R7 support readback (2026-11-12, after R2 baseline)
+## Current gate matrix
 
-- **R4 native proved**: PR #859 `a3b6f4abdfea1f5fc8dfe7e30003365d53d1a090` / tree `20fcaec71c51342e0e8c78641ea98add9d3b2c18`; Node 24.21.0 touched syntax **12/12 PASS**, recursive typecheck **15/15 packages PASS**, focused CP **67**, CLI **39 PASS / 2 OS skips**, MCP **9 PASS**; full Windows changed-package regressions CP **1,135**, CLI **299**, MCP **31** PASS (see [R4 native receipt](https://github.com/kaicreator-mm/runx/pull/859#issuecomment-6820607992)). Distinct R4 source review exists; do not apply R4 PASS to later hashes.
-- **Latest support candidate**: PR #859 `cb738c9003b3ff4245639b08fefd2c0c47f16ec9` still **DRAFT / unmerged**. New R5 enforces CP-authenticated heartbeat in addition to guest ACK. R6 adds a trusted, fixed-recipe, operator-budgeted `qualified_build` temporary builder + cleanup/UNKNOWN policy. R7 adds a narrow, exact signed-image/CP-lease exception for the new candidate VM/verified Worker identity while retaining normal deployment image allowlists. **R5–R7 Node24 typecheck/native, separate latest-SHA review and new-image physical E3 are NOT yet proven** in the source receipts checked here.
-- The R2 rows below are **historical scoped receipts**. Their original bytes/claims remain intact for audit, not the newest branch status. `qualified_build` is now a **source candidate, not physically accepted**. Support source cannot be merged to the version merely because the old R4 tests passed.
-- Historical E0–E4 #637 and integrated Linux #400 remain valid for their frozen prior inputs only. The current version branch stays `d0981f0e1cdac247b82a0085fb0d85a2cf3c978c`; no main/tag/release/production authority has been exercised.
-
-## Live gate matrix
-
-| Gate | Verified evidence | Live state / next proof |
+| Gate | Current scoped evidence | Status / remaining proof |
 | --- | --- | --- |
-| Product/L2/DAG | #644 Owner freeze; #666 native 47/47 dependencies | **PASS** for frozen plan |
-| Native implementation DAG | #645–#665, 21/21 closed | **PASS** for task closure only |
-| Original combined cloud E0–E4 | #637 independent changed-evidence receipt | **PASS** within its exact exercised scope; do not repeat the full paid campaign |
-| Integrated Linux baseline | Woodpecker #400 at `d0981f0` | **PASS on old version SHA**; refresh after support merge |
-| Standard MCP new image build | #632, #858, [PR #859](https://github.com/kaicreator-mm/runx/pull/859) | **SOURCE CANDIDATE @ cb738c9 / ACCEPTANCE BLOCKED**: R5–R7 provide provisional qualified builder, candidate-VM qualification and verified READY→worker selection; the latest candidate still requires native tests, independent Exact-SHA review, real create→READY→worker, builder cleanup and physical acceptance. R2 safe refusal is historic, not current implementation availability |
-| Support source validation | #858 / PR #859 R2 exact `60f89b52`: Node v24.21.0 recursive typecheck EXIT=0, 33 focused CLI tests EXIT=0, `pnpm test:windows` under system Node v26.13.0 EXIT=0, **3,896 passed / 130 platform skips** | **PASS for this unmerged support HEAD only** (receipt PR #859 comment `6807818488`); does NOT cover final integrated version or native Linux CI |
-| Independent support review | PR #859 comment `6807914508` at exact `60f89b52` / tree `1adae3f0` | **SOURCE-FIRST REVIEW COMPLETED (bounded)**: P0=0/P1=0/P2=1 mixed-composition race hardening; independent written analysis and focused 33 tests, but **formal GitHub APPROVE not attested**; original Product #632 remains blocked |
-| Final Windows deterministic profile | `pnpm -r typecheck` + `pnpm run test:windows` required by #631 | **PENDING** at final post-merge version Exact SHA; old pre-merge Windows PASS does not transfer |
-| Final integrated release review | PR #857 + #631 release verdict | **BLOCKED**, requires P0/P1 zero, exact Linux/Windows and Product authority reconciliation |
-| Main/tag/release/production | no release authority exercised | **NOT AUTHORIZED / NOT DONE** |
+| Product/L2/DAG | #644 / #666 47/47 | **PASS** original freeze |
+| Native root tasks | #645–#665 | **21/21 CLOSED** (implementation only) |
+| Prior integrated physical E0–E4 | #637 independent evidence | **PASS historical scope**, not new-image acceptance |
+| Prior Linux CI | Woodpecker #400 @ `d0981f0` | **PASS old SHA** |
+| R4 support source | [native R4 receipt](https://github.com/kaicreator-mm/runx/pull/859#issuecomment-6820607992) @ `a3b6f4ab` | Node v24.21.0 syntax 12/12, typecheck 15/15, scoped CP 67, CLI 39+2 skips, MCP 9, Windows CP 1135 / CLI 299 / MCP 31 **PASS at R4 only** |
+| **R5–R8 final support source** | [native R5–R8 receipt](https://github.com/kaicreator-mm/runx/pull/859#issuecomment-6822525698) @ `640e20286044b4ceb677724b3bd3c0b1b47f1c74` | **PASS source SHA only**: Node v24.21.0 syntax 11/11, typecheck 15/15, scoped CP 61 / CLI 49+2 skips / MCP 9; Windows CP 1140 / CLI 309 / MCP 31 passed |
+| Independent source-first review | [R5–R8 review](https://github.com/kaicreator-mm/runx/pull/859#issuecomment-6823148734) + [disposition](https://github.com/kaicreator-mm/runx/pull/859#issuecomment-6823163599) | **P0=0, P1=0, P2=4** at `640e20286044b4ceb677724b3bd3c0b1b47f1c74`; no Product/Release PASS |
+| Support integration | PR #859 → `version/v0.6.3` | **MERGED version-only** `bc315d2e3e32f199dc53bc2b90ec95d7e352babd`, not into main |
+| **New version Linux CI** | [Woodpecker #401](https://ci.kaicreator.com/repos/29/pipeline/401/1), `ci/woodpecker/push/v06-release-regression` | **PENDING at `bc315d2e3e32f199dc53bc2b90ec95d7e352babd`** when this snapshot was authored; read final status before claiming PASS |
+| **Final Windows profile** | `pnpm -r typecheck` + `pnpm run test:windows` | **PENDING at integrated final exact SHA**, prior support-native PASS is not sufficient |
+| **MCP newly-built image E3** | Product #632: MCP client create→qualified READY→worker→SSH→release/cleanup | **NOT_RUN / RELEASE BLOCKED**. No physical proof of new-image build/secret hygiene/zero temporary resources |
+| Final integration Review | #857 / #631, after actual exact Linux/Windows and E3 | **PENDING**, `RELEASE_ELIGIBLE=NO` |
+| main / tag / GitHub Release / production | no authorization exercised | **NOT DONE**, no GitHub Actions |
 
-## Remaining bounded critical path
+## Four accepted P2 findings: follow-ups and E3 fence
 
-1. **#858 / PR #859:** R4 CP quarantine and MCP READY→Worker plumbing is natively tested on its SHA; R5–R7 implement candidate authenticated-heartbeat, qualified builder and identity exception. First finish actual Node>=24 syntax/typecheck/impacted native suites and repair on **latest** R7 HEAD, then independent exact-SHA review. Do not substitute OCI BuildKit or claim Product PASS on source alone. No cloud spend until the bounded account/cost/cleanup plan is ready.
-2. **Reuse exact R2 and R4 receipts** only for unchanged paths. R5–R7 changed native boundaries, so inspect final diff and run only affected Node24/Windows regression, including qualification/candidate image identity and provider cleanup/UNKNOWN negatives. R4 PASS must not be attached to R7 HEAD.
-3. Merge support PR into **version only** after qualified review. Run canonical self-hosted Woodpecker Linux profile and final Windows `pnpm -r typecheck` / `pnpm run test:windows` **on the final integrated exact SHA**, recording commands, exit codes and actual test totals.
-4. Physically qualify the **new** MCP image-build → immutable READY → fresh Worker/cleanup path under explicitly bounded real cloud budget and account authority. Reuse #637 evidence for unchanged components; do not count PENDING journal output as a completed image build or substitute a fake provider for physical E3.
-5. Perform fresh independent exact-SHA integrated Product/security/Release review on [PR #857](https://github.com/kaicreator-mm/runx/pull/857), record P0/P1/P2 and explicit `RELEASE_ELIGIBLE` in #631. Only a qualified release decision can consider main/tag/GitHub Release/deployment.
+1. **Guest ACK is not cryptographic capability evidence.** R5 also requires CP-authenticated lease/epoch/last_seen heartbeat. For physical E3, independently inspect capability health and use authenticated agent-task checks; a freshly written NFS ACK alone is insufficient.
+2. **Fixed-recipe builder scrub has no full quiescence/cleanliness proof.** Physical E3 MUST use a throwaway nonproduction Cell; after the builder has been *provider-confirmed destroyed*, cold-boot the captured image in a distinct private quarantine VM, prove SSH host keys were regenerated (and differ), no long-lived agent tokens/SSH secrets, unexpected files, persistence units or listeners, and private-network policy. A guest READY_MARKER or provider AVAILABLE is insufficient. Any failure blocks further paid builds and release.
+3. **Six negative-coverage gaps:** prior Released/Failed builder lease, qualified RUNNING restart without image id, qualified CAS loser, real spot-offer budget-split filters, provider `failed` cleanup, cleanup polling exhaustion. Implement only if changed-product/physical scope actually needs the tests; keep the underlying P2s visible, do not silently mark them passed.
+4. **Strict image system disk equality** can reject provider-normalized sizes (fail-closed). No relaxation without trusted backend-specific fact and negative regression.
 
-## Non-blocking follow-ups / interpretation
+## Bounded remaining critical path
 
-- Old R0 `DRAFT/NOT_RUN` tables are **historical**, not live qualification. Preserve original blob IDs referenced by the frozen DAG/Task Pack and use this R1 matrix for current status. Do **not** claim that creating this document fixes an outstanding source, CI or physical Product gate.
-- Closed issue state-label drift (#637/#650/#655/#658–#665) was normalized in #631 progress receipt. Do not alter historical Task claims to fake fresh completion.
-- A generated-unit systemd **255** host-smoke follow-up remains separate from PR #856's source fix and prior product E3. Other accepted #637 P3 backlog is tracked without reclassifying it as release blocking absent fresh evidence.
-- Shared cloud campaign approximate CNY 20.38/21 from #637, billing readback `NotAuthorized`: estimate only, **not** a live invoice or permission to spend. Never repeat the full campaign by default.
+1. Observe exact integrated `bc315d2e3e32f199dc53bc2b90ec95d7e352babd` [Woodpecker #401](https://ci.kaicreator.com/repos/29/pipeline/401/1). If red, **repair and validate in the original Writer source/Version lane**, then re-pin the new SHA. Avoid blind re-run.
+2. Run final **Windows** recursive typecheck and deterministic profile at the **latest integrated exact SHA**, reusing R5–R8 native results where identical but not relabeling them as version-integrated proof.
+3. Plan **ONE new incremental nonproduction E3** for the standard MCP client `initialize → tools/list → image_build_create(qualified_build) → image_build_status(SUCCEEDED/READY) → worker_create(image_build_request_key) → real readiness → ssh_info/SSH → release → provider census`. Include the P2 scrub/keys/persistence checks above, provider-confirmed builder + quarantine VM deletion, immutable image retention and no orphan firewall/security rules. Allow no second paid attempt without examining the first result. Cloud spend requires a demonstrable account/offer/billing ceiling; previous campaign estimate CNY20.38/CNY21 with billing `NotAuthorized` is **not** a fresh budget or invoice. Code's operator budget is capped at 20 CNY for one request, but this does **not** authorize any new spend.
+4. After E3 passes (or accurately blocks), update this document to the new exact SHA and merge the **docs-only** PR #860 into version once. The docs merge itself changes the version SHA: run only the necessary final exact-head checks; preserve prior proof on unchanged source blobs.
+5. Final distinct Source-First integrated #857 review (including P2 disposition, exact Windows/Linux/E3, Product L2 reconciliation), explicit #631 Release eligibility. **Only then** consider main, tag, GitHub Release or production; no autopilot promotion.
 
 ### Current verdict
 
-`NATIVE_DAG=21/21 CLOSED` · `PRODUCT_E0_E4=#637 PASS (historical scope)` · `SUPPORT_R4_NATIVE=PASS@a3b6f4ab` · `SUPPORT_R5_R7=SOURCE_CANDIDATE@cb738c9` · `SUPPORT_R5_R7_NATIVE_AND_REVIEW=PENDING` · `MCP_NEW_IMAGE_PHYSICAL_E3=PENDING` · `EXACT_FINAL_WINDOWS=PENDING` · `INDEPENDENT_FINAL_RELEASE_REVIEW=PENDING` · `RELEASE_ELIGIBLE=NO`.
+`ORIGINAL_DAG=21/21` · `OLD_E3=#637_PASS` · `R5_R8_NATIVE=PASS@640e2028` · `R5_R8_REVIEW=P0_0_P1_0_P2_4` · `VERSION_SOURCE_INTEGRATED=bc315d2e3e32f199dc53bc2b90ec95d7e352babd` · `VERSION_LINUX_CI=PENDING_PIPELINE_401` · `INTEGRATED_WINDOWS=PENDING` · `NEW_MCP_IMAGE_E3=NOT_RUN` · `RELEASE_ELIGIBLE=NO`.
 
-Authority: [#631](https://github.com/kaicreator-mm/runx/issues/631) and the cited source Issues/PRs. Update this matrix after exact-head material changes; **this file is a readback, not a competing Product/L2/DAG authority.**
+All status statements are SHA-scoped. This document never overwrites frozen Task DAG receipts or independently grants Product/Release qualification.
