@@ -492,7 +492,7 @@ export interface EcsClientLike {
     tags?: { key: string; value: string }[];
   }): Promise<{ imageId: string }>;
   /** Optional: poll a custom image's status (Creating → Available / Error…). */
-  describeImages?(params: { regionId: string; imageId: string }): Promise<{ images: { imageId: string; status: string }[] }>;
+  describeImages?(params: { regionId: string; imageId: string }): Promise<{ images: { imageId: string; status: string; architecture?: string; osType?: string; platform?: string; sizeGib?: number | null }[] }>;
 }
 
 export interface VpcClientLike {
@@ -1153,7 +1153,14 @@ export function wrapEcsClient(sdk: SdkClient, models: SdkModels): EcsClientLike 
       );
       const items: any[] = body?.images?.image ?? [];
       return {
-        images: items.map((i) => ({ imageId: String(i?.imageId ?? ""), status: String(i?.status ?? "") })),
+        images: items.map((i) => ({
+          imageId: String(i?.imageId ?? ""),
+          status: String(i?.status ?? ""),
+          architecture: typeof i?.architecture === "string" ? i.architecture : undefined,
+          osType: typeof i?.osType === "string" ? i.osType : undefined,
+          platform: typeof i?.platform === "string" ? i.platform : undefined,
+          sizeGib: typeof i?.size === "number" ? i.size : Number.isFinite(Number(i?.size)) ? Number(i.size) : null,
+        })),
       };
     },
   };

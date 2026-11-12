@@ -38,6 +38,7 @@ import type {
   SshKeyState,
   SshOpenSshInput,
   SshOpenSshResult,
+  ProviderImageDetails,
 } from "@ecf/contracts";
 import { apiErrorMessage, apiErrorSummary, sdkErrorCode, toTagItems } from "./client.ts";
 import type {
@@ -613,13 +614,37 @@ export class AliyunLifecycle {
     if (!clients.ecs.describeImages) return "unknown";
     try {
       const { images } = await clients.ecs.describeImages({ regionId: input.region, imageId: input.imageId });
-      const status = images[0]?.status ?? "";
-      if (status === "Available") return "available";
-      if (["Creating", "Waiting", "Converting", "Copying", "Importing"].includes(status)) return "creating";
-      if (["Error", "Failed", "Invalid", "Unavailable", "Deprecated"].includes(status)) return "failed";
+      const image = images.find((item) => item.imageId === input.imageId);
+      const status = image?.status?.toLowerCase() ?? "";
+      if (status === "available") return "available";
+      if (["creating", "waiting", "converting", "copying", "importing"].includes(status)) return "creating";
+      if (["error", "failed", "invalid", "unavailable", "deprecated"].includes(status)) return "failed";
       return "unknown";
     } catch {
       return "unknown";
+    }
+  }
+
+  async imageDetails(input: { region: string; imageId: string }): Promise<ProviderImageDetails | null> {
+    const clients = await this.clientsFor(input.region);
+    if (!clients.ecs.describeImages) return null;
+    try {
+      const { images } = await clients.ecs.describeImages({ regionId: input.region, imageId: input.imageId });
+      const image = images.find((item) => item.imageId === input.imageId);
+      if (!image) return null;
+      const rawPlatform = image.osType?.toLowerCase();
+      const platform = rawPlatform === "linux" || rawPlatform === "windows" ? rawPlatform : null;
+      const rawArch = image.architecture;
+      const arch = rawArch === "x86_64" || rawArch === "arm64" ? rawArch : null;
+      const size = image.sizeGib;
+      return {
+        image_id: image.imageId,
+        platform,
+        arch,
+        system_disk_gib: typeof size === "number" && Number.isSafeInteger(size) && size > 0 ? size : null,
+      };
+    } catch {
+      return null;
     }
   }
 

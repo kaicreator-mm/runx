@@ -85,6 +85,11 @@ export type AgentBootPublishResult =
 /** Handler ACK readiness projection (written by the staged handler on NFS). */
 export interface AgentBootReadiness {
   ready: boolean;
+  /** Guest proof: optional for historical ACKs, mandatory for new candidate-image qualification. */
+  instance_id?: string | null;
+  epoch?: number | null;
+  kernel?: string | null;
+  node_version?: string | null;
   /** Lease the ACK names — a mismatch against the live lease is stale identity. */
   lease_id: string | null;
   kind: string;
@@ -189,7 +194,8 @@ function agentHandlerScript(kind: AgentBootKind, readyGate: string, probeLines: 
     'MANIFEST="${1:-}"',
     'if [ -z "$MANIFEST" ] || [ ! -f "$MANIFEST" ]; then fatal "manifest missing: $MANIFEST"; fi',
     'jsonget(){ node -e \'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.stdout.write(String(m[process.argv[2]]??""))\' "$MANIFEST" "$1"; }',
-    `IID=$(jsonget instance_id); LEASE=$(jsonget lease_id); KIND=$(jsonget kind)`,
+    `IID=$(jsonget instance_id); LEASE=$(jsonget lease_id); KIND=$(jsonget kind); EPOCH=$(jsonget epoch)`,
+    'case "$EPOCH" in ""|*[!0-9]*) fatal "manifest epoch invalid";; esac',
     `if [ -z "$IID" ] || [ -z "$LEASE" ] || [ "$KIND" != "${kind}" ]; then fatal "manifest identity/kind mismatch"; fi`,
     'case "$IID" in *[!A-Za-z0-9._-]*) fatal "unsafe instance id";; esac',
     'case "$LEASE" in *[!A-Za-z0-9._-]*) fatal "unsafe lease id";; esac',
@@ -233,6 +239,8 @@ function agentHandlerScript(kind: AgentBootKind, readyGate: string, probeLines: 
     ...readyGate.split("\n").filter((line) => line.length > 0),
     "",
     "# ACK artifact — the CP readiness projection reads exactly this file.",
+    'KERNEL=$(uname -r 2>/dev/null || echo unavailable)',
+    'NODE=$(node --version 2>/dev/null || echo unavailable)',
     'ACKDIR=/cell/agent-boot/ack; mkdir -p "$ACKDIR" 2>/dev/null || fatal "cannot mkdir $ACKDIR"',
     'STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)',
     'RD=false; if [ "$READY" = yes ]; then RD=true; fi',
@@ -271,7 +279,7 @@ const ZCODE_PROBE = [
  */
 function ackWriterLine(kind: AgentBootKind): string {
   const zcode = kind === "zcode-llm-agent" ? `,\\"zcode_cli\\":\\"$ZCODE\\"` : "";
-  return `write_ack(){ printf '%s\\n' "{\\"instance_id\\":\\"$IID\\",\\"lease_id\\":\\"$LEASE\\",\\"kind\\":\\"${kind}\\",\\"ready\\":$RD,\\"capabilities\\":{\\"nfs_rw\\":\\"$NFSOK\\",\\"proxy_connect\\":\\"$PROXY\\",\\"ssh_endpoint\\":\\"$SSHPROBE\\",\\"gateway_heartbeat\\":\\"$GATEWAY\\"${zcode}},\\"handler_started_at\\":\\"$STARTED\\",\\"heartbeat_at\\":\\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\\"}" > "$ACKDIR/.$IID.tmp" && mv -f "$ACKDIR/.$IID.tmp" "$ACKDIR/$IID.json"; }`;
+  return `write_ack(){ printf '%s\\n' "{\\"instance_id\\":\\"$IID\\",\\"lease_id\\":\\"$LEASE\\",\\"kind\\":\\"${kind}\\",\\"ready\\":$RD,\\"capabilities\\":{\\"nfs_rw\\":\\"$NFSOK\\",\\"proxy_connect\\":\\"$PROXY\\",\\"ssh_endpoint\\":\\"$SSHPROBE\\",\\"gateway_heartbeat\\":\\"$GATEWAY\\"${zcode}},\\"handler_started_at\\":\\"$STARTED\\",\\"heartbeat_at\\":\\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\\",\\"epoch\\":$EPOCH,\\"kernel\\":\\"$KERNEL\\",\\"node_version\\":\\"$NODE\\"}" > "$ACKDIR/.$IID.tmp" && mv -f "$ACKDIR/.$IID.tmp" "$ACKDIR/$IID.json"; }`;
 }
 
 /** The three pinned handlers, in-source and digest-frozen at module load. */
@@ -732,6 +740,10 @@ export class AgentBootPublisher {
     }
     return {
       ready,
+      instance_id: typeof raw.instance_id === "string" ? raw.instance_id : null,
+      epoch: Number.isSafeInteger(raw.epoch) && (raw.epoch as number) >= 1 ? raw.epoch as number : null,
+      kernel: typeof raw.kernel === "string" ? raw.kernel : null,
+      node_version: typeof raw.node_version === "string" ? raw.node_version : null,
       lease_id: typeof raw.lease_id === "string" ? raw.lease_id : null,
       kind: typeof raw.kind === "string" ? raw.kind : "",
       handler_started_at: typeof raw.handler_started_at === "string" ? raw.handler_started_at : null,

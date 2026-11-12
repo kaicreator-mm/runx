@@ -12,7 +12,7 @@ import { createHash, createSign, generateKeyPairSync, createPublicKey } from "no
 import type { KeyObject } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { signAgentToken, verifyAgentToken } from "@ecf/contracts";
-import { AgentIdentityService, verifyInstanceIdentitySignature } from "../src/agent-identity.ts";
+import { AgentIdentityService, isPinnedMcpImageIdentity, verifyInstanceIdentitySignature } from "../src/agent-identity.ts";
 import type { AgentIdentityLeasePort } from "../src/agent-identity.ts";
 import type { LeaseRecord } from "../src/store/records.ts";
 
@@ -357,6 +357,80 @@ describe("AgentIdentityService (#847 P1-B)", () => {
     expect(
       service.attest({ instance_id: "i-identity-1", document: DOCUMENT, signature: signFor(audience), audience }).epoch,
     ).toBe(3);
+  });
+
+  it("R7: admits a signed MCP quarantine image pinned by the CP lease despite static base-image allowlist", () => {
+    const doc = JSON.stringify({ ...JSON.parse(DOCUMENT), "image-id": "m-candidate-1" });
+    const pinned = {
+      lease_id: "lease-mcp-q1", resource_id: "i-identity-1", state: "Bound",
+      epoch: 3, provider: "aliyun", purpose: "mcp-image-qualification",
+      region: "cn-hangzhou", zone: "cn-hangzhou-h", resource_class: "elastic",
+      node_image: { revision_id: "mcp-quarantine-" + "a".repeat(24), provider_image_id: "m-candidate-1" },
+    } as LeaseRecord;
+    const port: AgentIdentityLeasePort = { listLeases: () => [pinned] };
+    const { service } = makeService(port, {
+      allowedOwnerAccountIds: ["1234567890"],
+      allowedRegions: ["cn-hangzhou"], allowedZones: ["cn-hangzhou-h"],
+      allowedImageIds: ["m-base-old"],
+    });
+    const { audience } = service.createChallenge({ instance_id: "i-identity-1" });
+    const result = service.attest({
+      instance_id: "i-identity-1", document: doc, signature: signFor(audience, doc), audience,
+    });
+    expect(result.lease_id).toBe(pinned.lease_id);
+    expect(result.epoch).toBe(3);
+    expect(isPinnedMcpImageIdentity(pinned, JSON.parse(doc))).toBe(true);
+  });
+
+  it("R7: admits a signed published MCP worker image pinned by its CP lease", () => {
+    const doc = JSON.stringify({ ...JSON.parse(DOCUMENT), "image-id": "m-ready-1" });
+    const pinned = {
+      lease_id: "lease-mcp-worker", resource_id: "i-identity-1", state: "Active",
+      epoch: 3, provider: "aliyun", purpose: "worker",
+      region: "cn-hangzhou", zone: "cn-hangzhou-h", resource_class: "elastic",
+      node_image: { revision_id: "mcp-" + "b".repeat(24), provider_image_id: "m-ready-1" },
+    } as LeaseRecord;
+    const { service } = makeService({ listLeases: () => [pinned] }, {
+      allowedOwnerAccountIds: ["1234567890"],
+      allowedRegions: ["cn-hangzhou"], allowedZones: ["cn-hangzhou-h"],
+      allowedImageIds: ["m-base-old"],
+    });
+    const { audience } = service.createChallenge({ instance_id: "i-identity-1" });
+    expect(service.attest({
+      instance_id: "i-identity-1", document: doc, signature: signFor(audience, doc), audience,
+    }).lease_id).toBe(pinned.lease_id);
+  });
+
+  it("R7: never weakens ordinary image allowlists, foreign provider, mismatched image/region or purpose", () => {
+    const doc = JSON.parse(DOCUMENT);
+    const lease = {
+      lease_id: "lease-candidate", resource_id: "i-identity-1", state: "Active",
+      epoch: 3, provider: "aliyun", purpose: "mcp-image-qualification",
+      region: "cn-hangzhou", zone: "cn-hangzhou-h", resource_class: "elastic",
+      node_image: { revision_id: "mcp-quarantine-" + "a".repeat(24), provider_image_id: doc["image-id"] },
+    } as LeaseRecord;
+    expect(isPinnedMcpImageIdentity(lease, doc)).toBe(true);
+    const failures: Array<Partial<LeaseRecord>> = [
+      { purpose: "job" }, { provider: "tencent" }, { resource_class: "fixed_pool" },
+      { state: "Released" }, { region: "cn-other" }, { zone: "cn-other-a" },
+      { resource_id: "i-foreign" },
+      { node_image: { revision_id: "fake-revision", provider_image_id: doc["image-id"] } },
+      { node_image: { revision_id: "mcp-quarantine-" + "a".repeat(24), provider_image_id: "m-other" } },
+    ];
+    for (const patch of failures) {
+      expect(isPinnedMcpImageIdentity({ ...lease, ...patch }, doc)).toBe(false);
+    }
+    const staticOnly = { ...lease, purpose: "worker" };
+    expect(isPinnedMcpImageIdentity(staticOnly, doc)).toBe(false);
+    // Even with the exact custom lease-image match, the *other* static
+    // account/region/zone pins are still enforced on the signed document.
+    const { service } = makeService({ listLeases: () => [lease] }, {
+      allowedOwnerAccountIds: ["foreign-account"], allowedImageIds: ["old-image"],
+    });
+    const { audience } = service.createChallenge({ instance_id: "i-identity-1" });
+    expect(() => service.attest({
+      instance_id: "i-identity-1", document: DOCUMENT, signature: signFor(audience), audience,
+    })).toThrow(/owner-account-id.*outside the pinned deployment scope/);
   });
 
   it("re-attestation after an epoch roll mints the NEW epoch — old tokens are fenced by the gateway", () => {

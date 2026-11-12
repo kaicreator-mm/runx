@@ -26,6 +26,14 @@ export interface ImageOperationsPort {
   listImageBuilds(query: { tenant?: string; status?: string; limit?: number }): ImageOperationSnapshot[];
 }
 
+export interface ImageBuildToolContext {
+  /** Derived from the frozen effective Cell; never accepted from MCP arguments. */
+  provider: string;
+  region: string;
+  /** Schedules an already-journaled operation in the CP-owned runner. */
+  schedule(opId: string): void;
+}
+
 /** Bounded journal snapshot consumed by these tools (structural mirror). */
 export interface ImageOperationSnapshot {
   op_id: string;
@@ -44,7 +52,11 @@ export interface ImageOperationSnapshot {
 const OPERATION_STATUS = z.enum(["PENDING", "RUNNING", "OUTCOME_UNKNOWN", "SUCCEEDED", "FAILED"]);
 
 /** Image build create/status/list tools bound to one operations port. */
-export function createImageOperationTools(operations: ImageOperationsPort, tenant: string): McpToolDefinition[] {
+export function createImageOperationTools(
+  operations: ImageOperationsPort,
+  tenant: string,
+  context: ImageBuildToolContext,
+): McpToolDefinition[] {
   if (tenant.trim() === "") throw new Error("M03 MCP image tools require a trusted effective tenant");
   return [
     {
@@ -55,12 +67,17 @@ export function createImageOperationTools(operations: ImageOperationsPort, tenan
         "the same key with identical input replays the existing operation, different input is a conflict.",
       inputSchema: {
         request_key: z.string().min(1).max(256),
+        // These are server-composed authority facts, never MCP caller inputs.
+        provider: z.never().optional(),
+        region: z.never().optional(),
+        tenant: z.never().optional(),
+        effective_tenant: z.never().optional(),
+        cell_id: z.never().optional(),
+        deployment_id: z.never().optional(),
         image_name: z.string().min(1).max(256).optional(),
         instance_id: z.string().min(1).max(256).optional(),
-        provider: z.string().min(1).max(128),
-        region: z.string().min(1).max(128),
         build_kind: z.enum(["qualified_build", "instance_capture"]),
-        base_revision_id: z.string().min(1).max(256).nullish(),
+        base_revision_id: z.string().min(1).max(256).nullable().optional(),
         note: z.string().max(512).optional(),
       },
       outputSchema: {
@@ -74,12 +91,15 @@ export function createImageOperationTools(operations: ImageOperationsPort, tenan
         }),
       },
       run: async (args) => {
+        if (context.provider.trim() === "" || context.region.trim() === "") {
+          throw new Error("MCP image build requires a trusted effective Cell provider and region");
+        }
         const result = operations.createImageBuild({
           tenant,
           requestKey: String(args["request_key"]),
           input: {
-            provider: args["provider"],
-            region: args["region"],
+            provider: context.provider,
+            region: context.region,
             build_kind: args["build_kind"],
             base_revision_id: args["base_revision_id"] ?? null,
             note: typeof args["note"] === "string" ? args["note"] : "",
@@ -87,6 +107,9 @@ export function createImageOperationTools(operations: ImageOperationsPort, tenan
             ...(typeof args["instance_id"] === "string" ? { instance_id: args["instance_id"] } : {}),
           },
         });
+        // The journal claim is the durable authority. The runner deduplicates
+        // by op id and will resume recoverable rows after a process restart.
+        context.schedule(result.operation.op_id);
         return {
           claim: result.kind,
           operation: {

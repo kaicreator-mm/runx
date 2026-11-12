@@ -9,6 +9,7 @@
  * "stop MCP → publish → restart MCP" dance.
  */
 import { AgentTaskOperations, WorkerOperations, defaultClock } from "@ecf/control-plane";
+import { EcfError } from "@ecf/contracts";
 import {
   createAgentTaskTools,
   createImageOperationTools,
@@ -17,6 +18,10 @@ import {
 } from "@ecf/mcp";
 import type { ImageOperationsPort, WorkerOperationsPort } from "@ecf/mcp";
 import type { System } from "./compose.ts";
+import { composeMcpImageBuildRunner } from "./mcp-image-build-runner.ts";
+import type { McpImageBuildRunner } from "./mcp-image-build-runner.ts";
+import { createQuarantineImageQualification, parseMcpQualificationBudget } from "./mcp-image-qualification.ts";
+import { createQualifiedMcpImageBuilder } from "./mcp-image-qualified-builder.ts";
 import { composeM02McpTools } from "./mcp-composition.ts";
 import {
   composeWorkerSshGateway,
@@ -36,6 +41,7 @@ export interface McpFacadeComposition {
   tools: ReturnType<typeof composeM02McpTools>;
   workerSshEnabled: boolean;
   workerSshStatus: string;
+  imageBuildRunner: McpImageBuildRunner;
 }
 
 /** Structural port-injection surface (mirrors the standalone command's
@@ -55,16 +61,46 @@ export function composeMcpFacadeTools(
   env: McpFacadeEnv,
   tenant: string,
   trustedPorts?: McpFacadeTrustedPorts | null,
+  options?: { servingControlPlane?: boolean },
 ): McpFacadeComposition {
   const imageOperations: ImageOperationsPort = system.cp.nodeImageOperations;
-  const imageTools = createImageOperationTools(imageOperations, tenant);
-  const workerOperations: WorkerOperationsPort = new WorkerOperations({
+  const workerOperations = new WorkerOperations({
     store: system.cp.store,
     leases: system.cp.leases,
     offerEngine: system.offerEngine,
     config: system.cp.config,
     nodeImages: system.cp.nodeImages,
     ...(system.cp.agentBoot != null ? { agentBoot: system.cp.agentBoot } : {}),
+  });
+  // Operator-only per-VM spend limit; no MCP caller/config can enable paid effects.
+  if (!options?.servingControlPlane && env.ECF_MCP_IMAGE_QUALIFICATION_MAX_CNY != null) {
+    throw new EcfError("validation", "paid VM image qualification requires the heartbeat-serving ecf serve --mcp-port process");
+  }
+  const budget = options?.servingControlPlane ? parseMcpQualificationBudget(env) : null;
+  const qualification = budget == null ? null : createQuarantineImageQualification({
+    system, tenant, maxCny: budget,
+    approvedRequestKey: env.ECF_MCP_IMAGE_QUALIFICATION_REQUEST_KEY ?? "",
+  });
+  // Qualified builds consume TWO temporary VMs (prepared source and
+  // quarantined fresh-boot candidate). Split one explicit operator CNY ceiling
+  // across the pair rather than treating the per-VM cap as a spending grant.
+  const qualifiedBuildHost = budget == null || system.cp.agentTaskDispatch == null
+    ? null : createQualifiedMcpImageBuilder({
+      system, tenant, builderBudgetCny: budget / 2,
+      approvedRequestKey: env.ECF_MCP_IMAGE_QUALIFICATION_REQUEST_KEY ?? "",
+    });
+  const imageBuildRunner = composeMcpImageBuildRunner({
+    system,
+    tenant,
+    workerOperations,
+    ...(qualification == null ? {} : { imageQualification: qualification }),
+    ...(qualifiedBuildHost == null ? {} : { qualifiedBuildHost }),
+  });
+  const effectiveCell = system.effectiveCell?.profile;
+  const imageTools = createImageOperationTools(imageOperations, tenant, {
+    provider: effectiveCell?.provider ?? "",
+    region: effectiveCell?.topology.region ?? "",
+    schedule: imageBuildRunner.schedule,
   });
   const workerTools = createWorkerOperationTools(workerOperations, tenant);
   // A03: the task journal service binds to the SAME WorkerOperations lease
@@ -107,6 +143,7 @@ export function composeMcpFacadeTools(
     workerSshStatus: workerSshEnabled
       ? `enabled (heartbeat-serving CP; operator Gateway ${sshGatewayEnv.config.id})`
       : "registered, typed-unavailable",
+    imageBuildRunner,
   };
 }
 

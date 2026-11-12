@@ -137,6 +137,32 @@ describe("M04 worker MCP tools", () => {
     }
   });
 
+  it("selects only a CP-verified image build request key; raw authority inputs remain rejected", async () => {
+    const operations: WorkerOperationsPort = {
+      createWorker: vi.fn(async () => ({ kind: "created" as const, worker })),
+      statusWorker: vi.fn(() => worker),
+      listWorkers: vi.fn(() => ({ items: [], next_cursor: null, has_more: false })),
+      releaseWorker: vi.fn(async () => ({ found: false, released: false, already_released: false, certainty: "KNOWN" as const, state: null })),
+    };
+    const tools = createWorkerOperationTools(operations, TENANT);
+    const create = toolByName(tools, "worker_create");
+    const schema = z.object(create.inputSchema);
+    expect(schema.safeParse({ request_key: "w1", max_seconds: 600, image_build_request_key: "image-r1" }).success).toBe(true);
+    for (const invalid of [
+      { image_revision: "arbitrary" }, { node_image_revision_id: "arbitrary" },
+      { image_ref: "attacker:latest" }, { provider: "attacker" }, { region: "foreign" },
+    ]) {
+      expect(schema.safeParse({ request_key: "w1", max_seconds: 600, ...invalid }).success).toBe(false);
+    }
+    expect(z.object(toolByName(tools, "worker_status").inputSchema).safeParse({
+      lease_id: worker.lease_id, image_build_request_key: "image-r1",
+    }).success).toBe(false);
+    await create.run({ request_key: "w1", max_seconds: 600, image_build_request_key: "image-r1" });
+    expect(operations.createWorker).toHaveBeenCalledWith({
+      tenant: TENANT, requestKey: "w1", maxSeconds: 600, imageBuildRequestKey: "image-r1",
+    });
+  });
+
   it("M05: forwards an optional public ssh key but rejects private-key-shaped arguments", async () => {
     const operations: WorkerOperationsPort = {
       createWorker: vi.fn(async () => ({ kind: "created" as const, worker })),

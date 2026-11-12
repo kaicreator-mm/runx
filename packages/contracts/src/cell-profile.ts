@@ -22,6 +22,7 @@
  *   reach evidence or logs.
  */
 import { z } from "zod";
+import { ArchSchema } from "./compute.ts";
 import { EgressClassSchema } from "./network.ts";
 import { IdSchema, sanitizeErrorText, specHash } from "./common.ts";
 import { parseSshEd25519PublicKey } from "./agent.ts";
@@ -215,6 +216,12 @@ export const WorkerProfileSchema = z
     /** Digest-pinned worker image; floating tags never resolve at run time. */
     imageRef: DigestPinnedImageRefSchema,
     resources: WorkerResourcesSchema.prefault({}),
+    /** Guest OS family expected by this Cell; persisted into each new launch plan. */
+    platform: z.enum(["linux", "windows"]).default("linux"),
+    /** Guest CPU architecture expected by this Cell. */
+    arch: ArchSchema.default("x86_64"),
+    /** Requested system disk size in GiB; provider minimums may be higher. */
+    systemDiskGib: z.number().int().min(1).max(1024).default(5),
     labels: z.record(z.string(), z.string()).default({}),
     requiredCapabilities: z.array(z.string().min(1).max(128)).max(64).default([]),
   })
@@ -526,6 +533,10 @@ export const WorkerLaunchPlanSchema = z
     topology: CellTopologySchema,
     imageRef: DigestPinnedImageRefSchema,
     resources: WorkerResourcesSchema,
+    /** Explicit source-image compatibility facts captured by new plans. */
+    platform: z.enum(["linux", "windows"]).default("linux"),
+    arch: ArchSchema.default("x86_64"),
+    systemDiskGib: z.number().int().min(1).max(1024).default(5),
     labels: z.record(z.string(), z.string()),
     env: z.record(z.string(), z.string()),
     /** Immutable endpoint snapshot, absent in legacy plans. */
@@ -601,6 +612,9 @@ export function buildWorkerLaunchPlan(input: WorkerLaunchPlanInput): WorkerLaunc
     topology: profile.topology,
     imageRef: profile.workers.imageRef,
     resources: profile.workers.resources,
+    platform: profile.workers.platform,
+    arch: profile.workers.arch,
+    systemDiskGib: profile.workers.systemDiskGib,
     labels: profile.workers.labels,
     env: { ...profile.env, ...cellProxyWorkerEnv(profile) },
     ...(profile.proxies == null ? {} : { proxies: profile.proxies }),

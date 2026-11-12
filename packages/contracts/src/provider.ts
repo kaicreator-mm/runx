@@ -7,7 +7,7 @@
  */
 import { z } from "zod";
 import { ArchSchema, BillingSchema, ComputeOfferSchema, ComputeRequirementSchema, IsolationSchema } from "./compute.ts";
-import type { ComputeOffer, ComputeRequirement } from "./compute.ts";
+import type { Arch, ComputeOffer, ComputeRequirement } from "./compute.ts";
 import type { AcquireResult, ComputeLease, ObserveResult, ReleaseResult, RenewResult } from "./lease.ts";
 import { NodeImageRevisionRefSchema } from "./runtime.ts";
 import type { NodeImageRevisionRef } from "./runtime.ts";
@@ -171,9 +171,21 @@ export function isCellNetworkProvider(value: unknown): value is CellNetworkProvi
  * Both clouds make this async: create returns an image id, then poll
  * imageStatus until "available" / "failed" / undefined (unknown/gone).
  */
+export interface ProviderImageDetails {
+  image_id: string;
+  /** Normalized guest OS family; null means the provider did not prove it. */
+  platform: "linux" | "windows" | null;
+  /** Provider-reported guest architecture; null means unknown/unmapped. */
+  arch: Arch | null;
+  /** Provider-reported system image size in GiB; null means unavailable. */
+  system_disk_gib: number | null;
+}
+
 export interface ImageBakingProvider {
   createImageFromInstance(input: { region: string; instanceId: string; name: string }): Promise<{ imageId: string }>;
   imageStatus(input: { region: string; imageId: string }): Promise<"creating" | "available" | "failed" | "unknown">;
+  /** Authoritative provider metadata readback; callers must fail closed on null facts. */
+  imageDetails(input: { region: string; imageId: string }): Promise<ProviderImageDetails | null>;
 }
 
 /**

@@ -58,6 +58,7 @@ export async function run(
     configSource: source,
   });
   let handle: McpHttpServerHandle | null = null;
+  let imageBuildRunner: ReturnType<typeof composeMcpFacadeTools>["imageBuildRunner"] | null = null;
   try {
     const tenant = system.cp.config.effectiveTenant;
     if (tenant == null || tenant.trim() === "") {
@@ -66,6 +67,7 @@ export async function run(
     // #847 P1-C: the tool set comes from the ONE shared facade composition
     // (identical for the standalone command and `ecf serve --mcp-port`).
     const facade = composeMcpFacadeTools(system, ctx.env, tenant, options.trustedOperationPorts ?? null);
+    imageBuildRunner = facade.imageBuildRunner;
     const tools = facade.tools;
     const workerSshEnabled = facade.workerSshEnabled;
     handle = await startMcpHttpServer({
@@ -74,6 +76,7 @@ export async function run(
       token: rawToken,
       tools: tools.tools,
     });
+    imageBuildRunner.start();
     ctx.stdout(`MCP local operator endpoint: ${handle.url}/mcp`);
     ctx.stdout("  Authentication: ECF_MCP_TOKEN from environment (never printed)");
     ctx.stdout(`  deployment: ${tools.deployment}`);
@@ -93,6 +96,7 @@ export async function run(
       signals.once("SIGTERM", stop);
     });
   } finally {
+    imageBuildRunner?.stop();
     try {
       await handle?.close();
     } finally {

@@ -136,6 +136,7 @@ export async function run(args: string[], ctx: CommandContext,
   let agentTaskRunner: ComposedAgentTaskRunner | null = null;
   let agentTaskRunnerDisabled = "";
   let mcpHandle: McpHttpServerHandle | null = null;
+  let mcpImageBuildRunner: ReturnType<typeof composeMcpFacadeTools>["imageBuildRunner"] | null = null;
   let exposureTimer: ReturnType<typeof setInterval> | null = null;
   try {
     await system.cp.api.listen({ host: config.listen.host, port: config.listen.port });
@@ -186,8 +187,10 @@ export async function run(args: string[], ctx: CommandContext,
         throw new EcfError("validation", "--mcp-port requires a configured effective tenant");
       }
       const token = parseMcpFacadeToken(ctx.env);
-      const facade = composeMcpFacadeTools(system, ctx.env, tenant);
+      const facade = composeMcpFacadeTools(system, ctx.env, tenant, null, { servingControlPlane: true });
+      mcpImageBuildRunner = facade.imageBuildRunner;
       mcpHandle = await startMcpHttpServer({ host: "127.0.0.1", port: mcpPort, token, tools: facade.tools.tools });
+      mcpImageBuildRunner.start();
       ctx.stdout(`  mcp facade: in-process ${mcpHandle.url}/mcp (worker_ssh_info ${facade.workerSshStatus})`);
     }
     if (system.v06SshSessions != null) {
@@ -241,9 +244,9 @@ export async function run(args: string[], ctx: CommandContext,
       void tick();
     }
   } catch (err) {
-    // Startup failure must not leak a started watchdog/intake: dispose the
-    // whole composed system (SSH intake/watchdog stop before CP close), not
-    // just the CP listener.
+    // Startup failure must not leak a started watchdog/intake or background
+    // MCP image dispatcher. Persisted in-flight rows are restart-recoverable.
+    mcpImageBuildRunner?.stop();
     await system.dispose();
     throw err;
   }
@@ -299,6 +302,7 @@ export async function run(args: string[], ctx: CommandContext,
           );
         }
         agentTaskRunner?.stop();
+        mcpImageBuildRunner?.stop();
         try {
           await mcpHandle?.close();
         } catch {

@@ -458,6 +458,36 @@ const AGENT_ID_PREFIX = "iid-";
  * is process-local by design: a CP restart simply forces guests to re-attest
  * (the nonce is single-use and the token is stateless HMAC).
  */
+/**
+ * MCP-generated image ids are not known when a static allowedImageIds list is
+ * configured. Permit ONLY an exact provider-signed image id already pinned by
+ * the canonical CP lease: the unregistered quarantine candidate or a worker
+ * using a separately qualified/published MCP image. All other leases keep the
+ * original static provider image allowlist; no caller authority is added.
+ */
+export function isPinnedMcpImageIdentity(
+  lease: Pick<LeaseRecord,
+    "resource_id" | "resource_class" | "state" | "provider" | "purpose" |
+    "node_image" | "region" | "zone">,
+  document: InstanceIdentityDocument,
+): boolean {
+  if (lease.state !== "Bound" && lease.state !== "Active") return false;
+  if (lease.resource_class !== "elastic" || lease.provider !== "aliyun") return false;
+  if (!lease.resource_id || lease.resource_id !== document["instance-id"] ||
+      !lease.node_image?.provider_image_id || !document["image-id"] ||
+      lease.node_image.provider_image_id !== document["image-id"]) return false;
+  if (lease.region !== document["region-id"] ||
+      (lease.zone != null && lease.zone !== document["zone-id"])) return false;
+  const revision = lease.node_image.revision_id;
+  if (lease.purpose === "mcp-image-qualification") {
+    return /^mcp-quarantine-[0-9a-f]{24}$/.test(revision);
+  }
+  if (lease.purpose === "worker") {
+    return /^mcp-[0-9a-f]{24}$/.test(revision);
+  }
+  return false;
+}
+
 export class AgentIdentityService {
   private readonly leases: AgentIdentityLeasePort;
   private readonly clock: Clock;
@@ -547,9 +577,17 @@ export class AgentIdentityService {
     deny("owner-account-id", document["owner-account-id"], this.config.allowedOwnerAccountIds);
     deny("region-id", document["region-id"], this.config.allowedRegions);
     deny("zone-id", document["zone-id"], this.config.allowedZones);
-    deny("image-id", document["image-id"], this.config.allowedImageIds);
 
     const lease = this.requireLeaseForInstance(instanceId);
+    // This is NOT an image-allowlist bypass for arbitrary managed instances:
+    // only the CP-owned lease's exact candidate/READY image id, verified
+    // against the provider-signed document, can cross the dynamic MCP seam.
+    const allowedImages = this.config.allowedImageIds;
+    if (allowedImages != null && allowedImages.length > 0 &&
+        (document["image-id"] == null || !allowedImages.includes(document["image-id"])) &&
+        !isPinnedMcpImageIdentity(lease, document)) {
+      throw new EcfError("unauthorized", "identity image-id is outside the pinned deployment scope");
+    }
     const agentId = `${AGENT_ID_PREFIX}${instanceId}`;
     return {
       agent_token: this.issueToken(agentId, lease.lease_id, lease.epoch),

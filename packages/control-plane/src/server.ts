@@ -290,7 +290,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
   }
 
   // M03: one journal service bound to the exact Store owned by this CP.
-  const nodeImageOperations = new NodeImageOperations({ store, clock });
+  const nodeImageOperations = new NodeImageOperations({ store, clock, registry: nodeImages });
   const jobs = new JobService({ store, clock, requeueBackoffSeconds: config.requeueBackoffSeconds });
   const pool = new PoolManager({
     store,

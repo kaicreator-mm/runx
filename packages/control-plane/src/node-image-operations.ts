@@ -15,7 +15,7 @@ import { z } from "zod";
 import { EcfError, newId } from "@ecf/contracts";
 import type { NodeImageRevision, Timestamp } from "@ecf/contracts";
 import { canonicalJson } from "./config.ts";
-import type { Clock } from "./config.ts";
+import type { Clock, NodeImageRegistry } from "./config.ts";
 import type {
   ClaimResourceOperationResult,
   ResourceOperationListQuery,
@@ -29,7 +29,7 @@ export const ImageBuildOperationInputSchema = z
     provider: z.string().min(1).max(128),
     region: z.string().min(1).max(128),
     /** Revision the build was based on, when known (informational identity). */
-    base_revision_id: z.string().min(1).max(256).nullish(),
+    base_revision_id: z.string().min(1).max(256).nullable().default(null),
     /** Display/recovery metadata for CLI-owned image capture flows. */
     image_name: z.string().min(1).max(256).optional(),
     instance_id: z.string().min(1).max(256).optional(),
@@ -117,10 +117,12 @@ export function imageOperationSnapshot(operation: ResourceOperationRecord): {
 export class NodeImageOperations {
   private readonly store: Store;
   private readonly clock: Clock;
+  private readonly registry?: NodeImageRegistry;
 
-  constructor(deps: { store: Store; clock: Clock }) {
+  constructor(deps: { store: Store; clock: Clock; registry?: NodeImageRegistry }) {
     this.store = deps.store;
     this.clock = deps.clock;
+    this.registry = deps.registry;
   }
 
   /** Claim (or idempotently replay) one image build journal operation. */
@@ -179,7 +181,12 @@ export class NodeImageOperations {
    * same value, but a different provider image/instance identity conflicts.
    */
   recordImageBuildProviderResult(
-    input: ImageBuildGuardInput & { imageId?: string; instanceId?: string },
+    input: ImageBuildGuardInput & {
+      imageId?: string;
+      instanceId?: string;
+      leaseId?: string;
+      sourcePlanRevision?: string;
+    },
   ): ResourceOperationRecord {
     const output: Record<string, unknown> = {};
     if (input.imageId !== undefined) {
@@ -190,8 +197,18 @@ export class NodeImageOperations {
       if (input.instanceId.trim() === "") throw new EcfError("validation", "provider instance id must be non-empty");
       output.instance_id = input.instanceId;
     }
+    if (input.leaseId !== undefined) {
+      if (input.leaseId.trim() === "") throw new EcfError("validation", "source lease id must be non-empty");
+      output.source_lease_id = input.leaseId;
+    }
+    if (input.sourcePlanRevision !== undefined) {
+      if (!/^[0-9a-f]{64}$/.test(input.sourcePlanRevision)) {
+        throw new EcfError("validation", "source WorkerLaunchPlan revision must be sha256");
+      }
+      output.source_plan_revision = input.sourcePlanRevision;
+    }
     if (Object.keys(output).length === 0) {
-      throw new EcfError("validation", "provider result must include an image or instance identity");
+      throw new EcfError("validation", "image build result must include a source or provider identity");
     }
     const current = this.requireOperation(input);
     if (current.status !== "RUNNING") {
@@ -216,6 +233,11 @@ export class NodeImageOperations {
   /** RUNNING → OUTCOME_UNKNOWN (driver hit a terminal-uncertain window; recoverable). */
   markImageBuildOutcomeUnknown(input: ImageBuildGuardInput & { reason: string }): ResourceOperationRecord {
     return this.transition(input, "RUNNING", "OUTCOME_UNKNOWN", { error: input.reason });
+  }
+
+  /** Fixed-state atomic pre-effect rejection; a competing RUNNING claim survives. */
+  failPendingImageBuild(input: ImageBuildGuardInput & { reason: string }): ResourceOperationRecord {
+    return this.transition(input, "PENDING", "FAILED", { error: input.reason });
   }
 
   /** RUNNING/OUTCOME_UNKNOWN/PENDING → FAILED (terminal, guarded). */
@@ -247,6 +269,9 @@ export class NodeImageOperations {
       // a different revision under the same operation is a typed conflict.
       const output = (current.output ?? {}) as { revision_id?: string; activated?: boolean };
       if (output.revision_id === input.revision.revision_id) {
+        // Also heal the process-local projection on an idempotent replay. The
+        // durable row already owns this revision; adoption performs no write.
+        this.registry?.adoptPublished(input.revision, output.activated === true);
         return { operation: current, activated: output.activated === true };
       }
       throw new EcfError(
@@ -264,6 +289,10 @@ export class NodeImageOperations {
       activate: input.activate,
       updatedAt: input.updatedAt ?? this.clock(),
     });
+    // SQLite has atomically committed both the revision and terminal journal
+    // row. Bring the scheduler's in-process registry projection into sync
+    // without issuing a second durable write.
+    this.registry?.adoptPublished(input.revision, input.activate);
     return { operation: result.operation, activated: input.activate };
   }
 
