@@ -190,6 +190,24 @@ describe("Worker SSH loopback CP client and profile composition", () => {
     expect(JSON.stringify(result)).not.toMatch(/PRIVATE KEY/);
   });
 
+  it("matches a comment-stripped bridge identity against an env key carrying an ssh-keygen comment", async () => {
+    // The CP bridge renders the gateway host key CANONICALLY (`type base64`,
+    // comment stripped — worker-ssh-bridge.ts); the operator env value may
+    // carry an ssh-keygen comment ("root@cell"). The identity comparison must
+    // use the same canonical rendering (R9 physical E3 finding #6: every
+    // worker_ssh_info returned UNAVAILABLE identity-mismatch when the env key
+    // carried a comment).
+    const fix = await fixture();
+    const port = composeWorkerSshGateway({
+      config: { ...config, gatewayHostPublicKey: `${gateway.publicKey} root@cell` },
+      controlPlane: client(fix.port),
+      domain: { effective_tenant: "tenant-a", deployment_id: "deployment-a" },
+      now: () => NOW,
+    });
+    const result = await port.workerSshInfo({ tenant: "tenant-a", leaseId: "lease-a" });
+    expect(result.status).toBe("AVAILABLE");
+  });
+
   it("fails closed on Gateway id, host key, client key, tenant or deployment mismatch before issuance", async () => {
     const fix = await fixture();
     const mutations: Array<Partial<WorkerSshBridgeIdentity>> = [
