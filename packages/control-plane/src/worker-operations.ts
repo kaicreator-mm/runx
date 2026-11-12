@@ -322,11 +322,18 @@ export class WorkerOperations {
         typeof (output as Record<string, unknown>).revision_id !== "string") {
       throw new EcfError("validation", "image build has no atomic READY publication receipt");
     }
+    // R8: both MCP build modes are valid, but a SUCCESS journal for one
+    // kind cannot launder an unrelated image revision from the other kind.
+    const kind = built.input != null && typeof built.input === "object" && !Array.isArray(built.input)
+      ? (built.input as Record<string, unknown>).build_kind : null;
+    if (kind !== "instance_capture" && kind !== "qualified_build") {
+      throw new EcfError("validation", "image build journal has no supported immutable build kind");
+    }
+    const prefix = `mcp:${kind}:`;
     const revisionId = (output as { revision_id: string }).revision_id;
     const revision = this.nodeImages.revision(revisionId);
     if (revision == null || revision.provider_metadata_verified !== true ||
-        !(revision.build_source.startsWith("mcp:instance_capture:") ||
-          revision.build_source.startsWith("mcp:qualified_build:")) ||
+        !revision.build_source.startsWith(prefix) || revision.build_source.length <= prefix.length ||
         revision.platform !== plan.platform || revision.arch !== plan.arch ||
         !revision.kernel || !revision.node_agent_version || !revision.container_runtime ||
         !imageSupportsPlan(revision, plan)) {

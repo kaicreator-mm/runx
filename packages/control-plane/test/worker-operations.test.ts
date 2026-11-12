@@ -130,6 +130,53 @@ describe("M04 WorkerOperations", () => {
     })).rejects.toMatchObject({ code: "validation" });
   });
 
+  it("R8 launches a qualified_build source only through its matching SUCCEEDED journal", async () => {
+    const image = makeNodeImage({
+      revision_id: "mcp-qualified-r8",
+      build_source: "mcp:qualified_build:lease-builder-r8",
+      provider_metadata_verified: true,
+      platform: "linux", arch: "x86_64",
+      images: [{ provider: "aliyun", region: "cn-home", image_id: "m-qualified-r8" }],
+    });
+    const claim = harness.cp.nodeImageOperations.createImageBuild({
+      tenant: TENANT, requestKey: "qualified-r8",
+      input: { provider: "aliyun", region: "cn-home", build_kind: "qualified_build", image_name: "qualified-r8" },
+    });
+    const opId = claim.operation.op_id;
+    const operationToken = claim.operation.operation_token;
+    harness.cp.nodeImageOperations.startImageBuild({ tenant: TENANT, opId, operationToken });
+    harness.cp.nodeImageOperations.publishImageReady({ tenant: TENANT, opId, operationToken, revision: image, activate: false });
+    const worker = await operations.createWorker({
+      tenant: TENANT, requestKey: "worker-r8", imageBuildRequestKey: "qualified-r8", maxSeconds: 600,
+    });
+    expect(worker.worker.node_image_revision_id).toBe("mcp-qualified-r8");
+    expect(harness.leases.get(worker.worker.lease_id).node_image?.provider_image_id).toBe("m-qualified-r8");
+    expect(harness.cp.nodeImages.activeRevisionId()).toBe("ni-2026.09");
+  });
+
+  it("R8 rejects a cross-kind READY revision from a SUCCEEDED qualified_build journal", async () => {
+    const mismatched = makeNodeImage({
+      revision_id: "mcp-r8-mismatch",
+      build_source: "mcp:instance_capture:lease-someone-else",
+      provider_metadata_verified: true,
+      platform: "linux", arch: "x86_64",
+      images: [{ provider: "aliyun", region: "cn-home", image_id: "m-mismatch-r8" }],
+    });
+    const claim = harness.cp.nodeImageOperations.createImageBuild({
+      tenant: TENANT, requestKey: "mismatch-r8",
+      input: { provider: "aliyun", region: "cn-home", build_kind: "qualified_build", image_name: "mismatch-r8" },
+    });
+    const opId = claim.operation.op_id;
+    const operationToken = claim.operation.operation_token;
+    harness.cp.nodeImageOperations.startImageBuild({ tenant: TENANT, opId, operationToken });
+    harness.cp.nodeImageOperations.publishImageReady({ tenant: TENANT, opId, operationToken, revision: mismatched, activate: false });
+    await expect(operations.createWorker({
+      tenant: TENANT, requestKey: "worker-mismatch-r8", imageBuildRequestKey: "mismatch-r8", maxSeconds: 600,
+    })).rejects.toMatchObject({ code: "validation" });
+    expect(harness.store.listLeases({ tenant: TENANT, purpose: "worker" })).toHaveLength(0);
+    expect(harness.engine.callsOf("acquire")).toHaveLength(0);
+  });
+
   it("rejects missing, incomplete and foreign image build claims before allocating any worker", async () => {
     await expect(operations.createWorker({
       tenant: TENANT, requestKey: "unproven-worker-1",
