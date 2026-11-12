@@ -235,6 +235,11 @@ export class NodeImageOperations {
     return this.transition(input, "RUNNING", "OUTCOME_UNKNOWN", { error: input.reason });
   }
 
+  /** Fixed-state atomic pre-effect rejection; a competing RUNNING claim survives. */
+  failPendingImageBuild(input: ImageBuildGuardInput & { reason: string }): ResourceOperationRecord {
+    return this.transition(input, "PENDING", "FAILED", { error: input.reason });
+  }
+
   /** RUNNING/OUTCOME_UNKNOWN/PENDING → FAILED (terminal, guarded). */
   failImageBuild(input: ImageBuildGuardInput & { reason: string }): ResourceOperationRecord {
     const current = this.requireOperation(input);
