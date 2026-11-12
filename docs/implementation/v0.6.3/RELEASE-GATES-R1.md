@@ -23,7 +23,7 @@
 | **R5–R8 final support source** | [native R5–R8 receipt](https://github.com/kaicreator-mm/runx/pull/859#issuecomment-6822525698) @ `640e20286044b4ceb677724b3bd3c0b1b47f1c74` | **PASS source SHA only**: Node v24.21.0 syntax 11/11, typecheck 15/15, scoped CP 61 / CLI 49+2 skips / MCP 9; Windows CP 1140 / CLI 309 / MCP 31 passed |
 | Independent source-first review | [R5–R8 review](https://github.com/kaicreator-mm/runx/pull/859#issuecomment-6823148734) + [disposition](https://github.com/kaicreator-mm/runx/pull/859#issuecomment-6823163599) | **P0=0, P1=0, P2=4** at `640e20286044b4ceb677724b3bd3c0b1b47f1c74`; no Product/Release PASS |
 | Support integration | PR #859 → `version/v0.6.3` | **MERGED version-only** `bc315d2e3e32f199dc53bc2b90ec95d7e352babd`, not into main |
-| **New version Linux CI** | [Woodpecker #401](https://ci.kaicreator.com/repos/29/pipeline/401/1), `ci/woodpecker/push/v06-release-regression` | **PENDING at `bc315d2e3e32f199dc53bc2b90ec95d7e352babd`** when this snapshot was authored; read final status before claiming PASS |
+| **New version Linux CI** | [Woodpecker #401](https://ci.kaicreator.com/repos/29/pipeline/401/1), `ci/woodpecker/push/v06-release-regression` | **SUCCESS at `bc315d2e3e32f199dc53bc2b90ec95d7e352babd`** — exact GitHub combined status `ci/woodpecker/push/v06-release-regression=success` |
 | **Final Windows profile** | `pnpm -r typecheck` + `pnpm run test:windows` | **PENDING at integrated final exact SHA**, prior support-native PASS is not sufficient |
 | **MCP newly-built image E3** | Product #632: MCP client create→qualified READY→worker→SSH→release/cleanup | **NOT_RUN / RELEASE BLOCKED**. No physical proof of new-image build/secret hygiene/zero temporary resources |
 | Final integration Review | #857 / #631, after actual exact Linux/Windows and E3 | **PENDING**, `RELEASE_ELIGIBLE=NO` |
@@ -38,7 +38,7 @@
 
 ## Bounded remaining critical path
 
-1. Observe exact integrated `bc315d2e3e32f199dc53bc2b90ec95d7e352babd` [Woodpecker #401](https://ci.kaicreator.com/repos/29/pipeline/401/1). If red, **repair and validate in the original Writer source/Version lane**, then re-pin the new SHA. Avoid blind re-run.
+1. **Completed:** integrated Linux [Woodpecker #401 SUCCESS](https://ci.kaicreator.com/repos/29/pipeline/401/1) on exact `bc315d2e3e32f199dc53bc2b90ec95d7e352babd`. Reuse this receipt while source remains unchanged; do not blindly re-run.
 2. Run final **Windows** recursive typecheck and deterministic profile at the **latest integrated exact SHA**, reusing R5–R8 native results where identical but not relabeling them as version-integrated proof.
 3. Plan **ONE new incremental nonproduction E3** for the standard MCP client `initialize → tools/list → image_build_create(qualified_build) → image_build_status(SUCCEEDED/READY) → worker_create(image_build_request_key) → real readiness → ssh_info/SSH → release → provider census`. Include the P2 scrub/keys/persistence checks above, provider-confirmed builder + quarantine VM deletion, immutable image retention and no orphan firewall/security rules. Allow no second paid attempt without examining the first result. Cloud spend requires a demonstrable account/offer/billing ceiling; previous campaign estimate CNY20.38/CNY21 with billing `NotAuthorized` is **not** a fresh budget or invoice. Code's operator budget is capped at 20 CNY for one request, but this does **not** authorize any new spend.
 4. After E3 passes (or accurately blocks), update this document to the new exact SHA and merge the **docs-only** PR #860 into version once. The docs merge itself changes the version SHA: run only the necessary final exact-head checks; preserve prior proof on unchanged source blobs.
@@ -46,6 +46,6 @@
 
 ### Current verdict
 
-`ORIGINAL_DAG=21/21` · `OLD_E3=#637_PASS` · `R5_R8_NATIVE=PASS@640e2028` · `R5_R8_REVIEW=P0_0_P1_0_P2_4` · `VERSION_SOURCE_INTEGRATED=bc315d2e3e32f199dc53bc2b90ec95d7e352babd` · `VERSION_LINUX_CI=PENDING_PIPELINE_401` · `INTEGRATED_WINDOWS=PENDING` · `NEW_MCP_IMAGE_E3=NOT_RUN` · `RELEASE_ELIGIBLE=NO`.
+`ORIGINAL_DAG=21/21` · `OLD_E3=#637_PASS` · `R5_R8_NATIVE=PASS@640e2028` · `R5_R8_REVIEW=P0_0_P1_0_P2_4` · `VERSION_SOURCE_INTEGRATED=bc315d2e3e32f199dc53bc2b90ec95d7e352babd` · `VERSION_LINUX_CI=PASS_PIPELINE_401@bc315d2e` · `INTEGRATED_WINDOWS=PENDING` · `NEW_MCP_IMAGE_E3=NOT_RUN` · `RELEASE_ELIGIBLE=NO`.
 
 All status statements are SHA-scoped. This document never overwrites frozen Task DAG receipts or independently grants Product/Release qualification.
