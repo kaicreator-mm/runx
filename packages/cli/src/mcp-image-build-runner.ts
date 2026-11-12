@@ -146,6 +146,15 @@ export function composeMcpImageBuildRunner(input: {
     }
   }
 
+  function failPending(opId: string, token: string, reason: string): void {
+    try {
+      operations.failPendingImageBuild({ tenant, opId, operationToken: token, reason: safeReason(reason) });
+      event("failed", opId, reason);
+    } catch (error) {
+      event("pending_failure_transition_unconfirmed", opId, safeReason(error));
+    }
+  }
+
   function markUnknown(opId: string, token: string, reason: string): void {
     const current = operation(opId);
     if (current?.status !== "RUNNING") return;
@@ -406,7 +415,7 @@ export function composeMcpImageBuildRunner(input: {
     // Previously issued images MUST retain their existing restart/UNKNOWN path.
     if (current.status === "PENDING" && imageQualification == null &&
         (typeof output.image_id !== "string" || output.image_id.trim() === "")) {
-      fail(opId, token,
+      failPending(opId, token,
         "trusted VM fresh-boot qualification is not composed; refusing provider CreateImage before side effect");
       return;
     }
