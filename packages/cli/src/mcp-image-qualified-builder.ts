@@ -23,7 +23,11 @@ import type { System } from "./compose.ts";
 
 const PURPOSE = "mcp-image-builder";
 const BUILDER_TTL_SECONDS = 1800;
-const MAX_BOOT_POLLS = 90;
+// Real spot acquire + cold boot + handler start produced the first
+// CP-authenticated heartbeat at ~4.7 min in the R9 physical E3 — the former
+// 90x3s budget expired seconds before it. 200x3s (10 min) stays well inside
+// the 30-minute builder TTL while covering cold-spot latency.
+const MAX_BOOT_POLLS = 200;
 const BOOT_POLL_INTERVAL_MS = 3_000;
 const MAX_CLEANUP_POLLS = 8;
 const CLEANUP_POLL_INTERVAL_MS = 3_000;

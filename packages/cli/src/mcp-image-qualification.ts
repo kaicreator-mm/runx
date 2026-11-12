@@ -31,7 +31,10 @@ import type {
 } from "./mcp-image-build-runner.ts";
 
 const QUALIFICATION_TTL_SECONDS = 480;
-const QUALIFICATION_POLL_COUNT = 90;
+// Same real-boot latency rationale as the builder (first authenticated
+// heartbeat observed ~4.7 min in R9): 150x3s = 450s still fits the 480s
+// candidate TTL and covers cold-spot boot + handler start.
+const QUALIFICATION_POLL_COUNT = 150;
 const QUALIFICATION_POLL_MS = 3_000;
 const PURPOSE = "mcp-image-qualification";
 
