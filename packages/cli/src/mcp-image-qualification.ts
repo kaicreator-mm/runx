@@ -62,15 +62,19 @@ export function isQuarantineAckCurrent(
   const heartbeat = Date.parse(ack.heartbeat_at ?? "");
   const authenticatedHeartbeat = Date.parse(authenticatedAgent.last_seen);
   const leaseCreated = Date.parse(lease.created_at);
-  return Number.isFinite(started) && Number.isFinite(heartbeat) &&
-    Number.isFinite(leaseCreated) && Number.isFinite(authenticatedHeartbeat) &&
-    started >= leaseCreated - 5_000 && started <= nowMs + 5_000 &&
-    heartbeat >= started && heartbeat <= nowMs + 5_000 &&
-    nowMs - heartbeat <= 90_000 && nowMs - heartbeat >= -5_000 &&
-    // A forged guest-written ACK, however fresh, is not a CP token/epoch
-    // heartbeat. The agent row is mutated ONLY after gateway authentication.
-    authenticatedHeartbeat >= leaseCreated &&
-    authenticatedHeartbeat >= started - 5_000 &&
+  // Guest-written timestamps prove INTERNAL handler consistency only. Guest
+  // and CP clocks can be skewed (R9 physical E3: the guest kernel clock ran
+  // +8h ahead while `date -u` labeled it Z), so NO guest timestamp is ever
+  // compared against CP wall-clock time. Freshness is anchored EXCLUSIVELY on
+  // the CP-authenticated agent row below — removing the cross-clock checks
+  // adds no forgery surface: identity binding was already checked above and
+  // the authenticated row is minted ONLY by a real signed gateway attestation
+  // (a forged guest-written ACK, however fresh, is not a CP token/epoch
+  // heartbeat; the agent row is mutated only after gateway authentication).
+  if (!Number.isFinite(started) || !Number.isFinite(heartbeat) ||
+      !Number.isFinite(leaseCreated) || !Number.isFinite(authenticatedHeartbeat)) return false;
+  if (heartbeat < started) return false;
+  return authenticatedHeartbeat >= leaseCreated &&
     authenticatedHeartbeat <= nowMs + 5_000 &&
     nowMs - authenticatedHeartbeat <= 90_000;
 }
