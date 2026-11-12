@@ -223,6 +223,38 @@ describe("M03 resource-operation journal: claim fingerprint + typed transitions"
     }
   });
 
+  it("M03-R3: pre-effect PENDING failure CAS rejects forged token and RUNNING winner", () => {
+    const store = new SqliteStore();
+    try {
+      const { ops } = makeService(store);
+      const { operation } = claimImageBuild(ops);
+      const input = { tenant: "t-image", opId: operation.op_id, operationToken: "tok-1", reason: "qualification unavailable" };
+      expect(ecfCode(capture(() => ops.failPendingImageBuild({ ...input, operationToken: "forged" })))).toBe("conflict");
+      expect(ops.statusImageBuild({ tenant: "t-image", opId: operation.op_id })?.status).toBe("PENDING");
+      ops.startImageBuild({ tenant: "t-image", opId: operation.op_id, operationToken: "tok-1" });
+      expect(ecfCode(capture(() => ops.failPendingImageBuild(input)))).toBe("conflict");
+      expect(ops.statusImageBuild({ tenant: "t-image", opId: operation.op_id })?.status).toBe("RUNNING");
+    } finally {
+      store.close();
+    }
+  });
+
+  it("M03-R3: pre-effect PENDING failure CAS accepts only unclaimed operation", () => {
+    const store = new SqliteStore();
+    try {
+      const { ops } = makeService(store);
+      const { operation } = claimImageBuild(ops);
+      const rejected = ops.failPendingImageBuild({
+        tenant: "t-image", opId: operation.op_id, operationToken: "tok-1", reason: "qualification unavailable",
+      });
+      expect(rejected.status).toBe("FAILED");
+      expect(rejected.error).toBe("qualification unavailable");
+      expect(ecfCode(capture(() => ops.startImageBuild({ tenant: "t-image", opId: operation.op_id, operationToken: "tok-1" })))).toBe("conflict");
+    } finally {
+      store.close();
+    }
+  });
+
   it("M03-T04: generic transition can never set terminal SUCCEEDED (atomic publication owns it)", () => {
     const store = new SqliteStore();
     try {
