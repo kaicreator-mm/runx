@@ -313,13 +313,23 @@ export function composeMcpImageBuildRunner(input: {
       if (details == null || details.image_id !== imageId ||
           details.platform == null || details.arch == null ||
           details.system_disk_gib == null) {
-        fail(opId, token, "provider image metadata readback is incomplete");
+        if (buildKind === "qualified_build" &&
+            (qualifiedBuildHost == null || !await qualifiedBuildHost.releaseAndConfirm(sourceLeaseId))) {
+          markUnknown(opId, token, "builder cleanup unconfirmed after incomplete provider image metadata");
+        } else {
+          fail(opId, token, "provider image metadata readback is incomplete");
+        }
         return;
       }
       if (stopped) return;
       if (details.platform !== plan.platform || details.arch !== plan.arch ||
           details.system_disk_gib !== expectedSystemDiskGib) {
-        fail(opId, token, "provider image platform, architecture, or system disk differs from the trusted source WorkerLaunchPlan");
+        if (buildKind === "qualified_build" &&
+            (qualifiedBuildHost == null || !await qualifiedBuildHost.releaseAndConfirm(sourceLeaseId))) {
+          markUnknown(opId, token, "builder cleanup unconfirmed after provider image metadata mismatch");
+        } else {
+          fail(opId, token, "provider image platform, architecture, or system disk differs from the trusted source WorkerLaunchPlan");
+        }
         return;
       }
       // A qualified build's source VM is transient. Provider AVAILABLE
@@ -527,6 +537,8 @@ export function composeMcpImageBuildRunner(input: {
         }
         throw error;
       }
+      let preparedLeaseId: string | null = null;
+      let createIssued = false;
       try {
         const builder = await qualifiedBuildHost!.prepare({
           opId,
@@ -536,6 +548,7 @@ export function composeMcpImageBuildRunner(input: {
           imageName: build.image_name,
           baseRevisionId: build.base_revision_id ?? null,
         });
+        preparedLeaseId = builder.leaseId;
         // Write source authority BEFORE CreateImage. A crash between this
         // write and provider response is OUTCOME_UNKNOWN: never re-create.
         operations.recordImageBuildProviderResult({
@@ -546,6 +559,7 @@ export function composeMcpImageBuildRunner(input: {
         });
         let imageId: string;
         try {
+          createIssued = true;
           const created = await provider.createImageFromInstance({
             region: cell.topology.region,
             instanceId: builder.instanceId,
@@ -576,9 +590,17 @@ export function composeMcpImageBuildRunner(input: {
         await pollAndPublish(opId, token, provider, cell.provider, cell.topology.region,
           imageId, builder.leaseId, plan, builder.expectedSystemDiskGib, "qualified_build");
       } catch (error) {
-        // Builder acquire, guest preparation, journal write, or Provider
-        // CreateImage may already have happened. Preserve UNKNOWN, leave the
-        // deterministic temporary lease for CP Sweeper/reconciliation.
+        // If journal recording failed before Provider CreateImage was issued,
+        // the builder is no longer needed and can be cleaned immediately.
+        // Once CreateImage was issued its response may be lost: do not
+        // prematurely delete a still-snapshotting source; Sweeper owns TTL.
+        if (!createIssued && preparedLeaseId != null) {
+          try {
+            await qualifiedBuildHost!.releaseAndConfirm(preparedLeaseId);
+          } catch {
+            // Unconfirmed cleanup remains a durable CP Lease responsibility.
+          }
+        }
         markUnknown(opId, token, "qualified image build outcome uncertain: " + safeReason(error));
       }
       return;
