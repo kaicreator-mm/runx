@@ -32,6 +32,8 @@ interface ImageBuildInput {
   build_kind: "qualified_build" | "instance_capture";
   image_name?: string;
   instance_id?: string;
+  /** Legacy untrusted recipes are forbidden by the new qualified builder. */
+  script?: string;
   base_revision_id?: string | null;
   note?: string;
 }

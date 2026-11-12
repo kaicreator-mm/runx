@@ -7,6 +7,7 @@ import {
 } from "@ecf/contracts";
 import type { ImageBakingProvider, NodeImageRevision, Provider } from "@ecf/contracts";
 import type { LeaseRecord, WorkerOperations } from "@ecf/control-plane";
+import type { QualifiedBuildHost } from "../src/mcp-image-qualified-builder.ts";
 import type { System } from "../src/compose.ts";
 import {
   composeMcpImageBuildRunner,
@@ -529,6 +530,111 @@ describe("CP-owned MCP image build runner (#858)", () => {
     expect(x.operations.failImageBuild).not.toHaveBeenCalled();
     expect(x.operations.publishImageReady).toHaveBeenCalledTimes(1);
     expect(x.published).toMatchObject({ kernel: "6.6.0-ecf" });
+  });
+
+  it("qualified_build prepares a CP-owned builder, captures ONCE, confirms cleanup and publishes an inactive verified revision", async () => {
+    const x = makeRig({ buildKind: "qualified_build" });
+    delete x.operation.input.instance_id;
+    x.lease.purpose = "mcp-image-builder";
+    const qualifiedBuildHost: QualifiedBuildHost = {
+      prepare: vi.fn(async () => ({
+        leaseId: x.lease.lease_id,
+        instanceId: "i-worker-1",
+        planRevision: x.plan.planRevision,
+        expectedSystemDiskGib: 20,
+      })),
+      releaseAndConfirm: vi.fn(async () => true),
+    };
+    const qualification = echoQualification(async (input) => boundReceipt(input));
+    const runner = composeMcpImageBuildRunner({
+      system: x.system, tenant: "tenant-1", workerOperations: x.workerOperations,
+      qualifiedBuildHost, imageQualification: qualification,
+      pollIntervalMs: 0, maxPolls: 2,
+    });
+    runner.schedule(x.operation.op_id);
+    await vi.waitFor(() => expect(x.operation.status).toBe("SUCCEEDED"));
+    expect(qualifiedBuildHost.prepare).toHaveBeenCalledWith({
+      opId: x.operation.op_id, requestKey: x.operation.request_key,
+      provider: "aliyun", region: "cn-home",
+      imageName: "captured-worker-image", baseRevisionId: "base-revision",
+    });
+    expect(x.provider.createImageFromInstance).toHaveBeenCalledTimes(1);
+    expect(qualifiedBuildHost.releaseAndConfirm).toHaveBeenCalledWith(x.lease.lease_id);
+    expect(x.published).toMatchObject({
+      build_source: "mcp:qualified_build:lease-worker-1",
+      provider_metadata_verified: true,
+      images: [{ provider: "aliyun", region: "cn-home", image_id: "img-captured" }],
+    });
+    expect(x.activated).toBe(false);
+  });
+
+  it("qualified_build never publishes READY while temporary builder cleanup is unconfirmed", async () => {
+    const x = makeRig({ buildKind: "qualified_build" });
+    delete x.operation.input.instance_id;
+    x.lease.purpose = "mcp-image-builder";
+    const qualifiedBuildHost: QualifiedBuildHost = {
+      prepare: vi.fn(async () => ({
+        leaseId: x.lease.lease_id, instanceId: "i-worker-1",
+        planRevision: x.plan.planRevision, expectedSystemDiskGib: 20,
+      })),
+      releaseAndConfirm: vi.fn(async () => false),
+    };
+    const qualification = echoQualification(async (input) => boundReceipt(input));
+    const runner = composeMcpImageBuildRunner({
+      system: x.system, tenant: "tenant-1", workerOperations: x.workerOperations,
+      qualifiedBuildHost, imageQualification: qualification,
+      pollIntervalMs: 0, maxPolls: 2,
+    });
+    runner.schedule(x.operation.op_id);
+    await vi.waitFor(() => expect(x.operation.status).toBe("OUTCOME_UNKNOWN"));
+    expect(qualifiedBuildHost.releaseAndConfirm).toHaveBeenCalledTimes(1);
+    expect(qualification.qualify).not.toHaveBeenCalled();
+    expect(x.operations.publishImageReady).not.toHaveBeenCalled();
+  });
+
+  it("qualified_build restart reconciles a recorded image without re-creating the builder or provider image", async () => {
+    const x = makeRig({
+      buildKind: "qualified_build", status: "OUTCOME_UNKNOWN",
+      output: {
+        image_id: "img-captured", instance_id: "i-worker-1",
+        source_lease_id: "lease-worker-1", source_plan_revision: "replace-me",
+      },
+    });
+    delete x.operation.input.instance_id;
+    x.lease.purpose = "mcp-image-builder";
+    x.operation.output!.source_plan_revision = x.plan.planRevision;
+    const qualifiedBuildHost: QualifiedBuildHost = {
+      prepare: vi.fn(async () => { throw new Error("must not re-prepare"); }),
+      releaseAndConfirm: vi.fn(async () => true),
+    };
+    const runner = composeMcpImageBuildRunner({
+      system: x.system, tenant: "tenant-1", workerOperations: x.workerOperations,
+      qualifiedBuildHost, imageQualification: echoQualification(async (input) => boundReceipt(input)),
+      pollIntervalMs: 0, maxPolls: 2,
+    });
+    runner.schedule(x.operation.op_id);
+    await vi.waitFor(() => expect(x.operation.status).toBe("SUCCEEDED"));
+    expect(qualifiedBuildHost.prepare).not.toHaveBeenCalled();
+    expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
+    expect(qualifiedBuildHost.releaseAndConfirm).toHaveBeenCalledWith(x.lease.lease_id);
+  });
+
+  it("qualified_build rejects caller-supplied scripts and instance ids before provider or lease effects", async () => {
+    const x = makeRig({ buildKind: "qualified_build" });
+    const qualifiedBuildHost: QualifiedBuildHost = {
+      prepare: vi.fn(async () => { throw new Error("unreachable"); }),
+      releaseAndConfirm: vi.fn(async () => false),
+    };
+    const runner = composeMcpImageBuildRunner({
+      system: x.system, tenant: "tenant-1", workerOperations: x.workerOperations,
+      qualifiedBuildHost, imageQualification: echoQualification(async (input) => boundReceipt(input)),
+      pollIntervalMs: 0, maxPolls: 2,
+    });
+    runner.schedule(x.operation.op_id);
+    await vi.waitFor(() => expect(x.operation.status).toBe("FAILED"));
+    expect(qualifiedBuildHost.prepare).not.toHaveBeenCalled();
+    expect(x.provider.createImageFromInstance).not.toHaveBeenCalled();
+    expect(x.operations.failPendingImageBuild).toHaveBeenCalledTimes(1);
   });
 
   it("never downgrades qualified_build into instance_capture", async () => {
