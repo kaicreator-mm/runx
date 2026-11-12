@@ -8,6 +8,7 @@ import {
   ComputeRequirementSchema,
   EcfError,
   WorkerLaunchPlanSchema,
+  nodeImageFor,
   bindWorkerSshToLaunchPlan,
   offerSatisfies,
   rankOffers,
@@ -57,6 +58,12 @@ export interface CreateWorkerInput {
   requestKey: string;
   maxSeconds: number;
   interruptible?: boolean;
+  /**
+   * The request key of an already-SUCCEEDED MCP image build. The CP resolves
+   * and validates it against its own tenant-scoped journal; arbitrary image
+   * ids, raw provider names and region overrides remain forbidden.
+   */
+  imageBuildRequestKey?: string;
   /**
    * M05: optional per-worker OpenSSH ssh-ed25519 PUBLIC key for the worker
    * management account. Structurally validated; private-key material and
@@ -298,6 +305,39 @@ export class WorkerOperations {
     };
   }
 
+  private verifiedMcpImageRef(
+    tenant: string, imageRequestKey: string, plan: WorkerLaunchPlan,
+  ): { revision_id: string; provider_image_id: string } {
+    if (imageRequestKey.length < 1 || imageRequestKey.length > 256) {
+      throw new EcfError("validation", "MCP image build request key must have 1..256 characters");
+    }
+    const built = this.store.getResourceOperationByRequestKey(tenant, imageRequestKey);
+    if (built == null || built.kind !== "image_build" || built.status !== "SUCCEEDED" ||
+        built.tenant !== tenant) {
+      throw new EcfError("validation", "image build must be SUCCEEDED in the same trusted tenant before worker launch");
+    }
+    const output = built.output;
+    if (output == null || typeof output !== "object" || Array.isArray(output) ||
+        (output as Record<string, unknown>).kind !== "image_ready_publication" ||
+        typeof (output as Record<string, unknown>).revision_id !== "string") {
+      throw new EcfError("validation", "image build has no atomic READY publication receipt");
+    }
+    const revisionId = (output as { revision_id: string }).revision_id;
+    const revision = this.nodeImages.revision(revisionId);
+    if (revision == null || revision.provider_metadata_verified !== true ||
+        !revision.build_source.startsWith("mcp:instance_capture:") ||
+        revision.platform !== plan.platform || revision.arch !== plan.arch ||
+        !revision.kernel || !revision.node_agent_version || !revision.container_runtime ||
+        !imageSupportsPlan(revision, plan)) {
+      throw new EcfError("validation", "MCP built image is not qualified for this trusted Cell launch");
+    }
+    const imageId = nodeImageFor(revision, plan.backend, plan.topology.region);
+    if (!imageId) {
+      throw new EcfError("validation", "verified image revision has no provider image in the trusted Cell region");
+    }
+    return { revision_id: revisionId, provider_image_id: imageId };
+  }
+
   /**
    * Create or replay one worker lease. The request key is tenant-scoped and
    * checked before the first await. A retry of Requested/Acquiring resumes the
@@ -341,6 +381,14 @@ export class WorkerOperations {
       if (existingKey !== requestedKey) {
         throw new EcfError("conflict", "worker request key was already used with a different SSH public key");
       }
+      if (input.imageBuildRequestKey != null) {
+        if (existingPlan == null) throw new EcfError("conflict", "replayed worker has no pinned trusted Cell");
+        const requested = this.verifiedMcpImageRef(tenant, input.imageBuildRequestKey, existingPlan);
+        if (requested.revision_id !== existing.node_image?.revision_id ||
+            requested.provider_image_id !== existing.node_image?.provider_image_id) {
+          throw new EcfError("conflict", "worker request key is already pinned to another image");
+        }
+      }
       const resumed = await this.resumeExisting(existing);
       return { kind: "replay", worker: this.snapshot(resumed) };
     }
@@ -356,7 +404,9 @@ export class WorkerOperations {
     if (input.maxSeconds > trustedPlan.leaseTtlSeconds) {
       throw new EcfError("validation", "worker max_seconds exceeds the trusted Cell lease TTL");
     }
-    const initialImageRef = this.nodeImages.refFor(trustedPlan.backend, trustedPlan.topology.region);
+    const initialImageRef = input.imageBuildRequestKey == null
+      ? this.nodeImages.refFor(trustedPlan.backend, trustedPlan.topology.region)
+      : this.verifiedMcpImageRef(tenant, input.imageBuildRequestKey, trustedPlan);
     if (initialImageRef == null) {
       throw new EcfError("validation", "no active NodeImageRevision is published for the trusted Cell backend and region");
     }

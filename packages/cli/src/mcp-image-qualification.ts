@@ -229,7 +229,8 @@ export function createQuarantineImageQualification(
         purpose: PURPOSE,
         workerLaunchPlan: plan,
       });
-      if (launch.network.public_ip || launch.node_image?.provider_image_id !== input.imageId ||
+      if (launch.network.public_ip || launch.node_image == null ||
+          launch.node_image.provider_image_id !== input.imageId ||
           launch.node_image.revision_id !== candidateId) {
         throw new EcfError("validation", "quarantine launch must be private and candidate-image pinned");
       }

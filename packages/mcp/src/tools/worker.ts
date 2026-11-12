@@ -55,6 +55,8 @@ export interface WorkerOperationsPort {
     interruptible?: boolean;
     /** M05: optional per-worker OpenSSH ssh-ed25519 PUBLIC management key. */
     sshPublicKey?: string;
+    /** Only a same-tenant, SUCCEEDED MCP image-build request may select an inactive verified revision. */
+    imageBuildRequestKey?: string;
   }): Promise<{ kind: "created" | "replay"; worker: WorkerSnapshot }>;
   statusWorker(input: { tenant: string; leaseId: string }): WorkerSnapshot | undefined;
   listWorkers(input: { tenant: string; limit?: number; cursor?: string | null }): WorkerListPage;
@@ -140,6 +142,7 @@ const forbiddenAuthorityFields = {
   node_image: z.never().optional(),
   node_image_revision_id: z.never().optional(),
   nodeImageRevisionId: z.never().optional(),
+  image_build_request_key: z.never().optional(),
   required_capabilities: z.never().optional(),
   requiredCapabilities: z.never().optional(),
   capabilities: z.never().optional(),
@@ -208,6 +211,7 @@ export function createWorkerOperationTools(
       description:
         "Create a Cell-bound worker lease or replay the same tenant-scoped request key. " +
         "The provider, region, image, Cell, capabilities and credentials come only from trusted CP composition. " +
+        "image_build_request_key can select ONLY a same-tenant SUCCEEDED+READY MCP image revision without changing the active default. " +
         "An optional ssh_public_key (OpenSSH ssh-ed25519 public key) is structurally validated and bound to the " +
         "idempotent worker lease: the same key replays, a changed key conflicts, private-key material fails closed. " +
         "UNKNOWN means provider acquire may have succeeded and the same lease/token must be resumed.",
@@ -218,6 +222,8 @@ export function createWorkerOperationTools(
         /** M05: optional per-worker management-account public key (public material only). */
         ssh_public_key: z.string().min(1).max(1024).optional(),
         ...forbiddenAuthorityFields,
+        /** Safe journal lookup; NOT an arbitrary provider/image/revision id. */
+        image_build_request_key: z.string().min(1).max(256).optional(),
       },
       outputSchema: {
         claim: z.enum(["created", "replay"]),
@@ -230,6 +236,8 @@ export function createWorkerOperationTools(
           maxSeconds: Number(args["max_seconds"]),
           ...(typeof args["interruptible"] === "boolean" ? { interruptible: args["interruptible"] } : {}),
           ...(typeof args["ssh_public_key"] === "string" ? { sshPublicKey: args["ssh_public_key"] } : {}),
+          ...(typeof args["image_build_request_key"] === "string"
+            ? { imageBuildRequestKey: args["image_build_request_key"] } : {}),
         });
         return { claim: result.kind, worker: result.worker };
       },

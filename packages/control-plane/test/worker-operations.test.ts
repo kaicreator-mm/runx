@@ -90,6 +90,64 @@ describe("M04 WorkerOperations", () => {
     expect(harness.engine.callsOf("acquire")).toHaveLength(1);
   });
 
+  it("starts a worker from a same-tenant SUCCEEDED inactive MCP image without global activation", async () => {
+    const image = makeNodeImage({
+      revision_id: "mcp-qualified-1",
+      build_source: "mcp:instance_capture:lease-original",
+      provider_metadata_verified: true,
+      platform: "linux", arch: "x86_64",
+      kernel: "6.6.0-ecf", node_agent_version: "ecf-handler-1",
+      container_runtime: "vm-native",
+      images: [{ provider: "aliyun", region: "cn-home", image_id: "m-mcp-qualified-1" }],
+      agent_capabilities: { features: [] },
+    });
+    const result = harness.cp.nodeImageOperations.createImageBuild({
+      tenant: TENANT, requestKey: "qualified-image-1",
+      input: { provider: "aliyun", region: "cn-home", build_kind: "instance_capture", image_name: "qualified-1", instance_id: "i-source-1" },
+    });
+    const opId = result.operation.op_id;
+    const token = result.operation.operation_token;
+    harness.cp.nodeImageOperations.startImageBuild({ tenant: TENANT, opId, operationToken: token });
+    harness.cp.nodeImageOperations.publishImageReady({
+      tenant: TENANT, opId, operationToken: token, revision: image, activate: false,
+    });
+    expect(harness.cp.nodeImages.activeRevisionId()).toBe("ni-2026.09");
+    const launched = await operations.createWorker({
+      tenant: TENANT, requestKey: "mcp-new-worker-1",
+      imageBuildRequestKey: "qualified-image-1", maxSeconds: 600,
+    });
+    expect(launched.worker.node_image_revision_id).toBe("mcp-qualified-1");
+    expect(harness.leases.get(launched.worker.lease_id).node_image).toEqual({
+      revision_id: "mcp-qualified-1", provider_image_id: "m-mcp-qualified-1",
+    });
+    expect(harness.engine.callsOf("acquire")[0]?.spec?.node_image).toMatchObject({
+      revision_id: "mcp-qualified-1", provider_image_id: "m-mcp-qualified-1",
+    });
+    expect(harness.cp.nodeImages.activeRevisionId()).toBe("ni-2026.09");
+    await expect(operations.createWorker({
+      tenant: TENANT, requestKey: "mcp-new-worker-1",
+      imageBuildRequestKey: "not-qualified", maxSeconds: 600,
+    })).rejects.toMatchObject({ code: "validation" });
+  });
+
+  it("rejects missing, incomplete and foreign image build claims before allocating any worker", async () => {
+    await expect(operations.createWorker({
+      tenant: TENANT, requestKey: "unproven-worker-1",
+      imageBuildRequestKey: "absent", maxSeconds: 600,
+    })).rejects.toMatchObject({ code: "validation" });
+    const pending = harness.cp.nodeImageOperations.createImageBuild({
+      tenant: TENANT, requestKey: "pending-image",
+      input: { provider: "aliyun", region: "cn-home", build_kind: "instance_capture" },
+    });
+    expect(pending.operation.status).toBe("PENDING");
+    await expect(operations.createWorker({
+      tenant: TENANT, requestKey: "unproven-worker-2",
+      imageBuildRequestKey: "pending-image", maxSeconds: 600,
+    })).rejects.toMatchObject({ code: "validation" });
+    expect(harness.store.listLeases({ tenant: TENANT, purpose: "worker" })).toHaveLength(0);
+    expect(harness.engine.callsOf("acquire")).toHaveLength(0);
+  });
+
   it("deduplicates the same request and rejects changed immutable inputs", async () => {
     const first = await operations.createWorker({
       tenant: TENANT,
