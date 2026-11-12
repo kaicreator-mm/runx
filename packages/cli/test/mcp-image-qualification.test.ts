@@ -25,9 +25,18 @@ describe("MCP candidate image quarantine source (R4)", () => {
     expect(isQuarantineAckCurrent(lease, { ...ack, lease_id: "foreign" }, NOW, authenticatedAgent)).toBe(false);
     expect(isQuarantineAckCurrent(lease, { ...ack, instance_id: "foreign" }, NOW, authenticatedAgent)).toBe(false);
   });
-  it("rejects stale/forged heartbeats and missing real capabilities", () => {
+  it("rejects internally inconsistent guest timestamps and missing real capabilities", () => {
+    // heartbeat BEFORE handler start is impossible, whatever the clocks say.
     expect(isQuarantineAckCurrent(lease, { ...ack, heartbeat_at: "2026-11-12T09:50:00Z" }, NOW, authenticatedAgent)).toBe(false);
-    expect(isQuarantineAckCurrent(lease, { ...ack, handler_started_at: "2026-11-12T09:50:00Z" }, NOW, authenticatedAgent)).toBe(false);
+    // A guest clock running +8h ahead while `date -u` labels it Z (the real
+    // R9 physical E3 finding) is ACCEPTED: guest timestamps are never
+    // compared against CP wall-clock time, and the CP-authenticated heartbeat
+    // below is current.
+    expect(isQuarantineAckCurrent(lease, {
+      ...ack,
+      handler_started_at: "2026-11-12T18:00:10Z",
+      heartbeat_at: "2026-11-12T18:00:30Z",
+    }, NOW, authenticatedAgent)).toBe(true);
     expect(isQuarantineAckCurrent(lease, { ...ack, capabilities: { ...ack.capabilities, gateway_heartbeat: "no" } }, NOW, authenticatedAgent)).toBe(false);
     expect(isQuarantineAckCurrent(lease, { ...ack, capabilities: { ...ack.capabilities, zcode_cli: "no" } }, NOW, authenticatedAgent)).toBe(false);
     expect(isQuarantineAckCurrent(lease, { ...ack, node_version: "v22.16.0" }, NOW, authenticatedAgent)).toBe(false);
