@@ -632,8 +632,16 @@ export class AliyunLifecycle {
       const { images } = await clients.ecs.describeImages({ regionId: input.region, imageId: input.imageId });
       const image = images.find((item) => item.imageId === input.imageId);
       if (!image) return null;
-      const rawPlatform = image.osType?.toLowerCase();
-      const platform = rawPlatform === "linux" || rawPlatform === "windows" ? rawPlatform : null;
+      // Real DescribeImages bodies carry the OS family in `platform`
+      // ("Others Linux", "Ubuntu", "Windows Server", ...); the osType field is
+      // absent for this SDK version and for imported images. Classify by
+      // substring, keep strict linux/windows normalization, fail closed (null)
+      // on anything unrecognizable.
+      const rawPlatform = (image.osType ?? image.platform ?? "").toLowerCase();
+      const platform = rawPlatform === "linux" || rawPlatform === "windows" ? rawPlatform
+        : /linux/.test(rawPlatform) ? "linux"
+        : /windows/.test(rawPlatform) ? "windows"
+        : null;
       const rawArch = image.architecture;
       const arch = rawArch === "x86_64" || rawArch === "arm64" ? rawArch : null;
       const size = image.sizeGib;
