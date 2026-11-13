@@ -24,20 +24,34 @@ when:
       - task/v0.6.3-c02-sg-readback-r2
       - task/v0.6.3-linux-regression-reliability-r1
 
-# Explicit, bounded single-commit shallow clone for the trusted local backend.
-# Default plugin-git `partial: true` fetches with --filter=tree:0; in
-# Woodpecker #411/#412, fetch itself succeeded but `git reset --hard` then
-# stalled while lazily obtaining missing trees/blobs over unstable GitHub TLS.
-# Fetch required objects during the retried fetch operation instead of inside
-# a hard-to-diagnose, unbounded reset. Preserve TLS verification and auth.
-clone:
-  git:
-    image: docker.io/woodpeckerci/plugin-git
-    settings:
-      partial: false
-      depth: 1
-
 steps:
+  - name: clone
+    # Sparse single-commit clone for the trusted local backend, replacing the
+    # plugin-git clone section (#868): this pipeline consumes packages/ plus
+    # configs only — never the verify/ evidence archive (22.4MB of the
+    # 36.5MB HEAD blob payload) nor docs/. blob:none fetch pulls commit+trees
+    # and the sparse pattern set backfills only included paths' blobs
+    # (~14MB total), shrinking the window that unstable GitHub TLS (pipeline
+    # #412/#414/#415: mid-transfer disconnects, 18-50KB/s trickles) has to
+    # kill. Three fetch retries plus the agents' git low-speed breaker keep
+    # failures fast; the trailing assert fails closed if sparse ever no-ops.
+    # Auth: server-provided CI_NETRC_* (same credentials plugin-git used).
+    image: /bin/bash
+    commands:
+      - test -n "$CI_NETRC_MACHINE" -a -n "$CI_NETRC_USERNAME" -a -n "$CI_NETRC_PASSWORD" || { echo "netrc env missing" >&2; exit 1; }
+      - test -n "$CI_REPO_CLONE_URL" || { echo "CI_REPO_CLONE_URL missing" >&2; exit 1; }
+      - printf 'machine %s\nlogin %s\npassword %s\n' "$CI_NETRC_MACHINE" "$CI_NETRC_USERNAME" "$CI_NETRC_PASSWORD" > "$HOME/.netrc" && chmod 600 "$HOME/.netrc"
+      - git init --object-format sha1 -b "$CI_COMMIT_BRANCH"
+      - git config --global --replace-all safe.directory "$PWD"
+      - git remote add origin "$CI_REPO_CLONE_URL"
+      - mkdir -p .git/info
+      - printf '/*\n!/verify/\n!/docs/\n' > .git/info/sparse-checkout
+      - git config core.sparseCheckout true
+      - 'ok=""; for i in 1 2 3; do if git fetch --no-tags --depth=1 --filter=blob:none origin "$CI_COMMIT_SHA"; then ok=1; break; fi; echo "fetch attempt $i/3 failed, retrying" >&2; sleep 5; done; test -n "$ok"'
+      - git reset --hard "$CI_COMMIT_SHA"
+      - rm -f "$HOME/.netrc"
+      - test -f pnpm-workspace.yaml && test -d packages && test ! -e verify && test ! -e docs
+
   - name: node24-linux-full-regression
     # The production agent uses the local backend: `image` is the executable,
     # not an OCI image reference. Node/pnpm versions are pinned below.
