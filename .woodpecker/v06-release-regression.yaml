@@ -40,12 +40,15 @@ steps:
     # #412/#414/#415: mid-transfer disconnects, 18-50KB/s trickles) has to
     # kill. Three fetch retries plus the agents' git low-speed breaker keep
     # failures fast; the trailing assert fails closed if sparse ever no-ops.
-    # Auth: server-provided CI_NETRC_* (same credentials plugin-git used).
+    # Auth: the agent provisions the workflow netrc at home/.netrc next to
+    # the workspace (CI_NETRC_* env vars are NOT exposed to custom steps —
+    # pipeline #422 failed on exactly that guard), so point HOME at that dir
+    # and let git/curl pick the netrc up from there.
     image: /bin/bash
     commands:
-      - test -n "$CI_NETRC_MACHINE" -a -n "$CI_NETRC_USERNAME" -a -n "$CI_NETRC_PASSWORD" || { echo "netrc env missing" >&2; exit 1; }
+      - test -f "$PWD/../home/.netrc" || { echo "workflow netrc missing" >&2; exit 1; }
+      - export HOME="$PWD/../home"
       - test -n "$CI_REPO_CLONE_URL" || { echo "CI_REPO_CLONE_URL missing" >&2; exit 1; }
-      - printf 'machine %s\nlogin %s\npassword %s\n' "$CI_NETRC_MACHINE" "$CI_NETRC_USERNAME" "$CI_NETRC_PASSWORD" > "$HOME/.netrc" && chmod 600 "$HOME/.netrc"
       - git init --object-format sha1 -b "$CI_COMMIT_BRANCH"
       - git config --global --replace-all safe.directory "$PWD"
       - git remote add origin "$CI_REPO_CLONE_URL"
