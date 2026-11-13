@@ -1,0 +1,111 @@
+{
+  "task": "RUNX_V063_R10_ORPHAN_SNAPSHOT_CLOSEOUT (issue #858 R10 P1; parents #632/#631; PR #857)",
+  "executed_at": "2026-11-13T00:45:00Z..2026-11-13T00:54:27Z",
+  "exact_version_head": "95bf409c39557a2817c78ebad518359c81c55b07",
+  "product_source_delta": "NONE (zero-diff closeout; no code, no docs on version/main; evidence branch only)",
+  "raw_evidence_base": "evidence/i863-r9-raw-r1@6a1fa1bc4b8696ddb9ec8a21730b871caf7f46c8",
+  "region": "ap-southeast-1",
+  "account": "same nonproduction lane as R9 (credentials from ALIBABA_CLOUD_ACCESS_KEY_* env, prefix LTAI5t****; provider-scoped readback of exact R9 resource IDs proves same-account identity)",
+  "phase_a_read_only": {
+    "exit": 0,
+    "describe_snapshots_full_region": {
+      "total_before": 17,
+      "orphan_snapshot": {
+        "id": "s-t4nb4a0xvq6bbo63etur",
+        "found": true,
+        "status": "accomplished",
+        "usage": "none",
+        "progress": "100%",
+        "sourceDiskId": "d-t4nb4a0xvq6bbo602qrt",
+        "sourceDiskSize": 5,
+        "sourceDiskType": "system",
+        "creationTime": "2026-11-12T18:55:34Z",
+        "encrypted": false,
+        "instantAccess": true,
+        "category": "standard"
+      },
+      "keep_snapshot": {
+        "id": "s-t4ndh2y00hy5rmrivdmf",
+        "found": true,
+        "status": "accomplished",
+        "usage": "image",
+        "sourceDiskId": "d-t4n2jgarjk9baprkqzo2",
+        "sourceDiskSize": 5,
+        "creationTime": "2026-11-12T21:00:08Z"
+      }
+    },
+    "describe_images_targeted": {
+      "m-t4nb4a0xvq6bbo64avsx": "NOT_FOUND (expected; orphan image deleted 2026-11-12T20:47:23Z per R9 events-driver.ndjson L249)",
+      "m-t4ndh2y00hy5rmrmp2wr": {
+        "found": true,
+        "status": "Available",
+        "name": "runx863-qualified-r1",
+        "size": 5,
+        "imageOwnerAlias": "self",
+        "isSelfShared": "False",
+        "creationTime": "2026-11-12T21:00:08Z",
+        "description": "ECF node image baked from instance i-t4n2jgarjk9baprkqjr4",
+        "identity_matches_r9_evidence": true
+      }
+    },
+    "describe_images_self_census": { "total": 6, "orphan_snapshot_referenced_by_any_image": false },
+    "describe_instances_census": {
+      "total": 1,
+      "only_instance": { "id": "i-t4nd1htrqu17ji83hydq", "status": "Stopped", "type": "ecs.e-c1m2.large" },
+      "orphan_source_instance_i-t4nb4a0xvq6bbo67it1c": "ABSENT (expected)"
+    }
+  },
+  "phase_b_gated_delete": {
+    "exit": 0,
+    "fresh_gate": {
+      "orphan_exists": true,
+      "orphan_usage_none": true,
+      "orphan_status_accomplished": true,
+      "deleted_image_absent": true,
+      "keep_snapshot_intact_usage_image": true,
+      "keep_image_intact_available": true,
+      "decision": "OPEN -> single narrow DeleteSnapshot"
+    },
+    "delete_snapshot": {
+      "action": "DeleteSnapshot",
+      "snapshot_id": "s-t4nb4a0xvq6bbo63etur",
+      "force_used": false,
+      "called_at": "2026-11-13T00:54:17.160Z",
+      "request_id": "01A1D265-BF28-3FAA-876C-4860924E5A50"
+    },
+    "poll_to_not_found": { "first_check_after": "10s", "final_state": "NOT_FOUND", "confirmed_at": "2026-11-13T00:54:27.269Z" },
+    "post_delete_protection_check": {
+      "orphan_snapshot": "NOT_FOUND",
+      "keep_snapshot_s-t4ndh2y00hy5rmrivdmf": { "present": true, "usage": "image" },
+      "keep_image_m-t4ndh2y00hy5rmrmp2wr": { "present": true, "status": "Available" },
+      "remaining_snapshot_count": 16,
+      "delta": "exactly -1 (the single orphan)"
+    }
+  },
+  "cost_attribution": {
+    "campaign": "#632 R9 incremental MCP qualified_build E3 (i863), FIRST build attempt",
+    "operation": "rop-622858f4-aeee-4abb-848b-aa15f6864ba5",
+    "request_key": "r863-qb-33e2207f6f54149d",
+    "builder_lease": "lease-eb4ec764-5b66-46c6-bdde-e5cf9e9b8925",
+    "builder_instance": "i-t4nb4a0xvq6bbo67it1c",
+    "orphan_root_cause": "journal chain wiped by R9 r2 full-deploy rm -rf (operator process error) -> provider image m-t4nb4a0xvq6bbo64avsx deleted as orphan 2026-11-12T20:47:23Z, but its auto-created backing snapshot s-t4nb4a0xvq6bbo63etur was NOT covered by that deletion (Aliyun DeleteImage can retain snapshots)",
+    "lifetime": "2026-11-12T18:55:34Z .. 2026-11-13T00:54:17Z (5h58m43s)",
+    "size_gib": 5,
+    "derived_cost_usd": "~0.0007 (5 GiB x USD 0.0173/GiB-month doc-example unit price x 0.00819 month)",
+    "derived_cost_cny": "~0.005 (upper bound at USD 0.05/GiB-month: ~0.015 CNY)",
+    "bss_billing_api": "NotAuthorized (not re-probed in this lane; reused R9 receipt re-probe of 2026-11-13) - cost is derived, not invoice readback"
+  },
+  "protected_resources_untouched": [
+    "m-t4ndh2y00hy5rmrmp2wr (qualified image, Available before AND after)",
+    "s-t4ndh2y00hy5rmrivdmf (its backing snapshot, usage=image before AND after)",
+    "i-t4nd1htrqu17ji83hydq (Cell, Stopped, not started)"
+  ],
+  "incidents_disclosed": [
+    "scripts/smoke-aliyun.cjs could not run in read-only main worktree (MODULE_NOT_FOUND @alicloud/ecs20140526; deps not installed by policy). Credential presence/prefix was still confirmed (LTAI5t****) and the R9-lane dependency-free RPC V1 helper (_tmp/i637-e3/aliyun.mjs) was used instead - same call path as R9 evidence drivers.",
+    "Phase A summary printed delete_gate=BLOCKED due to a case-sensitivity bug comparing Usage 'None' literal vs API-returned 'none'. The provider fact was unambiguous (usage=none). Phase B re-derived the gate from FRESH readback with case-insensitive comparison and all six gate conditions were true before any mutation. No deletion decision ever relied on cached state."
+  ],
+  "release_verdict": "NOT SIGNED BY BUILDER - handed to a fresh independent Product Reviewer per R10 instruction #4; RELEASE_ELIGIBLE=NO unchanged here",
+  "no_new_cloud_resources": true,
+  "no_e3_rerun": true,
+  "no_force": true
+}

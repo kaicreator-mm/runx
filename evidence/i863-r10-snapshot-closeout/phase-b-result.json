@@ -1,0 +1,25 @@
+{
+ "outcome": "ORPHAN_DELETED_KEEP_INTACT",
+ "gate": {
+  "orphan_exists": true,
+  "orphan_usage_none": true,
+  "orphan_status_accomplished": true,
+  "deleted_image_absent": true,
+  "keep_snapshot_intact": true,
+  "keep_image_intact": true
+ },
+ "poll_final": "NOT_FOUND",
+ "post": {
+  "orphan_snapshot": "NOT_FOUND",
+  "keep_snapshot": {
+   "present": true,
+   "usage": "image"
+  },
+  "keep_image": {
+   "present": true,
+   "status": "Available"
+  },
+  "remaining_snapshot_count": 16
+ },
+ "deleted_at": "2026-11-13T00:54:27.466Z"
+}

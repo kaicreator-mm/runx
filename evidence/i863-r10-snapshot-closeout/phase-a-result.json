@@ -1,0 +1,46 @@
+{
+ "orphan_snapshot": {
+  "id": "s-t4nb4a0xvq6bbo63etur",
+  "name": "Created_from_i-t4nb4a0xvq6bbo67it1c",
+  "status": "accomplished",
+  "usage": "none",
+  "progress": "100%",
+  "sourceDiskId": "d-t4nb4a0xvq6bbo602qrt",
+  "sourceDiskSize": 5,
+  "sourceDiskType": "system",
+  "creationTime": "2026-11-12T18:55:34Z",
+  "retentionDays": null,
+  "encrypted": false,
+  "description": "Created_from_i-t4nb4a0xvq6bbo67it1c"
+ },
+ "keep_snapshot": {
+  "id": "s-t4ndh2y00hy5rmrivdmf",
+  "name": "Created_from_i-t4n2jgarjk9baprkqjr4",
+  "status": "accomplished",
+  "usage": "image",
+  "progress": "100%",
+  "sourceDiskId": "d-t4n2jgarjk9baprkqzo2",
+  "sourceDiskSize": 5,
+  "sourceDiskType": "system",
+  "creationTime": "2026-11-12T21:00:08Z",
+  "retentionDays": null,
+  "encrypted": false,
+  "description": "Created_from_i-t4n2jgarjk9baprkqjr4"
+ },
+ "keep_image": {
+  "id": "m-t4ndh2y00hy5rmrmp2wr",
+  "name": "runx863-qualified-r1",
+  "status": "Available",
+  "size": 5,
+  "imageOwnerAlias": "self",
+  "isSelfShared": "False",
+  "creationTime": "2026-11-12T21:00:08Z",
+  "description": "ECF node image baked from instance i-t4n2jgarjk9baprkqjr4",
+  "platform": "Others Linux",
+  "arch": "x86_64"
+ },
+ "deleted_image_status": "NOT_FOUND(expected)",
+ "self_image_count": 6,
+ "orphan_source_instance": "ABSENT(expected)",
+ "delete_gate": "BLOCKED"
+}

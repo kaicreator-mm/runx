@@ -1,0 +1,8 @@
+[ev] phase-b-begin {"action":"gated DeleteSnapshot of single orphan","target":"s-t4nb4a0xvq6bbo63etur"}
+[ev] phase-b-gate {"gate":{"orphan_exists":true,"orphan_usage_none":true,"orphan_status_accomplished":true,"deleted_image_absent":true,"keep_snapshot_intact":true,"keep_image_intact":true},"orphan_before":{"InstantAccess":true,"Category":"standard","Description":"Created_from_i-t4nb4a0xvq6bbo67it1c","KMSKeyId":"","Encrypted":false,"SnapshotName":"Created_from_i-t4nb4a0xvq6bbo67it1c","SourceDiskId":"d-t4nb4a0xvq6bbo
+[ev] delete-snapshot-called {"target":"s-t4nb4a0xvq6bbo63etur","response":{"RequestId":"01A1D265-BF28-3FAA-876C-4860924E5A50"}}
+[ev] poll-snapshot-gone {"attempt":1,"state":"NOT_FOUND"}
+[ev] poll-final {"target":"s-t4nb4a0xvq6bbo63etur","final_state":"NOT_FOUND"}
+[ev] post-delete-protection-check {"orphan_snapshot":"NOT_FOUND","keep_snapshot":{"present":true,"usage":"image"},"keep_image":{"present":true,"status":"Available"},"remaining_snapshot_count":16}
+[ev] phase-b-end {"outcome":"ORPHAN_DELETED_KEEP_INTACT","deleted_at":"2026-11-13T00:54:27.466Z"}
+PHASE_B_DONE ORPHAN_DELETED_KEEP_INTACT
