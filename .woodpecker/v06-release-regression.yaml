@@ -24,44 +24,20 @@ when:
       - task/v0.6.3-c02-sg-readback-r2
       - task/v0.6.3-linux-regression-reliability-r1
 
-# skip_clone: the explicit sparse `clone` step below IS the clone; without
-# this the builtin plugin-git (partial tree:0) still runs first and pulls the
-# full 36.5MB payload anyway (pipeline #420 ran both).
-skip_clone: true
+# Explicit, bounded single-commit shallow clone for the trusted local backend.
+# Default plugin-git `partial: true` fetches with --filter=tree:0; in
+# Woodpecker #411/#412, fetch itself succeeded but `git reset --hard` then
+# stalled while lazily obtaining missing trees/blobs over unstable GitHub TLS.
+# Fetch required objects during the retried fetch operation instead of inside
+# a hard-to-diagnose, unbounded reset. Preserve TLS verification and auth.
+clone:
+  git:
+    image: docker.io/woodpeckerci/plugin-git
+    settings:
+      partial: false
+      depth: 1
 
 steps:
-  - name: clone
-    # Sparse single-commit clone for the trusted local backend, replacing the
-    # plugin-git clone section (#868): this pipeline consumes packages/ plus
-    # configs only — never the verify/ evidence archive (22.4MB of the
-    # 36.5MB HEAD blob payload) nor docs/. blob:none fetch pulls commit+trees
-    # and the sparse pattern set backfills only included paths' blobs
-    # (~14MB total), shrinking the window that unstable GitHub TLS (pipeline
-    # #412/#414/#415: mid-transfer disconnects, 18-50KB/s trickles) has to
-    # kill. Three fetch retries plus the agents' git low-speed breaker keep
-    # failures fast; the trailing assert fails closed if sparse ever no-ops.
-    # Auth: the agent provisions the workflow netrc (home/.netrc next to the
-    # workspace); CI_NETRC_* env vars are NOT exposed to custom steps (#422)
-    # and #424 showed the provisioning can lag or the tmp layout can differ,
-    # so: wait briefly, fall back to the newest provisioned netrc on this
-    # agent (same forge credential for every workflow), and print the layout
-    # on failure. No netrc rm here — it may belong to a sibling workflow dir.
-    image: /bin/bash
-    commands:
-      - echo "PWD=$PWD"; ls -a "$PWD" 2>/dev/null | head -3; ls -a "$PWD/.." 2>/dev/null | head -5
-      - test -n "$CI_REPO_CLONE_URL" || { echo "CI_REPO_CLONE_URL missing" >&2; exit 1; }
-      - 'NETRC=""; for i in 1 2 3 4 5; do for c in "$PWD/../home/.netrc" $(ls -t /var/lib/woodpecker/tmp/*/home/.netrc 2>/dev/null | head -1); do if [ -f "$c" ]; then NETRC="$c"; break 2; fi; done; sleep 2; done; test -n "$NETRC" || { echo "no workflow netrc found" >&2; exit 1; }'
-      - export HOME="$(dirname "$NETRC")"
-      - git init --object-format sha1 -b "$CI_COMMIT_BRANCH"
-      - git config --global --replace-all safe.directory "$PWD"
-      - git remote add origin "$CI_REPO_CLONE_URL"
-      - mkdir -p .git/info
-      - printf '/*\n!/verify/\n!/docs/\n' > .git/info/sparse-checkout
-      - git config core.sparseCheckout true
-      - 'ok=""; for i in 1 2 3; do if git fetch --no-tags --depth=1 --filter=blob:none origin "$CI_COMMIT_SHA"; then ok=1; break; fi; echo "fetch attempt $i/3 failed, retrying" >&2; sleep 5; done; test -n "$ok"'
-      - git reset --hard "$CI_COMMIT_SHA"
-      - test -f pnpm-workspace.yaml && test -d packages && test ! -e verify && test ! -e docs
-
   - name: node24-linux-full-regression
     # The production agent uses the local backend: `image` is the executable,
     # not an OCI image reference. Node/pnpm versions are pinned below.
