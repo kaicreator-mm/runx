@@ -24,6 +24,11 @@ when:
       - task/v0.6.3-c02-sg-readback-r2
       - task/v0.6.3-linux-regression-reliability-r1
 
+# skip_clone: the explicit sparse `clone` step below IS the clone; without
+# this the builtin plugin-git (partial tree:0) still runs first and pulls the
+# full 36.5MB payload anyway (pipeline #420 ran both).
+skip_clone: true
+
 steps:
   - name: clone
     # Sparse single-commit clone for the trusted local backend, replacing the
