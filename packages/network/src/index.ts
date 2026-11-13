@@ -171,3 +171,11 @@ export type {
 export * from "./v06-ingress-guard.ts";
 export * from "./v06-ingress-provider.ts";
 export * from "./v06-cloudflare-tunnel-adapter.ts";
+
+// v0.6.3 C02 external-managed Cell proxy endpoint readiness probe.
+export { probeCellProxyEndpoint } from "./cell-proxy.ts";
+export type {
+  CellProxyProbeFetcher,
+  CellProxyProbeOptions,
+  CellProxyProbeResult,
+} from "./cell-proxy.ts";

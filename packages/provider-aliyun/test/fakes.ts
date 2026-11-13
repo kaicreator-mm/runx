@@ -119,7 +119,53 @@ export class FakeEcs implements EcsClientLike {
     return this.invoke("createSecurityGroup", params);
   }
   describeSecurityGroupAttribute(params: DescribeSecurityGroupAttributeParams) {
-    return this.invoke("describeSecurityGroupAttribute", params);
+    return this.invoke("describeSecurityGroupAttribute", params).then((response) => {
+      // Legacy tests model a single unpaged page. When production code asks
+      // for bounded pagination, preserve those fixtures as one explicit
+      // terminal page. An own nextToken property (including undefined/null)
+      // means the test is intentionally modeling provider metadata and must
+      // remain untouched so malformed/missing-marker cases still fail closed.
+      if (
+        params.maxResults === undefined ||
+        response == null ||
+        typeof response !== "object" ||
+        Array.isArray(response) ||
+        Object.prototype.hasOwnProperty.call(response, "nextToken")
+      ) {
+        return response;
+      }
+      const raw = response as Record<string, unknown>;
+      if (
+        (Object.prototype.hasOwnProperty.call(raw, "regionId") && raw.regionId !== params.regionId) ||
+        (Object.prototype.hasOwnProperty.call(raw, "securityGroupId") && raw.securityGroupId !== params.securityGroupId) ||
+        (Array.isArray(raw.permissions) && raw.permissions.some((permission) =>
+          permission != null && typeof permission === "object" &&
+          Object.prototype.hasOwnProperty.call(permission, "direction") &&
+          permission.direction !== (params.direction ?? "ingress")))
+      ) {
+        return response;
+      }
+      const permissions = Array.isArray(raw.permissions)
+        ? raw.permissions.map((permission) => {
+            if (
+              permission == null ||
+              typeof permission !== "object" ||
+              Array.isArray(permission) ||
+              Object.prototype.hasOwnProperty.call(permission, "direction")
+            ) {
+              return permission;
+            }
+            return { ...permission, direction: params.direction ?? "ingress" };
+          })
+        : raw.permissions;
+      return {
+        ...raw,
+        regionId: Object.prototype.hasOwnProperty.call(raw, "regionId") ? raw.regionId : params.regionId,
+        securityGroupId: Object.prototype.hasOwnProperty.call(raw, "securityGroupId") ? raw.securityGroupId : params.securityGroupId,
+        nextToken: "",
+        permissions,
+      };
+    });
   }
   authorizeSecurityGroup(params: SecurityGroupRuleParams): Promise<void> {
     return this.invoke("authorizeSecurityGroup", params);

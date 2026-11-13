@@ -68,7 +68,7 @@ describe("LoginGuard bounded concurrency", () => {
           await new Promise((r) => setTimeout(r, 5));
           active -= 1;
         });
-      }),
+      })
     );
     expect(peak).toBeLessThanOrEqual(2);
     expect(peak).toBeGreaterThan(0);
@@ -91,7 +91,7 @@ describe("LoginGuard bounded concurrency", () => {
     // Third call finds the queue full -> immediate typed refusal, no leak.
     await expect(guard.runBounded(async () => "never")).rejects.toMatchObject({
       code: "login_queue_saturated",
-      name: "LoginQueueSaturatedError",
+      name: "LoginQueueSaturatedError"
     });
     expect(guard.queued).toBe(1); // refusal did not consume or add a slot
 
@@ -109,7 +109,7 @@ describe("LoginGuard bounded concurrency", () => {
     await expect(
       guard.runBounded(async () => {
         throw new Error("bad credentials path");
-      }),
+      })
     ).rejects.toThrow("bad credentials path");
     expect(guard.queued).toBe(0);
     await expect(guard.runBounded(async () => "ok")).resolves.toBe("ok");

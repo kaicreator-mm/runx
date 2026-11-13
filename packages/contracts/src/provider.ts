@@ -7,11 +7,12 @@
  */
 import { z } from "zod";
 import { ArchSchema, BillingSchema, ComputeOfferSchema, ComputeRequirementSchema, IsolationSchema } from "./compute.ts";
-import type { ComputeOffer, ComputeRequirement } from "./compute.ts";
+import type { Arch, ComputeOffer, ComputeRequirement } from "./compute.ts";
 import type { AcquireResult, ComputeLease, ObserveResult, ReleaseResult, RenewResult } from "./lease.ts";
 import { NodeImageRevisionRefSchema } from "./runtime.ts";
 import type { NodeImageRevisionRef } from "./runtime.ts";
 import { EgressClassSchema } from "./network.ts";
+import type { CellSecurityGroupPlan } from "./cell-profile.ts";
 
 // ---------------------------------------------------------------------------
 // Launch spec: what the control plane asks a provider to acquire.
@@ -126,15 +127,65 @@ export interface MarketDataProvider {
 export interface Provider extends MarketDataProvider, ProviderLifecycle {}
 
 /**
+ * Optional cloud capability for reconciling a Cell-owned private ingress plan.
+ * It is deliberately separate from ProviderLifecycle: unsupported providers
+ * must be detected explicitly and proxy-enabled Cells must fail closed.
+ */
+export interface CellNetworkReconcileInput {
+  regionId: string;
+  vpcId: string;
+  deployment: string;
+  securityGroupId: string;
+  cellId: string;
+  plan: CellSecurityGroupPlan;
+}
+
+export interface CellNetworkReconcileRule {
+  regionId: string;
+  securityGroupId: string;
+  ipProtocol: string;
+  portRange: string;
+  sourceCidrIp: string;
+  description?: string;
+}
+
+export interface CellNetworkReconcileDiff {
+  readonly marker: string;
+  readonly authorize: readonly CellNetworkReconcileRule[];
+  readonly revoke: readonly CellNetworkReconcileRule[];
+}
+
+export interface CellNetworkProvider {
+  reconcileCellSecurityGroupIngress(input: CellNetworkReconcileInput): Promise<CellNetworkReconcileDiff>;
+}
+
+export function isCellNetworkProvider(value: unknown): value is CellNetworkProvider {
+  return value !== null && typeof value === "object" &&
+    typeof (value as { reconcileCellSecurityGroupIngress?: unknown }).reconcileCellSecurityGroupIngress === "function";
+}
+
+/**
  * Optional provider capability (implemented by aliyun/tencent, discovered via
  * `"createImageFromInstance" in provider`): bake a custom machine image from a
  * RUNNING instance's system disk — admin-initiated node-image builds (AC5).
  * Both clouds make this async: create returns an image id, then poll
  * imageStatus until "available" / "failed" / undefined (unknown/gone).
  */
+export interface ProviderImageDetails {
+  image_id: string;
+  /** Normalized guest OS family; null means the provider did not prove it. */
+  platform: "linux" | "windows" | null;
+  /** Provider-reported guest architecture; null means unknown/unmapped. */
+  arch: Arch | null;
+  /** Provider-reported system image size in GiB; null means unavailable. */
+  system_disk_gib: number | null;
+}
+
 export interface ImageBakingProvider {
   createImageFromInstance(input: { region: string; instanceId: string; name: string }): Promise<{ imageId: string }>;
   imageStatus(input: { region: string; imageId: string }): Promise<"creating" | "available" | "failed" | "unknown">;
+  /** Authoritative provider metadata readback; callers must fail closed on null facts. */
+  imageDetails(input: { region: string; imageId: string }): Promise<ProviderImageDetails | null>;
 }
 
 /**

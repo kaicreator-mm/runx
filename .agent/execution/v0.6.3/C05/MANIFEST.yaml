@@ -1,0 +1,28 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-C05-web-builder-r2
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#654"
+role: builder
+execution_profile: LOCAL_BUILDER
+execution_environment: WEB
+scheduler_origin: WEB
+branch: task/v0.6.3-c05-cell-composition-web-r1
+expected_base_sha: 59fed6f08e95be333d5435ea89c312d9398cc620
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+dispatch_state: READY
+task_pack_ref: https://github.com/kaicreator-mm/runx/blob/59fed6f08e95be333d5435ea89c312d9398cc620/docs/implementation/v0.6.3/TASK-PACKS.md
+frozen_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+required_native_blocked_by: ["#648", "#646"]
+allowed_write_set:
+  - "packages/cli/src/commands/admin.ts"
+  - "packages/cli/src/compose.ts"
+  - "packages/cli/src/cell-compose.ts"
+  - "packages/cli/test/cell-compose.test.ts"
+goal: "Admin, CLI and CP share config authority and secret refs; distinguish acquisition/ready/lease/idle/reconcile/backoff clocks."
+acceptance: "No standalone inert DB overlay; redacted effective configuration; config revision only affects new lease, old snapshots remain releaseable."
+validation: "CLI typecheck and same-config fake two-process negative suite. No unexecuted gate counts as PASS."
+effects: deterministic source/fake tests only; no main/cloud/paid or production operations
+claim_status: NOT_CLAIMED

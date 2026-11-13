@@ -20,6 +20,7 @@ import type {
   ExecutionSpec,
   StorageBackend,
   StorageCredentials,
+  WorkerLaunchPlan,
 } from "@ecf/contracts";
 import { createApi, registerV06CommandRoutes } from "./api.ts";
 import { AgentGateway } from "./agent-gateway.ts";
@@ -36,6 +37,9 @@ import { CatalogService } from "./catalog.ts";
 import type { CatalogRefresher } from "./catalog.ts";
 import { ControlPlaneConfigSchema, NodeImageRegistry, addSeconds, defaultClock } from "./config.ts";
 import type { Clock, ControlPlaneConfig } from "./config.ts";
+import { AgentBootPublisher } from "./agent-boot.ts";
+import { AgentIdentityService } from "./agent-identity.ts";
+import { AgentTaskDispatchBoard } from "./agent-task-dispatch.ts";
 import { EvidenceService } from "./evidence.ts";
 import { JobService } from "./jobs.ts";
 import { LeaseManager } from "./leases.ts";
@@ -60,6 +64,9 @@ import {
 } from "./v06-service-lifecycle.ts";
 import { Sweeper } from "./sweeper.ts";
 import { WoodpeckerService } from "./woodpecker.ts";
+import { NodeImageOperations } from "./node-image-operations.ts";
+import { createWorkerSshBridge } from "./worker-ssh-bridge.ts";
+import type { WorkerSshBridge, WorkerSshBridgeConfig } from "./worker-ssh-bridge.ts";
 
 export interface ControlPlaneDeps {
   /** Offer collection/ranking/stock (implemented by @ecf/spotpick). */
@@ -68,6 +75,8 @@ export interface ControlPlaneDeps {
   leaseEngine: LeaseEngine;
   /** Registered providers; GC-capable ones feed the sweeper (§17.5). */
   providers?: Provider[];
+  /** One trusted CLI-composed factory; never supplied by an HTTP/job caller. */
+  workerLaunchPlanFactory?: (leaseId: string) => WorkerLaunchPlan;
   /** Persistent layer for artifacts/inputs (§9); optional in dev. */
   storage?: StorageBackend;
   clock?: Clock;
@@ -134,6 +143,8 @@ export interface ControlPlaneDeps {
   >;
   /** Privileged in-process Build Host binding, never HTTP/MCP/tenant config. */
   v06QualifiedBuildHost?: V06TrustedBuildHostBinding;
+  /** Heartbeat-process-owned Worker SSH authority and private MCP bridge. */
+  workerSshGateway?: WorkerSshBridgeConfig;
 }
 
 export interface ControlPlane {
@@ -152,6 +163,14 @@ export interface ControlPlane {
   v06IngressCurrentness: ReturnType<typeof createV06IngressCurrentnessReader> | null;
   /** Trusted in-process CP grant API; not auto-exposed via HTTP or MCP. */
   v06SshGrantService: ReturnType<typeof createV06SshGrantService> | null;
+  /** Worker grant authority shared by the private MCP bridge and Gateway UDS. */
+  workerSsh: WorkerSshBridge | null;
+  /** #830 CP Cell boot-manifest publisher + pinned handler staging (null = disabled). */
+  agentBoot: AgentBootPublisher | null;
+  /** #847 P1-B/P1-C: guest identity service (null = routes disabled). */
+  agentIdentity: AgentIdentityService | null;
+  /** #847 P1-C: in-process agent-task dispatch board (null = channel off). */
+  agentTaskDispatch: AgentTaskDispatchBoard | null;
   /** In-process operator-only explicit publish(), never an HTTP/MCP route.
    * Null unless a trusted exact-domain approval and callback are supplied. */
   v06OperatorExposure: ReturnType<typeof createV06OperatorExposurePublisher> | null;
@@ -178,6 +197,8 @@ export interface ControlPlane {
   woodpecker: WoodpeckerService;
   catalog: CatalogService | undefined;
   nodeImages: NodeImageRegistry;
+  /** M03: durable image build operation journal over the same CP Store/UoW. */
+  nodeImageOperations: NodeImageOperations;
   config: ControlPlaneConfig;
   /** Ring buffer of recent background-loop failures (supervisor observability). */
   loopErrors: { loop: string; error: unknown; at: string }[];
@@ -220,6 +241,17 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       );
     }
   }
+  if (deps.workerSshGateway != null && deps.v06DeploymentDomain == null) {
+    throw new EcfError("validation", "Worker SSH bridge requires a trusted v0.6 deployment domain");
+  }
+  if (deps.workerSshGateway != null && deps.v06SshGateway != null && (
+      deps.workerSshGateway.gateway.id !== deps.v06SshGateway.gateway.id ||
+      deps.workerSshGateway.gateway.host_key_fingerprint !== deps.v06SshGateway.gateway.host_key_fingerprint)) {
+    throw new EcfError(
+      "validation",
+      "Worker and Environment SSH lanes must pin the same Gateway identity at the shared UDS",
+    );
+  }
   const clock = deps.clock ?? defaultClock;
   const assertionVerifier =
     config.principalChannel != null && config.principalChannel.secret.length >= 16
@@ -257,6 +289,8 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     throw err;
   }
 
+  // M03: one journal service bound to the exact Store owned by this CP.
+  const nodeImageOperations = new NodeImageOperations({ store, clock, registry: nodeImages });
   const jobs = new JobService({ store, clock, requeueBackoffSeconds: config.requeueBackoffSeconds });
   const pool = new PoolManager({
     store,
@@ -267,10 +301,25 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     stalenessMultiplier: config.poolStalenessMultiplier,
   });
   const evidence = new EvidenceService({ store });
+  // #830: the CP-owned Cell boot-manifest producer. Config-gated (absent =
+  // disabled); the legacy user-data bootstrap path stays fully functional.
+  const agentBoot = config.agentBoot != null
+    ? new AgentBootPublisher({
+        root: config.agentBoot.root,
+        defaultKind: config.agentBoot.defaultKind,
+        clock,
+        ...(config.agentBoot.cellProxyEndpoint != null ? { cellProxyEndpoint: config.agentBoot.cellProxyEndpoint } : {}),
+        ...(config.agentBoot.cellSshEndpoint != null ? { cellSshEndpoint: config.agentBoot.cellSshEndpoint } : {}),
+        ...(config.agentBoot.cpEndpoint != null ? { cpEndpoint: config.agentBoot.cpEndpoint } : {}),
+      })
+    : null;
   const leases = new LeaseManager({
     store,
     engine: deps.leaseEngine,
+    ...(agentBoot != null ? { agentBoot } : {}),
     jobs,
+    providers: deps.providers ?? [],
+    workerLaunchPlanFactory: deps.workerLaunchPlanFactory,
     clock,
     config: {
       deployment: config.deployment,
@@ -364,7 +413,37 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     ? new CatalogService({ store, refresher: deps.catalogRefresher, deployment: config.deployment, clock })
     : undefined;
 
-  const api = createApi({ store, jobs, leases, pool, gateway, evidence, woodpecker, config, catalog, nodeImages });
+  // #847 P1-B: guest identity attestation. Config-gated (absent = routes
+  // absent); tokens are minted with the SAME HMAC + epoch fence the gateway
+  // authenticates, so release/sweeper epoch rolls revoke them implicitly.
+  const agentIdentity = config.agentIdentity != null
+    ? new AgentIdentityService({
+        leases: store,
+        clock,
+        config: config.agentIdentity,
+        issueToken: (agentId, leaseId, epoch) => signAgentToken({ agent_id: agentId, lease_id: leaseId, epoch }, config.agentSecret),
+      })
+    : undefined;
+
+  // #847 P1-C: the in-process agent-task dispatch board. Always composed with
+  // the serving API when identity is configured — the runner side (CLI serve
+  // composition) and the guest channel share this exact instance.
+  const agentTaskDispatch = agentIdentity != null ? new AgentTaskDispatchBoard() : undefined;
+
+  const api = createApi({
+    store,
+    jobs,
+    leases,
+    pool,
+    gateway,
+    evidence,
+    woodpecker,
+    config,
+    catalog,
+    nodeImages,
+    ...(agentIdentity != null ? { agentIdentity } : {}),
+    ...(agentTaskDispatch != null ? { agentTaskDispatch } : {}),
+  });
 
   // W01: the NEW versioned successor lane is not the frozen S0 application
   // action matcher. A missing signer/explicit tenant exposes only typed 503
@@ -707,6 +786,16 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       ...(deps.v06SshGrantFence == null ? {} : { fenceRevokedGrant: deps.v06SshGrantFence }),
     });
   }
+  const workerSsh = deps.workerSshGateway == null ? null : createWorkerSshBridge({
+    domain: deps.v06DeploymentDomain!,
+    store,
+    leases,
+    gatewayHostKeys: gateway,
+    config: deps.workerSshGateway,
+    now: clock,
+    ...(deps.v06SshGateway?.newGrantId == null ? {} : { newGrantId: deps.v06SshGateway.newGrantId }),
+    ...(deps.v06SshGrantFence == null ? {} : { fenceRevokedGrant: deps.v06SshGrantFence }),
+  });
   // CJ7: a qualified trusted operator can EXPLICITLY invoke publish() through
   // the existing CP Store/ENV003 authority; no automatic tunnel/provider
   // side effects at boot and no command surface offered to application clients.
@@ -818,6 +907,10 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     v06CommandService,
     v06IngressCurrentness,
     v06SshGrantService,
+    workerSsh,
+    agentBoot,
+    agentIdentity: agentIdentity ?? null,
+    agentTaskDispatch: agentTaskDispatch ?? null,
     v06OperatorExposure,
     v06OperatorIngress,
     v06IngressGuard,
@@ -826,6 +919,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
     woodpecker,
     catalog,
     nodeImages,
+    nodeImageOperations,
     config,
     loopErrors: errors,
     start(): void {
@@ -850,6 +944,7 @@ export function createControlPlane(rawConfig: unknown, deps: ControlPlaneDeps): 
       // Wait for any in-flight asynchronous bind before tearing down the
       // G01 backing Store. A concurrent listener cannot be orphaned.
       try {
+        await workerSsh?.close();
         const pending = operatorBindPending;
         if (pending != null) {
           try { await pending; }

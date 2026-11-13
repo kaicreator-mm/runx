@@ -1,0 +1,70 @@
+schema: ads/task-pack/v1
+task_id: SUPPORT-M05-CP-GATEWAY
+repository: kaicreator-mm/runx
+version: v0.6.3
+issue: "#807"
+parent_issue: "#631"
+root_outcome: "#660"
+predecessor_support:
+  issue: "#805"
+  pr: "#806"
+  merged_commit: f0d9a7f1fd866eca9753d003d848640e129e2e1f
+integration_target: version/v0.6.3
+exact_base_sha: f0d9a7f1fd866eca9753d003d848640e129e2e1f
+exact_base_tree_sha: 182a03caf1d6a10c1bffc5e791a8673d540621cc
+owner_authority: "Current Owner instruction: continue runx v0.6.3 under ADS #1359 Delivery-First without redundant approval"
+single_writer: true
+execution_profile: LOCAL_BUILDER
+effects: SOURCE_AND_DETERMINISTIC_TESTS_ONLY
+source_outcome: "Production Worker SSH authority path uses the same live heartbeat-serving Control Plane, gateway identity and V06 durable grant/admission service."
+required:
+  - "Expose narrowly authenticated, private loopback or Unix-socket CP-owned Worker SSH authority, never a second independent process-local Host-Key cache."
+  - "MCP worker_ssh_info uses the heartbeat-serving CP's current Worker Lease/Agent/Host-Key state; after CP restart remains UNAVAILABLE until fresh authenticated heartbeat."
+  - "Gateway AuthorizedKeysCommand/UDS admits Worker grants using Worker lease reader; preserve Environment SSH grants and V06 session fences, SO_PEERCRED, InvocationID, watchdog, revocation and permitopen."
+  - "MCP grant issuer and Gateway UDS pin the exact same trusted Gateway ID, Ed25519 host-key fingerprint and approved client key; mismatch is DENIED/UNAVAILABLE."
+  - "No caller-provided target address, port, epoch, host key, principal or gateway identity. Only live private Worker IPv4:22 with no EIP or public port 22."
+  - "Preserve one durable V06 grant store and CAS; no new trust table and no restart-surviving host-key authority."
+  - "Production composition positive + negative tests exercise the actual serve CP, local MCP, Gateway UDS, stale epoch/key, wrong peer, mismatch, CP restart and Environment regression."
+  - "Node >=24 TypeScript syntax/AST preflight before any CI, affected typechecks/test suites, pnpm -r typecheck, one final exact-head independent review and canonical v06-release-regression."
+allowed_changes:
+  - packages/control-plane/src/api.ts
+  - packages/control-plane/src/server.ts
+  - packages/control-plane/src/index.ts
+  - packages/control-plane/src/worker-ssh.ts
+  - packages/control-plane/src/worker-ssh-bridge.ts
+  - packages/control-plane/test/api.test.ts
+  - packages/control-plane/test/worker-ssh.test.ts
+  - packages/control-plane/test/worker-ssh-bridge.test.ts
+  - packages/cli/src/compose.ts
+  - packages/cli/src/commands/serve.ts
+  - packages/cli/src/commands/mcp.ts
+  - packages/cli/src/worker-ssh-gateway.ts
+  - packages/cli/src/worker-ssh-client.ts
+  - packages/cli/test/mcp-command.test.ts
+  - packages/cli/test/v06-ssh-serve-composition.test.ts
+  - packages/cli/test/v06-ssh-trusted-composition.test.ts
+  - packages/cli/test/v06-ssh-peer-bound-admission.test.ts
+  - packages/cli/test/worker-ssh-client.test.ts
+forbidden:
+  - "Original frozen M05 Task Pack, 47-edge root DAG, #805 historical Claim or code outside this support pack."
+  - "Persisted host-key authority, plaintext secrets in logs/receipts or any private SSH key in source, CP, MCP or client result."
+  - "Untrusted publicly exposed CP endpoints, public Worker SSH, arbitrary target forwarding, shell/PTY/agent/X11 forwarding, weakened known_hosts or Gateway peer/session fencing."
+  - "Environment V06 SSH behavior regression, extra durable grant store, weakening tenant/currentness policy, papered-over UNKNOWN/UNAVAILABLE."
+  - "Live cloud/provider/SSH/Gateway/Host effects, paid APIs, main merge, release, tags or production deployment."
+verification:
+  preliminary_version_regression:
+    pipeline: 353
+    state: PENDING_AT_PACK_CREATION
+    commit: f0d9a7f1fd866eca9753d003d848640e129e2e1f
+    requirement: "Read authoritative CI status before source mutation; diagnose genuine failure once and preserve unqualified status."
+  syntax_preflight: MANDATORY_BEFORE_CI
+  full_workspace_typecheck: MANDATORY
+  target_tests: MANDATORY
+  exact_sha_independent_review: MANDATORY
+  final_version_regression: MANDATORY_AFTER_INTEGRATION
+  live_private_ssh_e3: NOT_RUN_UNTIL_SEPARATE_AUTHORIZED_OPERATOR_ENVIRONMENT
+policy:
+  repair: "Builder performs all in-scope fixes and reruns as one continuous unit, no LOCAL_VALIDATION-only handoff."
+  claim: "Create/read back accepted exact-branch Claim before source writes."
+  merge: HOLD_UNTIL_SOURCE_REVIEW_AND_CANONICAL_REGRESSION
+  root_outcome_closure: "Remain open until complete #807 outcome, exact version regression and required gates; no premature #660 closure."

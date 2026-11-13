@@ -24,41 +24,41 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   ApplicationContextUploadResponseSchema,
   ManifestDigestSchema,
-  ManifestMediaTypeSchema,
+  ManifestMediaTypeSchema
 } from "@ecf/contracts";
 import type {
   ApplicationPrincipalSubject,
   BuildBackendCapability,
   BuildRequest,
-  StorageObjectMeta,
+  StorageObjectMeta
 } from "@ecf/contracts";
 import {
   APPLICATION_SUBJECT_BINDING_DOMAIN,
   applicationAssertionProof,
   applicationSubjectBindingInput,
   createApplicationAssertionTransport,
-  resolveApplicationPrincipal,
+  resolveApplicationPrincipal
 } from "../src/application-api.ts";
 import type { ApplicationAuthContext } from "../src/application-api.ts";
 import {
   applicationSubjectBindingInput as gatewaySubjectBindingInput,
   createApplicationGateway,
   createHmacApplicationAssertionVerifier,
-  registerApplicationRoutes,
+  registerApplicationRoutes
 } from "../../control-plane/src/application-gateway.ts";
 import { AllocationManager } from "../../control-plane/src/allocation.ts";
 import type {
   EnvironmentAcquireInput,
   EnvironmentAcquireResult,
   EnvironmentReleaseInput,
-  EnvironmentReleaseResult,
+  EnvironmentReleaseResult
 } from "../../control-plane/src/allocation.ts";
 import { EnvironmentService } from "../../control-plane/src/environments.ts";
 import { RuntimeRevisionService } from "../../control-plane/src/runtime-revisions.ts";
 import type {
   RuntimeManifestVerificationInput,
   RuntimeManifestVerificationResult,
-  RuntimeManifestVerifier,
+  RuntimeManifestVerifier
 } from "../../control-plane/src/runtime-revisions.ts";
 import { SqliteStore } from "../../control-plane/src/store/sqlite.ts";
 
@@ -71,7 +71,7 @@ const CAPABILITY: BuildBackendCapability = {
   backend_version: "0.26.0",
   frontend: "dockerfile.v1",
   secret_references: true,
-  supported_platforms: ["linux/amd64"],
+  supported_platforms: ["linux/amd64"]
 };
 
 const CONTEXT_BYTES = new TextEncoder().encode("admin-subject-binding-context\nFROM node:24\n");
@@ -80,7 +80,7 @@ function uploadBody(): string {
   return JSON.stringify({
     api_version: "0.4.0-api001-r1",
     context_b64: Buffer.from(CONTEXT_BYTES).toString("base64"),
-    dockerfile_path: "Dockerfile",
+    dockerfile_path: "Dockerfile"
   });
 }
 
@@ -123,7 +123,7 @@ describe("API002-SUBJ-1 signer_covers_subject", () => {
       fetchImpl: (async (_url: unknown, init?: { body?: string }) => {
         seen.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
         return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200, headers: { "content-type": "application/json" } });
-      }) as unknown as typeof fetch,
+      }) as unknown as typeof fetch
     });
     const auth = sessionAuth(7, "operator-subj");
     const principal = resolveApplicationPrincipal(auth);
@@ -134,7 +134,7 @@ describe("API002-SUBJ-1 signer_covers_subject", () => {
       query: undefined,
       principal,
       effectiveTenant: TENANT,
-      operationKey: "build:context-upload",
+      operationKey: "build:context-upload"
     });
     expect(seen.length).toBe(1);
     const envelope = seen[0] as {
@@ -146,7 +146,7 @@ describe("API002-SUBJ-1 signer_covers_subject", () => {
     // ...and it diverges from every other subject coverage (incl. none).
     expect(envelope.assertion.proof).not.toBe(applicationAssertionProof(SECRET, envelope.assertion.payload));
     expect(envelope.assertion.proof).not.toBe(
-      applicationAssertionProof(SECRET, envelope.assertion.payload, { kind: "user", subject_id: "999", username: "operator-subj" }),
+      applicationAssertionProof(SECRET, envelope.assertion.payload, { kind: "user", subject_id: "999", username: "operator-subj" })
     );
     // The covered subject is exactly the one riding the envelope.
     expect(envelope.principal.subject).toEqual(principal.subject);
@@ -160,7 +160,7 @@ describe("API002-SUBJ-1 signer_covers_subject", () => {
       fetchImpl: (async (_url: unknown, init?: { body?: string }) => {
         seen.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
         return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200, headers: { "content-type": "application/json" } });
-      }) as unknown as typeof fetch,
+      }) as unknown as typeof fetch
     });
     const principal = resolveApplicationPrincipal({ user: { id: 0, username: "token:ci-subj-bot", role: "operator", tenant: TENANT }, via: "token" });
     expect(principal.subject.kind).toBe("machine");
@@ -171,7 +171,7 @@ describe("API002-SUBJ-1 signer_covers_subject", () => {
       query: undefined,
       principal,
       effectiveTenant: TENANT,
-      operationKey: "build:context-upload",
+      operationKey: "build:context-upload"
     });
     const envelope = seen[0] as {
       assertion: { payload: Parameters<typeof applicationAssertionProof>[1]; proof: string };
@@ -242,7 +242,7 @@ class FakeAllocator {
       release_outcome: null,
       last_error: null,
       created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
     });
     const record = this.store.getAllocation(allocationId);
     if (record == null) throw new Error("fixture allocation missing after claim");
@@ -254,7 +254,7 @@ class FakeAllocator {
     const updated = this.store.updateAllocation(
       input.allocationId,
       { state: "released", release_effect_key: input.effectKey, release_outcome: "RELEASED" },
-      new Date().toISOString(),
+      new Date().toISOString()
     );
     if (updated == null) throw new Error("fixture allocation missing after release");
     return { status: "RELEASED", allocation: updated };
@@ -271,7 +271,7 @@ class FakeBuildBackend {
       platform: request.platform,
       input_fingerprint: `sha256:${request.source.context_hash}`,
       provenance_ref: "evidence/subj-admin-provenance.json",
-      log_ref: "evidence/subj-admin-build.log",
+      log_ref: "evidence/subj-admin-build.log"
     };
   }
 }
@@ -284,9 +284,9 @@ const fakeManifestVerifier: RuntimeManifestVerifier = {
       manifest_digest: DIGEST,
       manifest_media_type: MEDIA,
       platform: "linux/amd64",
-      evidence_ref: "evidence/subj-admin-verify.json",
+      evidence_ref: "evidence/subj-admin-verify.json"
     };
-  },
+  }
 };
 
 interface ReplayStack {
@@ -303,7 +303,7 @@ beforeAll(async () => {
     store: cpStore,
     backend: new FakeBuildBackend(),
     capability: CAPABILITY,
-    verifier: fakeManifestVerifier,
+    verifier: fakeManifestVerifier
   });
   const allocator = new FakeAllocator(cpStore) as unknown as AllocationManager;
   const environments = new EnvironmentService({ store: cpStore, revisions, allocations: allocator });
@@ -314,7 +314,7 @@ beforeAll(async () => {
     environments,
     revisions,
     storage,
-    buildCapability: CAPABILITY,
+    buildCapability: CAPABILITY
   });
   const cpApp: FastifyInstance = Fastify({ logger: false });
   registerApplicationRoutes(cpApp, gateway);
@@ -326,7 +326,7 @@ beforeAll(async () => {
     close: async () => {
       await cpApp.close();
       cpStore.close();
-    },
+    }
   };
 });
 
@@ -349,7 +349,7 @@ async function recordedEnvelope(input: {
     fetchImpl: (async (_url: unknown, init?: { body?: string }) => {
       seen.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return new Response(JSON.stringify({ ok: true, result: {} }), { status: 200, headers: { "content-type": "application/json" } });
-    }) as unknown as typeof fetch,
+    }) as unknown as typeof fetch
   });
   await transport.invoke({
     method: input.method,
@@ -358,7 +358,7 @@ async function recordedEnvelope(input: {
     query: undefined,
     principal: { subject: input.subject, role: "operator", tenant: TENANT },
     effectiveTenant: TENANT,
-    operationKey: input.operationKey,
+    operationKey: input.operationKey
   });
   if (seen.length !== 1) throw new Error("transport did not record exactly one envelope");
   return seen[0] as Record<string, unknown>;
@@ -368,7 +368,7 @@ async function postEnvelope(envelope: unknown): Promise<{ ok: boolean; result?: 
   const response = await fetch(`${stack.cpUrl}/v1/application/invoke`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(envelope),
+    body: JSON.stringify(envelope)
   });
   return (await response.json()) as { ok: boolean; result?: unknown; error?: { code: string; message: string } };
 }
@@ -382,7 +382,7 @@ describe("API002-SUBJ-2 on_the_wire_replay_against_real_cp", () => {
       path: "/api/v1/builds/context",
       body: uploadBody(),
       subject: OPERATOR_SUBJECT,
-      operationKey: "build:context-upload",
+      operationKey: "build:context-upload"
     });
     const putsBefore = stack.storage.putCalls;
     const tampered = structuredClone(envelope) as { principal: { subject: unknown } };
@@ -399,7 +399,7 @@ describe("API002-SUBJ-2 on_the_wire_replay_against_real_cp", () => {
       path: "/api/v1/builds/context",
       body: uploadBody(),
       subject: OPERATOR_SUBJECT,
-      operationKey: "build:context-upload",
+      operationKey: "build:context-upload"
     });
     const putsBefore = stack.storage.putCalls;
     const stripped = structuredClone(envelope) as { principal: { subject?: unknown } };
@@ -416,7 +416,7 @@ describe("API002-SUBJ-2 on_the_wire_replay_against_real_cp", () => {
       path: "/api/v1/builds/context",
       body: uploadBody(),
       subject: OPERATOR_SUBJECT,
-      operationKey: "build:context-upload",
+      operationKey: "build:context-upload"
     });
     const result = await postEnvelope(envelope);
     expect(result.ok, JSON.stringify(result)).toBe(true);
@@ -429,7 +429,7 @@ describe("API002-SUBJ-2 on_the_wire_replay_against_real_cp", () => {
       method: "GET",
       path: "/api/v1/environments",
       subject: OPERATOR_SUBJECT,
-      operationKey: "environment:list",
+      operationKey: "environment:list"
     });
     const tampered = structuredClone(envelope) as { principal: { subject: unknown } };
     tampered.principal.subject = { kind: "machine", subject_id: "token:attacker", credential_name: "attacker" };

@@ -11,13 +11,13 @@ import {
   createReadReportsHandler,
   createReadStorageHandler,
   createReadSummaryHandler,
-  type OperationsReadPorts,
+  type OperationsReadPorts
 } from "../src/routes/read-operations.ts";
 import type { AuthCtx } from "../src/server.ts";
 
 const viewer: AuthCtx = {
   user: {id:1,username:"viewer",role:"viewer",tenant:"tenant-a",disabled:false,created_at:""},
-  csrf:"csrf",via:"session",
+  csrf:"csrf",via:"session"
 };
 const admin: AuthCtx = {...viewer,user:{...viewer.user,role:"admin"}};
 function response() {
@@ -39,7 +39,7 @@ function ports(overrides: Partial<OperationsReadPorts> = {}): OperationsReadPort
     effectiveTenant:()=>viewer.user.tenant,
     listAudit:()=>[],
     page:(_auth,_title,_active,body)=>body,
-    ...overrides,
+    ...overrides
   };
 }
 function body(reply:ReturnType<typeof response>) {
@@ -53,7 +53,7 @@ describe("CQ05C narrow operational/status GET handlers", () => {
     const listAudit=vi.fn(()=>[]);
     const deny=ports({
       requireViewer:()=>undefined,requireAdmin:()=>undefined,
-      listJobs,listLeases,listAudit,reportsDir:()=>{throw Error("filesystem inspection must not start");},
+      listJobs,listLeases,listAudit,reportsDir:()=>{throw Error("filesystem inspection must not start");}
     });
     const req={params:{file:"sample.json"}} as never;
     for(const handler of [
@@ -95,7 +95,7 @@ describe("CQ05C narrow operational/status GET handlers", () => {
     await createReadConsoleObservationsHandler(missing)(req,reply1 as never);
     expect(reply1.status).toHaveBeenCalledWith(503);
     expect(reply1.send).toHaveBeenCalledWith({
-      ok:false,error:{code:"unavailable",message:"deployment-effective tenant is not configured"},
+      ok:false,error:{code:"unavailable",message:"deployment-effective tenant is not configured"}
     });
     expect(listJobs).not.toHaveBeenCalled();
 
@@ -103,7 +103,7 @@ describe("CQ05C narrow operational/status GET handlers", () => {
     await createReadConsoleObservationsHandler(ports({effectiveTenant:()=> "foreign",listJobs}))(req,reply2 as never);
     expect(reply2.status).toHaveBeenCalledWith(403);
     expect(reply2.send).toHaveBeenCalledWith({
-      ok:false,error:{code:"forbidden",message:"deployment tenant mismatch"},
+      ok:false,error:{code:"forbidden",message:"deployment tenant mismatch"}
     });
     expect(listJobs).not.toHaveBeenCalled();
   });
@@ -137,7 +137,7 @@ describe("CQ05C narrow operational/status GET handlers", () => {
     try {
       const reply=response();
       await createReadReportFileHandler(ports({reportsDir:()=>dir}))(
-        {params:{file:"nope.json"}} as never,reply as never,
+        {params:{file:"nope.json"}} as never,reply as never
       );
       expect(reply.status).toHaveBeenCalledWith(404);
       expect(reply.type).toHaveBeenCalledWith("text/html");

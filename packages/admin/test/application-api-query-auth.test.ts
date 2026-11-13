@@ -25,7 +25,7 @@ import {
   ManifestMediaTypeSchema,
   RUNTIME_REVISION_CONTRACT_VERSION,
   RuntimeOwnerSchema,
-  RuntimeRevisionRecordSchema,
+  RuntimeRevisionRecordSchema
 } from "@ecf/contracts";
 import type { BuildBackendCapability, BuildRequest, RuntimeOwner, RuntimeRevisionRecord, Timestamp } from "@ecf/contracts";
 import { createAdminServer } from "../src/server.ts";
@@ -35,7 +35,7 @@ import type { EnvironmentAcquireInput, EnvironmentAcquireResult } from "../../co
 import {
   createApplicationGateway,
   createHmacApplicationAssertionVerifier,
-  registerApplicationRoutes,
+  registerApplicationRoutes
 } from "../../control-plane/src/application-gateway.ts";
 import { EnvironmentService } from "../../control-plane/src/environments.ts";
 import { RuntimeRevisionService } from "../../control-plane/src/runtime-revisions.ts";
@@ -54,7 +54,7 @@ const CAPABILITY: BuildBackendCapability = {
   backend_version: "0.26.0",
   frontend: "dockerfile.v1",
   secret_references: true,
-  supported_platforms: ["linux/amd64"],
+  supported_platforms: ["linux/amd64"]
 };
 
 let seq = 0;
@@ -89,7 +89,7 @@ class FakeAllocator {
       release_outcome: null,
       last_error: null,
       created_at: NOW,
-      updated_at: NOW,
+      updated_at: NOW
     });
     const record = this.store.getAllocation(allocationId);
     if (record == null) throw new Error("fixture allocation missing after claim");
@@ -127,9 +127,9 @@ const fakeVerifier: RuntimeManifestVerifier = {
       manifest_digest: DIGEST,
       manifest_media_type: MEDIA,
       platform: "linux/amd64",
-      evidence_ref: "evidence/query-verify.json",
+      evidence_ref: "evidence/query-verify.json"
     };
-  },
+  }
 };
 
 class FakeBuildBackend {
@@ -142,7 +142,7 @@ class FakeBuildBackend {
       platform: "linux/amd64",
       input_fingerprint: `sha256:${"4".repeat(64)}`,
       provenance_ref: "evidence/query-provenance.json",
-      log_ref: "evidence/query-build.log",
+      log_ref: "evidence/query-build.log"
     };
   }
 }
@@ -169,7 +169,7 @@ function makeRevision(tenant: string): RuntimeRevisionRecord {
     manifest_media_type: MEDIA,
     state: "READY",
     publication: { complete: true, platform_verified: true, verified_at: NOW },
-    created_at: NOW,
+    created_at: NOW
   });
 }
 
@@ -186,7 +186,7 @@ function makeOwner(envId: string, generation: number, ownerId: string, allocatio
     workspace_instance: `ws-${ownerId}`,
     capability_id: "env-cap-query",
     enforcer_id: "enforcer-query",
-    ended_at: null,
+    ended_at: null
   });
 }
 
@@ -213,7 +213,7 @@ function seedReadyEnvironment(store: SqliteStore, owners: Map<string, RuntimeOwn
       current_checkpoint_id: null,
       next_checkpoint_revision: 1,
       active_operation_id: null,
-      deleted_at: null,
+      deleted_at: null
     }),
     operation: EnvironmentOperationSchema.parse({
       op_id: opId,
@@ -228,16 +228,16 @@ function seedReadyEnvironment(store: SqliteStore, owners: Map<string, RuntimeOwn
       pinned_checkpoint_id: null,
       effect_ids: [],
       result: null,
-      error: null,
+      error: null
     }),
     operationToken: `tok-${envId}`,
     consumerReference: {
       tenant: TENANT_A,
       revision_id: revision.revision_id,
       consumer_kind: "environment",
-      consumer_id: envId,
+      consumer_id: envId
     },
-    createdAt: NOW,
+    createdAt: NOW
   });
   if (claim.kind !== "created") throw new Error("fixture create did not converge");
   const allocationId = `pool-${ownerId}`;
@@ -260,13 +260,13 @@ function seedReadyEnvironment(store: SqliteStore, owners: Map<string, RuntimeOwn
     release_outcome: null,
     last_error: null,
     created_at: NOW,
-    updated_at: NOW,
+    updated_at: NOW
   });
   store.recordEnvironmentAllocation({
     fence: { envId, opId: claim.operation.op_id, operationToken: `tok-${envId}`, generation: 1, ownerId, stateVersion: 0 },
     allocationId,
     effectId: `effect-${allocationId}`,
-    updatedAt: NOW,
+    updatedAt: NOW
   });
   store.commitEnvironmentReady({
     fence: { envId, opId: claim.operation.op_id, operationToken: `tok-${envId}`, generation: 1, ownerId: null, stateVersion: 0 },
@@ -275,9 +275,9 @@ function seedReadyEnvironment(store: SqliteStore, owners: Map<string, RuntimeOwn
       revisionId: revision.revision_id,
       actualDigest: DIGEST,
       rootMaterialized: true,
-      enforcerReady: true,
+      enforcerReady: true
     },
-    updatedAt: NOW,
+    updatedAt: NOW
   });
   owners.set(`${envId}:${ownerId}`, owner);
   return envId;
@@ -290,13 +290,13 @@ async function buildStack(): Promise<Stack> {
     backend: new FakeBuildBackend(),
     capability: CAPABILITY,
     verifier: fakeVerifier,
-    now: () => NOW,
+    now: () => NOW
   });
   const environments = new EnvironmentService({
     store: cpStore,
     revisions,
     allocations: new FakeAllocator(cpStore) as unknown as AllocationManager,
-    now: () => NOW,
+    now: () => NOW
   });
   const owners = new Map<string, RuntimeOwner>();
   const gateway = createApplicationGateway({
@@ -306,7 +306,7 @@ async function buildStack(): Promise<Stack> {
     revisions,
     ownerProjection: (input) => owners.get(`${input.env_id}:${input.owner_id}`),
     storage: new MapStorage(),
-    buildCapability: CAPABILITY,
+    buildCapability: CAPABILITY
   });
   const cpApp = Fastify({ logger: false });
   registerApplicationRoutes(cpApp, gateway);
@@ -317,7 +317,7 @@ async function buildStack(): Promise<Stack> {
     dbPath: ":memory:",
     controlPlaneUrl: cpUrl,
     bootstrapPassword: BOOTSTRAP_PW,
-    applicationAssertionSecret: SECRET,
+    applicationAssertionSecret: SECRET
   };
   const admin = createAdminServer(config as AdminServerConfig);
   return {
@@ -330,7 +330,7 @@ async function buildStack(): Promise<Stack> {
       admin.store.close();
       await admin.app.close();
       cpStore.close();
-    },
+    }
   };
 }
 
@@ -361,7 +361,7 @@ async function adminGet(url: string): Promise<{ statusCode: number; json: () => 
   const response = await stack.admin.inject({
     method: "GET",
     url,
-    headers: { cookie: operatorCookie },
+    headers: { cookie: operatorCookie }
   });
   return { statusCode: response.statusCode, json: () => response.json() };
 }

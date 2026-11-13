@@ -15,8 +15,16 @@ import { existsSync, lstatSync, readFileSync, statSync } from "node:fs";
 import type { Stats } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { EcfError, EgressClassSchema, NodeImageRevisionSchema } from "@ecf/contracts";
+import {
+  CellProfileSchema,
+  EcfError,
+  EgressClassSchema,
+  NodeImageRevisionSchema,
+  sanitizeErrorText,
+  type CellProfile,
+} from "@ecf/contracts";
 import { CliV06OperatorConfigSchema } from "./v06-product-config.ts";
+import { AgentBootConfigSchema, AgentIdentityConfigSchema } from "@ecf/control-plane";
 
 // ---------------------------------------------------------------------------
 // Schema
@@ -230,6 +238,27 @@ export const CliConfigSchema = z.object({
   /** WIR001 Q3: environment feature flags (absent = compose with fail-closed admission). */
   environments: CliEnvironmentsSchema.nullish(),
   /**
+   * v0.6.3 C01: one strict effective Cell configuration (AD-1). Absent = no
+   * cell-level config and existing behavior is untouched. Parsed once here
+   * through the contracts CellProfileSchema: unknown fields, camel/snake
+   * drift, loopback gRPC, missing cloud subnet/SG, incompatible topology and
+   * untrusted secret material are rejected fail-closed, never stripped.
+   * Supported legacy woodpecker/network fields migrate deterministically via
+   * migrateLegacyCellConfig.
+   */
+  cell: CellProfileSchema.nullish(),
+  /**
+   * #830 CP Cell boot-manifest producer settings (shared schema with the CP
+   * layer; absent = disabled). Without this field the CLI loader would strip
+   * the block and the serving CP would silently lose the producer.
+   */
+  agentBoot: AgentBootConfigSchema.nullish(),
+  /**
+   * #847 P1-B guest identity trust (shared schema with the CP layer; absent =
+   * disabled). Same whitelist-survival requirement as agentBoot above.
+   */
+  agentIdentity: AgentIdentityConfigSchema.nullish(),
+  /**
    * v0.6 U01 operator-facing safe references only. No tenant selector,
    * filesystem path, provider secret, raw proxy command or Worker endpoint.
    */
@@ -413,7 +442,12 @@ export function loadConfig(
   const merged = deepMerge(deepMerge(fromFile, envOverrides(env)), overrides ?? {});
   const parsed = CliConfigSchema.safeParse(merged);
   if (!parsed.success) {
-    throw new EcfError("validation", `invalid ecf config: ${parsed.error.message}`, parsed.error.issues);
+    // Redacted diagnostics (v0.6.3 C01): the raw zod message can echo received
+    // values, so it is sanitized before it reaches callers, logs or evidence.
+    // Config validation spans many issues at once, so the redaction length
+    // bound is raised well above the provider-error default (300) to keep the
+    // full multi-issue diagnostic intact — truncation must not hide findings.
+    throw new EcfError("validation", `invalid ecf config: ${sanitizeErrorText(parsed.error.message, 4000)}`, parsed.error.issues);
   }
   const config = parsed.data;
 
@@ -650,4 +684,216 @@ export function requireEffectiveTenant(
   const resolution = resolveEffectiveTenant(config, source, opts);
   if (resolution.kind === "unresolved") throw new EcfError("validation", resolution.reason);
   return resolution.tenant;
+}
+
+// ---------------------------------------------------------------------------
+// v0.6.3 C01 (AD-1): effective Cell configuration — explicit legacy migration
+// ---------------------------------------------------------------------------
+
+/** The one effective Cell profile from a loaded config; null when absent. */
+export function cellProfileFromConfig(config: CliConfig): CellProfile | null {
+  return config.cell ?? null;
+}
+
+/** Result of migrating one supported legacy configuration to a Cell profile. */
+export interface LegacyCellMigration {
+  profile: CellProfile;
+  /** Deterministic, redacted migration notes (field mappings, no values). */
+  warnings: string[];
+}
+
+/**
+ * Runtime + identity facts the legacy groups cannot express and therefore
+ * cannot be inferred from: everything secret arrives as a trusted reference.
+ * Cloud providers additionally require the structural topology hints (region
+ * and at least the vSwitch/subnet and security group) — legacy groups never
+ * carried them, so the migration refuses to invent them silently.
+ */
+export interface LegacyCellMigrationHints {
+  cellId: string;
+  provider: "fake" | "aliyun" | "tencent";
+  /** Digest-pinned worker image (legacy configs carry only floating tags). */
+  imageRef: string;
+  grpcEndpoint: string;
+  agentImageRef: string;
+  agentSecretRef: { kind: "env" | "store"; ref: string };
+  /** Structural topology facts (region/zone/vpc/subnet/SG/egress gateway). */
+  topology?: {
+    region?: string;
+    zone?: string;
+    vpcId?: string;
+    vSwitchId?: string;
+    securityGroupId?: string;
+    egressGateway?: string;
+  };
+}
+
+/** Known pre-C01 woodpecker group keys (camelCase legacy surface). */
+const LEGACY_WOODPECKER_KEYS = [
+  "serverUrl",
+  "agentServerUrl",
+  "token",
+  "agentImage",
+  "egressClass",
+  "agentNamePrefix",
+  "controlPlaneUrl",
+  "minAgents",
+  "maxAgents",
+  "idleTimeoutSeconds",
+  "leaseTtlSeconds",
+  "scaleIntervalMs",
+  "agentResources",
+  "env",
+] as const;
+
+/** Keys the migration maps INTO the Cell profile; the rest stay legacy-scoped. */
+const MIGRATED_WOODPECKER_KEYS = [
+  "minAgents",
+  "maxAgents",
+  "idleTimeoutSeconds",
+  "scaleIntervalMs",
+  "leaseTtlSeconds",
+  "egressClass",
+  "agentResources",
+  "env",
+] as const;
+
+/** Known pre-C01 network group keys. */
+const LEGACY_NETWORK_KEYS = ["publicIp"] as const;
+
+function isPlainObjectValue(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function requirePlainGroup(name: string, raw: unknown): Record<string, unknown> {
+  if (raw === undefined) return {};
+  if (!isPlainObjectValue(raw)) {
+    throw new EcfError("validation", `legacy ${name} group must be an object for cell migration`);
+  }
+  return raw;
+}
+
+function rejectUnknownRawKeys(group: string, raw: Record<string, unknown>, known: readonly string[]): void {
+  for (const key of Object.keys(raw)) {
+    if (!known.includes(key)) {
+      throw new EcfError(
+        "validation",
+        `legacy ${group}.${key} is unknown to cell migration; unknown or misaligned fields are rejected, never silently stripped`,
+      );
+    }
+  }
+}
+
+function optionalNumber(group: string, raw: Record<string, unknown>, key: string): number | undefined {
+  const value = raw[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    throw new EcfError("validation", `legacy ${group}.${key} must be a finite number`);
+  }
+  return value;
+}
+
+function optionalString(group: string, raw: Record<string, unknown>, key: string): string | undefined {
+  const value = raw[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") {
+    throw new EcfError("validation", `legacy ${group}.${key} must be a string`);
+  }
+  return value;
+}
+
+/**
+ * Deterministically migrate the SUPPORTED legacy worker/scaling fields — the
+ * pre-C01 `woodpecker` autoscaler group and `network.publicIp` — into one
+ * strict effective CellProfile (AD-1: "explicitly migrates supported legacy
+ * fields and rejects unknown/misaligned fields rather than silently
+ * stripping them").
+ *
+ * Explicit, never silent: callers opt in by placing the returned profile
+ * under `cell` in their config. The legacy groups keep working unchanged;
+ * this function reads the RAW (pre-strip) groups, because the lenient legacy
+ * zod schemas would silently drop exactly the misaligned keys the migration
+ * must reject. The camel twin of the legacy snake key (`memoryGib` inside
+ * `agentResources`) is camel/snake drift and fails; supply `memory_gib` to
+ * the legacy group and the migration maps it deterministically. Identical
+ * inputs always yield identical profiles and warnings — no ambient state.
+ */
+export function migrateLegacyCellConfig(
+  legacy: { woodpecker?: unknown; network?: unknown },
+  hints: LegacyCellMigrationHints,
+): LegacyCellMigration {
+  const woodpecker = requirePlainGroup("woodpecker", legacy.woodpecker);
+  const network = requirePlainGroup("network", legacy.network);
+  rejectUnknownRawKeys("woodpecker", woodpecker, LEGACY_WOODPECKER_KEYS);
+  rejectUnknownRawKeys("network", network, LEGACY_NETWORK_KEYS);
+
+  const agentResourcesRaw = requirePlainGroup("woodpecker.agentResources", woodpecker.agentResources);
+  // Camel-twin drift check BEFORE the unknown-key rejection so the drift gets
+  // its precise diagnostic instead of the generic unknown-field one.
+  if (agentResourcesRaw.memoryGib !== undefined) {
+    throw new EcfError(
+      "validation",
+      "camel/snake drift: agentResources.memoryGib is the camel twin of the legacy memory_gib key; " +
+        "supply memory_gib to the legacy group (the migration maps it) or configure the strict cell group directly",
+    );
+  }
+  rejectUnknownRawKeys("woodpecker.agentResources", agentResourcesRaw, ["cpu", "memory_gib"]);
+  const resources: Record<string, unknown> = {};
+  const cpu = optionalNumber("woodpecker.agentResources", agentResourcesRaw, "cpu");
+  if (cpu !== undefined) resources.cpuCount = cpu;
+  const memoryGib = optionalNumber("woodpecker.agentResources", agentResourcesRaw, "memory_gib");
+  if (memoryGib !== undefined) resources.memoryGib = memoryGib;
+
+  const envRaw = woodpecker.env;
+  if (envRaw !== undefined && !isPlainObjectValue(envRaw)) {
+    throw new EcfError("validation", "legacy woodpecker.env must be an object of string values");
+  }
+
+  const scaling: Record<string, unknown> = {};
+  for (const key of ["minAgents", "maxAgents", "idleTimeoutSeconds", "scaleIntervalMs", "leaseTtlSeconds"] as const) {
+    const value = optionalNumber("woodpecker", woodpecker, key);
+    if (value !== undefined) scaling[key] = value;
+  }
+
+  const topology: Record<string, unknown> = { ...hints.topology };
+  const egressClass = optionalString("woodpecker", woodpecker, "egressClass");
+  if (egressClass !== undefined) topology.egressClass = egressClass;
+  const publicIp = network.publicIp;
+  if (publicIp !== undefined) {
+    if (typeof publicIp !== "boolean") {
+      throw new EcfError("validation", "legacy network.publicIp must be a boolean");
+    }
+    topology.publicIp = publicIp;
+  }
+
+  const warnings: string[] = [];
+  for (const key of MIGRATED_WOODPECKER_KEYS) {
+    if (key === "agentResources" ? Object.keys(agentResourcesRaw).length > 0 : woodpecker[key] !== undefined) {
+      warnings.push(`migrated legacy woodpecker.${key} into the cell profile`);
+    }
+  }
+  if (network.publicIp !== undefined) warnings.push("migrated legacy network.publicIp into the cell topology");
+
+  const candidate = {
+    cellId: hints.cellId,
+    provider: hints.provider,
+    topology,
+    workers: { imageRef: hints.imageRef, ...(Object.keys(resources).length > 0 ? { resources } : {}) },
+    runtime: {
+      grpcEndpoint: hints.grpcEndpoint,
+      agentImageRef: hints.agentImageRef,
+      agentSecretRef: hints.agentSecretRef,
+    },
+    ...(Object.keys(scaling).length > 0 ? { scaling } : {}),
+    env: envRaw ?? {},
+  };
+  const parsed = CellProfileSchema.safeParse(candidate);
+  if (!parsed.success) {
+    throw new EcfError(
+      "validation",
+      `legacy cell migration produced an invalid profile: ${sanitizeErrorText(parsed.error.message)}`,
+      parsed.error.issues,
+    );
+  }
+  return { profile: parsed.data, warnings };
 }

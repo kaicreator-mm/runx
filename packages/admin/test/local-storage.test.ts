@@ -43,7 +43,7 @@ describe("CQ07A bounded asynchronous local storage scanner", () => {
     expect(result.state).toBe("complete");
     expect(result.totals).toMatchObject({
       totalBytes:7,jobDirs:1,
-      byKind:{artifacts:{files:1,bytes:4},logs:{files:1,bytes:2},evidence:{files:1,bytes:1}},
+      byKind:{artifacts:{files:1,bytes:4},logs:{files:1,bytes:2},evidence:{files:1,bytes:1}}
     });
   });
 
@@ -98,7 +98,7 @@ describe("CQ07A bounded asynchronous local storage scanner", () => {
     const ctx={
       requireAdmin:()=>auth,
       storageRoot:()=>"/does-not-exist-cq07a-admin",
-      page:(_auth:unknown,_title:string,_active:string,body:string)=>body,
+      page:(_auth:unknown,_title:string,_active:string,body:string)=>body
     } as unknown as OperationsReadPorts;
     await createReadStorageHandler(ctx)({} as never,reply as never);
     const html=String(reply.send.mock.calls[0]?.[0]);

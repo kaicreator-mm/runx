@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   projectReadOutcome, redactCredentialMaterial, redactSecretMaterial,
-  transportErrorCode, sensitiveJoinByTenant, projectJobSummary,
+  transportErrorCode, sensitiveJoinByTenant, projectJobSummary
 } from "../src/ui/console-observations.ts";
 import { projectReadOutcome as projectFromCore, sensitiveJoinByTenant as joinFromCore } from "../src/ui/observations/core.ts";
 import { redactSecretMaterial as redactFromModule, transportErrorCode as codeFromModule } from "../src/ui/observations/redaction.ts";
@@ -14,7 +14,7 @@ function one(tenant: string|null, value: unknown) {
   return projectReadOutcome({
     objectId:"job-1",ownerDomain:"job_summary",source:"control-plane:/v1/jobs",tenant,
     outcome:{kind:"ok" as const,value,observedAt:"2026-10-20T11:59:59.000Z"},
-    freshness:{now,maxAgeSeconds:60},
+    freshness:{now,maxAgeSeconds:60}
   });
 }
 describe("CQ06A pure output module extraction", () => {
@@ -31,7 +31,7 @@ describe("CQ06A pure output module extraction", () => {
       "Authorization: Bearer abc123456789": "content",
       api_key:"secret456789",
       nested:{"token=abc123456789": "untouched",header:"Bearer abc123456789"},
-      url:"https://user:pass@example.com?token=abc123456789",
+      url:"https://user:pass@example.com?token=abc123456789"
     };
     const projected=one("tenant=secret12345678",input);
     const json=JSON.stringify(projected);

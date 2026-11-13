@@ -6,7 +6,7 @@ import type { AuthCtx } from "../src/server.ts";
 const own: AuthCtx = {
   user: { id: 1, username: "viewer", role: "viewer", tenant: "tenant-one", disabled: false, created_at: "" },
   csrf: "csrf1",
-  via: "session",
+  via: "session"
 };
 describe("CQ05B workload read handler", () => {
   it("rejects unauthenticated request with zero upstream CP calls", async () => {
@@ -14,7 +14,7 @@ describe("CQ05B workload read handler", () => {
     const handler=createReadJobsHandler(
       {listJobs},
       {requireViewer:()=>undefined,tenantFilter:()=>own.user.tenant,canOperate:()=>false},
-      {page:()=>"",csrfField:()=>"",cpError:String},
+      {page:()=>"",csrfField:()=>"",cpError:String}
     );
     const reply={type:vi.fn().mockReturnThis(),send:vi.fn().mockReturnThis()};
     await handler({query:{state:"Running"}} as never,reply as never);
@@ -25,12 +25,12 @@ describe("CQ05B workload read handler", () => {
   it("passes only authenticated tenant to source and keeps HTML escaping/filters", async () => {
     const listJobs=vi.fn(async () => ({jobs:[{
       job_id:"job-1",state:"Running",created_at:"2026-10-20T00:00:00.000Z",
-      spec:{job:{idempotency_key:"<script>" }},result:null,
+      spec:{job:{idempotency_key:"<script>" }},result:null
     }]}));
     const handler=createReadJobsHandler(
       {listJobs},
       {requireViewer:()=>own,tenantFilter:()=>own.user.tenant,canOperate:()=>false},
-      {page:(_auth,_title,_active,html)=>html,csrfField:()=>"<CSRF>",cpError:String},
+      {page:(_auth,_title,_active,html)=>html,csrfField:()=>"<CSRF>",cpError:String}
     );
     const reply={type:vi.fn().mockReturnThis(),send:vi.fn().mockReturnThis()};
     await handler({query:{tenant:"foreign",state:"Running"}} as never,reply as never);
@@ -55,7 +55,7 @@ describe("CQ05B workload read handler", () => {
       leaseCost:()=>({hourly:null,total:0,currency:"CNY",hours:0}),
       sshAccessAvailable:()=>false,webSshAvailable:()=>false,
       providers:()=>[],submitDefaults:()=>({provider:"",regions:[]}),errFlash:()=>"",
-      page403:()=>"<forbidden>",estimatedCost:()=>null,jobSteps:()=>"",
+      page403:()=>"<forbidden>",estimatedCost:()=>null,jobSteps:()=>""
     });
     const reply={status:vi.fn().mockReturnThis(),type:vi.fn().mockReturnThis(),send:vi.fn().mockReturnThis()};
     await handler({params:{id:"job-foreign"}} as never,reply as never);
@@ -96,7 +96,7 @@ describe("CQ05B workload read handler", () => {
       errFlash: () => "",
       page403: () => "forbidden",
       estimatedCost: () => null,
-      jobSteps: () => "",
+      jobSteps: () => ""
     };
     const newJob = createReadNewJobHandler(ctx);
     const leases = createReadLeasesHandler(ctx);
@@ -126,7 +126,7 @@ describe("CQ05B workload read handler", () => {
 describe("T06 F-G02 bounded job log reads", () => {
   const job = {
     job_id: "job-logs", state: "Running", created_at: "2026-10-20T00:00:00.000Z",
-    spec: { job: { tenant: "tenant-one", idempotency_key: "k" } },
+    spec: { job: { tenant: "tenant-one", idempotency_key: "k" } }
   };
   function detailCtx(getJobLogs: ReturnType<typeof vi.fn>) {
     return {
@@ -142,7 +142,7 @@ describe("T06 F-G02 bounded job log reads", () => {
       sshAccessAvailable: () => false, webSshAvailable: () => false,
       providers: () => [], submitDefaults: () => ({ provider: "", regions: [] }),
       errFlash: () => "", page403: () => "<forbidden>", estimatedCost: () => null,
-      jobSteps: () => "",
+      jobSteps: () => ""
     };
   }
   const reply = () => ({ status: vi.fn().mockReturnThis(), type: vi.fn().mockReturnThis(), send: vi.fn().mockReturnThis() });
@@ -150,7 +150,7 @@ describe("T06 F-G02 bounded job log reads", () => {
   it("first window fetches from the beginning (cursor omitted, seq 0 included) with the server-fixed limit", async () => {
     const { createReadJobDetailHandler, JOB_LOG_PAGE_LIMIT } = await import("../src/routes/read-workloads.ts");
     const getJobLogs = vi.fn(async () => ({
-      logs: Array.from({ length: JOB_LOG_PAGE_LIMIT }, (_, i) => ({ seq: i, stream: "stdout", text: `l${i}`, at: "2026-10-20T00:00:01Z" })),
+      logs: Array.from({ length: JOB_LOG_PAGE_LIMIT }, (_, i) => ({ seq: i, stream: "stdout", text: `l${i}`, at: "2026-10-20T00:00:01Z" }))
     }));
     const handler = createReadJobDetailHandler(detailCtx(getJobLogs) as never);
     await handler({ params: { id: "job-logs" }, query: {} } as never, reply() as never);
@@ -188,7 +188,7 @@ describe("T06 F-G02 bounded job log reads", () => {
   it("renders the incremental follow cursor and history pager links", async () => {
     const { createReadJobDetailHandler, JOB_LOG_PAGE_LIMIT } = await import("../src/routes/read-workloads.ts");
     const fullPage = Array.from({ length: JOB_LOG_PAGE_LIMIT }, (_, i) => ({
-      seq: i + 7, stream: "stdout", text: `l${i}`, at: "2026-10-20T00:00:01Z",
+      seq: i + 7, stream: "stdout", text: `l${i}`, at: "2026-10-20T00:00:01Z"
     }));
     const getJobLogs = vi.fn(async () => ({ logs: fullPage }));
     const handler = createReadJobDetailHandler(detailCtx(getJobLogs) as never);
@@ -215,7 +215,7 @@ describe("T06 F-G02 bounded job log reads", () => {
   it("older window deep in history links after_seq = cursor - limit (boundary preserved)", async () => {
     const { createReadJobDetailHandler, JOB_LOG_PAGE_LIMIT } = await import("../src/routes/read-workloads.ts");
     const fullPage = Array.from({ length: JOB_LOG_PAGE_LIMIT }, (_, i) => ({
-      seq: i + 251, stream: "stdout", text: `l${i}`, at: "2026-10-20T00:00:01Z",
+      seq: i + 251, stream: "stdout", text: `l${i}`, at: "2026-10-20T00:00:01Z"
     }));
     const getJobLogs = vi.fn(async () => ({ logs: fullPage }));
     const handler = createReadJobDetailHandler(detailCtx(getJobLogs) as never);
@@ -244,7 +244,7 @@ describe("T06 F-G02 bounded job log reads", () => {
     // 550 entries with JOB_LOG_PAGE_LIMIT=200 => windows [0..199][200..399][400..549].
     const TOTAL = 550;
     const all = Array.from({ length: TOTAL }, (_, seq) => ({
-      seq, stream: "stdout", text: `line-${seq}`, at: "2026-10-20T00:00:01Z",
+      seq, stream: "stdout", text: `line-${seq}`, at: "2026-10-20T00:00:01Z"
     }));
     // CP-accurate backing store: the wire contract `seq > after_seq`, capped
     // at the page limit, ascending (predicate pinned at HTTP level by the

@@ -19,48 +19,6 @@ export const registerIamRoutes: AdminRouteRegistrar = (app, ctx) => {
 
   // ---- users (admin only) -----------------------------------------------------
 
-  app.get("/users", async (req, reply) => {
-    const auth = requireRole("admin")(req, reply);
-    if (!auth) return reply;
-    const q = req.query as Record<string, string>;
-    // S01 (#275 F293-03): the listing is pinned to the deployment-effective
-    // tenant — foreign-tenant user rows (usernames/roles/metadata) never render
-    // for any admin principal, and the pins for foreign users in the round-1
-    // mutation guards keep the no-existence-oracle property (one shared deny).
-    const tenant = tenantFilter(auth);
-    const rows = store.listUsers()
-      .filter((u) => u.tenant === tenant)
-      .map((u) => [
-      `<span class="mono">${esc(u.username)}</span>`,
-      pill(u.role),
-      esc(u.tenant),
-      esc(String(u.created_at).slice(0, 10)),
-      u.disabled ? pill("disabled") : pill("active"),
-      u.username !== auth.user.username
-        ? `<form method="post" action="/users/${escAttr(u.username)}/${u.disabled ? "enable" : "disable"}" class="inline">${csrfField(auth)}<button class="${u.disabled ? "" : "danger"}" type="submit">${u.disabled ? "启用" : "禁用"}</button></form>
-           <form method="post" action="/users/${escAttr(u.username)}/password" class="inline">${csrfField(auth)}<input name="password" type="password" placeholder="新密码" required minlength="8" style="width:110px"><button class="ghost" type="submit">重置密码</button></form>`
-        : `<span class="muted">（当前账号）</span>`,
-    ]);
-    return reply.type("text/html").send(
-      page(
-        auth,
-        "用户",
-        "users",
-        `<h1>用户管理</h1>${flash("err", q.err)}${flash("ok", q.ok)}
-        ${table(["用户名", "角色", "租户", "创建", "状态", "操作"], rows)}
-        <h2>新建用户</h2>
-        <form method="post" action="/users" class="form-row">
-          ${csrfField(auth)}
-          <input name="username" placeholder="用户名" required>
-          <input name="password" placeholder="初始密码" type="password" required minlength="8">
-          <select name="role">${["viewer", "operator", "admin"].map((r) => `<option value="${r}">${r}</option>`).join("")}</select>
-          <input name="tenant" placeholder="租户 (default)" value="${escAttr(auth.user.tenant)}">
-          <button type="submit">创建</button>
-        </form>`,
-      ),
-    );
-  });
-
   app.post("/users", async (req, reply) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;
@@ -115,28 +73,6 @@ export const registerIamRoutes: AdminRouteRegistrar = (app, ctx) => {
 
   // ---- own account (any role) -------------------------------------------------
 
-  app.get("/account", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    const q = req.query as Record<string, string>;
-    return reply.type("text/html").send(
-      page(
-        auth,
-        "我的账号",
-        "",
-        `<h1>我的账号</h1>${flash("err", q.err)}${flash("ok", q.ok)}
-        <p>用户 <code class="k">${esc(auth.user.username)}</code> · 角色 <code class="k">${esc(auth.user.role)}</code> · 租户 <code class="k">${esc(auth.user.tenant)}</code></p>
-        <h2>修改密码</h2>
-        <form method="post" action="/account/password" class="form-row">
-          ${csrfField(auth)}
-          <input name="old_password" type="password" placeholder="当前密码" required>
-          <input name="new_password" type="password" placeholder="新密码（至少 8 位）" required minlength="8">
-          <button type="submit">修改</button>
-        </form>`,
-      ),
-    );
-  });
-
   app.post("/account/password", async (req, reply) => {
     const auth = requireRole("viewer")(req, reply);
     if (!auth) return reply;
@@ -152,12 +88,6 @@ export const registerIamRoutes: AdminRouteRegistrar = (app, ctx) => {
   });
 
   // ---- api tokens --------------------------------------------------------------
-
-  app.get("/tokens", async (req, reply) => {
-    const auth = requireRole("operator")(req, reply);
-    if (!auth) return reply;
-    return reply.type("text/html").send(page(auth, "API 令牌", "tokens", tokensPageBody(store, auth, tenantFilter, csrfField)));
-  });
 
   app.post("/tokens", async (req, reply) => {
     const auth = requireRole("operator")(req, reply);

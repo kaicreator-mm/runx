@@ -1,0 +1,25 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-P00-web-builder-r1
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#645"
+issue: "#645"
+role: builder
+execution_profile: LOCAL_BUILDER
+execution_environment: WEB
+scheduler_origin: WEB
+branch: task/v0.6.3-p00-ci-applicability-r1
+expected_base_sha: 100dcf44a126669f92ba744a8e90a7cec92165cb
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+dispatch_state: READY
+task_pack_ref: https://github.com/kaicreator-mm/runx/blob/100dcf44a126669f92ba744a8e90a7cec92165cb/docs/implementation/v0.6.3/TASK-PACKS.md
+frozen_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+required_native_blocked_by: []
+allowed_write_set:
+  - .woodpecker/v06-release-regression.yaml
+  - docs/implementation/v0.6.3/BASELINE-CI.md
+review_policy: recommended
+validation: [CI branch filter and shell guard exact-preservation, Woodpecker current SHA result, prior #121/#122 clone exit 128 evidence]
+effects: no cloud, no production configuration, no GitHub Actions, version branch PR only

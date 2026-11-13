@@ -355,3 +355,85 @@ describe("AgentLoop stop()", () => {
 // Type-level guard: scripted responses must satisfy the contract schema shape.
 const _scriptShape: HeartbeatResponse = makeResponse({ directives: ["drain"] });
 void _scriptShape;
+
+// ---------------------------------------------------------------------------
+// M05 SUPPORT-M05-SSH: worker SSH host-key heartbeat reporting
+// ---------------------------------------------------------------------------
+
+describe("AgentLoop worker SSH host-key reporting (M05)", () => {
+  function makeEd25519PublicKeyLine(seed: number): string {
+    const point = Buffer.alloc(32, seed);
+    const blob = Buffer.concat([
+      Buffer.from([0, 0, 0, 11]),
+      Buffer.from("ssh-ed25519", "utf8"),
+      Buffer.from([0, 0, 0, 32]),
+      point,
+    ]);
+    return `ssh-ed25519 ${blob.toString("base64")}`;
+  }
+  const KEY = makeEd25519PublicKeyLine(0x31);
+
+  function makeRigWithHostKey(reader: { read(): Promise<string | null> }): Rig {
+    const client = new FakeControlPlaneClient();
+    const runner = new FakeRunner();
+    runner.autoComplete = true;
+    const exitFn = vi.fn<(code: number) => void>();
+    const reaper = new LocalReaper({
+      missedHeartbeatLimit: 6,
+      clock: { now: () => Date.now() },
+      exitFn,
+      warn: () => {},
+      setIntervalFn: () => 0 as unknown as ReturnType<typeof setInterval>,
+      clearIntervalFn: () => {},
+    });
+    const config = makeConfig({
+      heartbeat_interval_seconds: 5,
+      heartbeat_jitter_seconds: 1,
+    });
+    const loop = new AgentLoop(client, runner, reaper, config, {
+      random: () => 0,
+      exitFn,
+      resources: () => RESOURCES,
+      warn: () => {},
+      sshHostKey: reader,
+    });
+    return { client, runner, reaper, loop, exitFn, config };
+  }
+
+  it("reports the runtime public host key on every heartbeat", async () => {
+    let reads = 0;
+    const rig = makeRigWithHostKey({ read: async () => { reads += 1; return KEY; } });
+    await rig.loop.start();
+    expect(rig.client.heartbeats[0]?.worker_ssh_host_key).toBe(KEY);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(rig.client.heartbeats[1]?.worker_ssh_host_key).toBe(KEY);
+    expect(reads).toBeGreaterThanOrEqual(2); // fresh read per beat
+    await rig.loop.stop();
+    expect(rig.client.heartbeats.at(-1)?.worker_ssh_host_key).toBe(KEY);
+  });
+
+  it("omits the field when the key cannot be read, and starts reporting once sshd generates it", async () => {
+    let key: string | null = null; // sshd has not generated its host key yet
+    const rig = makeRigWithHostKey({ read: async () => key });
+    await rig.loop.start();
+    expect(rig.client.heartbeats[0]?.worker_ssh_host_key).toBeUndefined();
+    key = KEY; // runtime generation happens after boot
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(rig.client.heartbeats[1]?.worker_ssh_host_key).toBe(KEY);
+    await rig.loop.stop();
+  });
+
+  it("an unreadable/throwing reader never fails the heartbeat", async () => {
+    const rig = makeRigWithHostKey({ read: async () => { throw new Error("fs fault"); } });
+    await rig.loop.start();
+    expect(rig.client.heartbeats[0]?.worker_ssh_host_key).toBeUndefined();
+    await rig.loop.stop();
+  });
+
+  it("a loop without the composed reader keeps the field omitted (legacy behavior)", async () => {
+    const rig = makeRig();
+    await rig.loop.start();
+    expect(rig.client.heartbeats[0]?.worker_ssh_host_key).toBeUndefined();
+    await rig.loop.stop();
+  });
+});

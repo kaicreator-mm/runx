@@ -12,9 +12,13 @@ import {
   canAutoRetry,
   canTransitionJob,
   canTransitionLease,
+  bindWorkerSshToLaunchPlan,
   leaseAcquireToken,
   newId,
   releaseSucceeded,
+  isCellNetworkProvider,
+  stableStringify,
+  validateWorkerSshPublicKey,
 } from "@ecf/contracts";
 import type {
   AcquireResult,
@@ -30,12 +34,16 @@ import type {
   ReleaseResult,
   ResourceClass,
   Timestamp,
+  Provider,
+  WorkerLaunchPlan,
 } from "@ecf/contracts";
 import { addSeconds, defaultClock, secondsBetween } from "./config.ts";
 import type { Clock } from "./config.ts";
 import { committedAcquireResourceId, isDefinitiveAcquireError } from "./acquire-recovery.ts";
+import type { AgentBootPublisher } from "./agent-boot.ts";
 import type { JobService } from "./jobs.ts";
 import type { LeaseFilter, LeaseRecord, Store } from "./store/sqlite.ts";
+import { compileCellProxyLaunchPlanFromWorkerPlan, parseWorkerLaunchPlanSnapshot } from "./cell-network.ts";
 
 export interface CreateLeaseInput {
   provider: string;
@@ -55,6 +63,23 @@ export interface CreateLeaseInput {
   resource_id?: string | null;
   /** What the lease serves: "job" (default) or "woodpecker" agent (§14). */
   purpose?: string;
+  /**
+   * M05: optional per-worker SSH admission key. Caller-supplied PUBLIC key
+   * line already validated by WorkerOperations; it is bound into the
+   * immutable persisted WorkerLaunchPlan (with a recomputed plan revision)
+   * BEFORE any provider call, so retries replay the same snapshot.
+   */
+  ssh?: { authorized_key: string };
+}
+
+function freezeWorkerLaunchPlan<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const nested of Object.values(value as unknown as Record<string, unknown>)) {
+      freezeWorkerLaunchPlan(nested);
+    }
+    Object.freeze(value);
+  }
+  return value;
 }
 
 export interface LeaseManagerConfig {
@@ -68,8 +93,12 @@ export interface LeaseManagerDeps {
   store: Store;
   engine: LeaseEngine;
   jobs?: JobService;
+  providers?: readonly Provider[];
+  workerLaunchPlanFactory?: (leaseId: string) => WorkerLaunchPlan;
   clock?: Clock;
   config: LeaseManagerConfig;
+  /** #830: publish the Cell agent-boot manifest once the provider id is Bound. */
+  agentBoot?: AgentBootPublisher;
 }
 
 export interface RenewSummary {
@@ -90,15 +119,34 @@ export class LeaseManager {
   private readonly store: Store;
   private readonly engine: LeaseEngine;
   private readonly jobs: JobService | undefined;
+  private readonly providers: readonly Provider[];
+  private readonly workerLaunchPlanFactory: ((leaseId: string) => WorkerLaunchPlan) | undefined;
   private readonly clock: Clock;
   private readonly config: LeaseManagerConfig;
+  private readonly agentBoot: AgentBootPublisher | undefined;
 
   constructor(deps: LeaseManagerDeps) {
     this.store = deps.store;
     this.engine = deps.engine;
     this.jobs = deps.jobs;
+    this.providers = deps.providers ?? [];
+    this.workerLaunchPlanFactory = deps.workerLaunchPlanFactory;
     this.clock = deps.clock ?? defaultClock;
     this.config = deps.config;
+    this.agentBoot = deps.agentBoot;
+  }
+
+  /**
+   * Read-only preview of the trusted effective Cell plan for admission.
+   * The placeholder identity is never persisted or used for provider effects;
+   * createWriteAhead() builds a fresh immutable plan bound to the real lease id.
+   */
+  previewWorkerLaunchPlan(): WorkerLaunchPlan | null {
+    if (this.workerLaunchPlanFactory == null) return null;
+    const previewLeaseId = "lease-worker-preview";
+    return freezeWorkerLaunchPlan(
+      parseWorkerLaunchPlanSnapshot(this.workerLaunchPlanFactory(previewLeaseId), previewLeaseId),
+    );
   }
 
   /**
@@ -110,6 +158,46 @@ export class LeaseManager {
     const now = this.clock();
     const ttl = input.ttl_seconds ?? this.config.leaseTtlSeconds ?? 3_600;
     const leaseId = newId("lease");
+    // Woodpecker workers also consume the immutable Cell bootstrap snapshot.
+    // Fixed-pool leases persist it for trusted worker env only; they do not call
+    // LeaseManager.acquire and therefore never enter provider SG reconciliation.
+    let workerLaunchPlan = this.workerLaunchPlanFactory == null
+      ? null
+      : freezeWorkerLaunchPlan(parseWorkerLaunchPlanSnapshot(this.workerLaunchPlanFactory(leaseId), leaseId));
+    // M05: bind the caller-validated per-worker SSH admission key into the
+    // immutable snapshot BEFORE the write-ahead persist. The recomputed plan
+    // revision covers the key, so persisted digest, replay comparison and the
+    // bootstrap envelope all agree on exactly one admission identity.
+    if (input.ssh != null && workerLaunchPlan != null) {
+      const key = validateWorkerSshPublicKey(input.ssh.authorized_key);
+      if (key == null) {
+        throw new EcfError("validation", "worker SSH admission key failed structural validation");
+      }
+      workerLaunchPlan = freezeWorkerLaunchPlan(bindWorkerSshToLaunchPlan(workerLaunchPlan, key));
+    } else if (input.ssh != null && workerLaunchPlan == null) {
+      throw new EcfError("validation", "worker SSH admission requires a trusted WorkerLaunchPlan");
+    }
+    const fixedPool = input.resource_class === "fixed_pool";
+    if (input.purpose === "woodpecker" && workerLaunchPlan != null &&
+        !workerLaunchPlan.proxies?.some((proxy) => proxy.purpose === "https")) {
+      throw new EcfError("validation", "Woodpecker Cell WorkerLaunchPlan requires an HTTPS proxy endpoint for C03 readiness");
+    }
+    if (workerLaunchPlan != null && !fixedPool && workerLaunchPlan.backend !== input.provider) {
+      throw new EcfError("validation", "trusted Cell plan backend conflicts with the selected lease provider");
+    }
+    const requestedRegion = input.region ?? input.offer?.region ?? null;
+    const requestedZone = input.zone ?? (input.offer?.zone || null);
+    if (workerLaunchPlan != null &&
+        requestedRegion != null && requestedRegion !== workerLaunchPlan.topology.region) {
+      throw new EcfError("validation", "trusted Cell plan region conflicts with the selected lease offer");
+    }
+    if (workerLaunchPlan != null &&
+        (requestedZone != null || fixedPool) &&
+        requestedZone !== (workerLaunchPlan.topology.zone ?? null)) {
+      throw new EcfError("validation", "trusted Cell plan zone conflicts with the selected lease offer");
+    }
+    const region = requestedRegion ?? workerLaunchPlan?.topology.region ?? null;
+    const zone = requestedZone ?? workerLaunchPlan?.topology.zone ?? null;
     const lease: LeaseRecord = {
       lease_id: leaseId,
       tenant: input.tenant ?? "default",
@@ -118,8 +206,8 @@ export class LeaseManager {
       account: input.account ?? input.offer?.account ?? "",
       resource_class: input.resource_class ?? "elastic",
       resource_id: input.resource_id ?? null,
-      region: input.region ?? input.offer?.region ?? null,
-      zone: input.zone ?? (input.offer?.zone || null),
+      region,
+      zone,
       failure_domain: null,
       isolation: input.isolation ?? "vm",
       enforcement: input.enforcement ?? "both",
@@ -137,9 +225,93 @@ export class LeaseManager {
       ttl_seconds: ttl,
       deployment: this.config.deployment,
       purpose: input.purpose ?? "job",
+      cell_id: workerLaunchPlan?.cellId ?? null,
+      cell_config_revision: workerLaunchPlan?.configRevision ?? null,
+      worker_launch_plan_revision: workerLaunchPlan?.planRevision ?? null,
+      worker_launch_plan_digest: workerLaunchPlan?.planRevision ?? null,
+      worker_launch_plan: workerLaunchPlan,
     };
     this.store.insertLease(lease);
     return lease;
+  }
+
+  /**
+   * Bind a worker's selected elastic offer to its already-persisted Requested
+   * lease. The request reservation and idempotency identity exist before any
+   * asynchronous offer/stock lookup; this synchronous CAS-like operation
+   * makes concurrent retries converge on the same immutable placement.
+   */
+  bindWorkerOfferWithImage(
+    leaseId: string,
+    input: { offer: ComputeOffer; nodeImage: NodeImageRevisionRef },
+  ): LeaseRecord {
+    const lease = this.get(leaseId);
+    if (lease.purpose !== "worker" || lease.resource_class !== "elastic") {
+      throw new EcfError("conflict", "worker offer binding requires an elastic worker-purpose lease");
+    }
+    const plan = lease.worker_launch_plan;
+    const offer = input.offer;
+    const billingAllowed = lease.interruptible
+      ? offer.billing === "spot" || offer.billing === "on_demand"
+      : offer.billing === "on_demand";
+    if (plan == null ||
+        offer.resource_class !== "elastic" ||
+        !billingAllowed ||
+        offer.vcpu < plan.resources.cpuCount ||
+        offer.memory_gib < plan.resources.memoryGib ||
+        offer.arch !== plan.arch ||
+        offer.isolation !== "vm" ||
+        offer.provider !== plan.backend ||
+        offer.provider !== lease.provider ||
+        offer.region !== plan.topology.region ||
+        (plan.topology.zone != null && offer.zone !== plan.topology.zone)) {
+      throw new EcfError("validation", "selected worker offer conflicts with the trusted Cell provider/region/zone or elastic resource class");
+    }
+    if (input.nodeImage.revision_id.trim() === "" || (input.nodeImage.provider_image_id ?? "").trim() === "") {
+      throw new EcfError("validation", "worker offer binding requires a pinned NodeImageRevision reference");
+    }
+    if (lease.offer != null) {
+      const sameOffer = stableStringify(lease.offer) === stableStringify(offer);
+      const sameImage = lease.node_image?.revision_id === input.nodeImage.revision_id &&
+        lease.node_image?.provider_image_id === input.nodeImage.provider_image_id;
+      if (sameOffer && sameImage) return lease;
+      throw new EcfError("conflict", "worker lease already has a different immutable offer/image binding");
+    }
+    if (lease.state !== "Requested") {
+      throw new EcfError("conflict", `worker offer binding requires Requested lease, got ${lease.state}`, { lease_id: leaseId });
+    }
+    if (lease.node_image == null ||
+        lease.node_image.revision_id !== input.nodeImage.revision_id ||
+        lease.node_image.provider_image_id !== input.nodeImage.provider_image_id) {
+      throw new EcfError("conflict", "selected worker image must exactly match the prevalidated write-ahead revision");
+    }
+    const updated = this.store.updateLease(leaseId, {
+      provider: offer.provider,
+      account: offer.account,
+      billing: offer.billing,
+      offer,
+      node_image: input.nodeImage,
+      region: offer.region,
+      zone: offer.zone === "" ? null : offer.zone,
+    }, this.clock());
+    if (!updated) throw new EcfError("internal", `worker lease vanished while binding offer: ${leaseId}`);
+    return updated;
+  }
+
+  /**
+   * Close a Requested worker lease when admission definitively finds no
+   * eligible capacity. A racing acquire wins; this method never overwrites a
+   * state that has already advanced to Acquiring/Bound.
+   */
+  failRequestedBeforeAcquire(leaseId: string, message: string): LeaseRecord {
+    if (this.get(leaseId).purpose !== "worker") {
+      throw new EcfError("conflict", "only worker-purpose leases can be failed by worker admission");
+    }
+    const failed = this.patchLeaseIfState(leaseId, ["Requested"], {
+      state: "Failed",
+      last_error: message.slice(0, 2048),
+    });
+    return failed ?? this.get(leaseId);
   }
 
   /** The deterministic provider client token for this lease (§17.1). */
@@ -160,6 +332,67 @@ export class LeaseManager {
 
   list(filter: LeaseFilter = {}): LeaseRecord[] {
     return this.store.listLeases(filter);
+  }
+
+  /**
+   * Launch-material validation happens before any new provider effect. A
+   * Requested lease is therefore definitively failed; an Acquiring lease may
+   * already have an indeterminate provider effect and must remain recoverable.
+   */
+  recordLaunchMaterialError(leaseId: string, message: string): void {
+    const requested = this.patchLeaseIfState(leaseId, ["Requested"], {
+      state: "Failed",
+      last_error: `launch material validation failed before provider acquire: ${message}`,
+    });
+    if (requested) return;
+    this.patchLeaseIfState(leaseId, ["Acquiring"], {
+      last_error: `launch material validation failed; provider effect remains indeterminate: ${message}`,
+    });
+  }
+
+  /**
+   * Reconcile only the immutable Cell-owned proxy ingress intent before the
+   * provider acquire. A proxy-enabled Cell without the optional capability
+   * fails closed; no caller can supply or override this plan.
+   */
+  private async reconcileCellNetworkBeforeAcquire(lease: LeaseRecord): Promise<void> {
+    // Fixed-pool networking is pre-provisioned and must never trigger provider
+    // SG reconciliation, even if an accidental caller routes it through acquire().
+    if (lease.resource_class === "fixed_pool") return;
+    if (lease.cell_id == null) return;
+    const plan = lease.worker_launch_plan;
+    if (plan == null || plan.cellId !== lease.cell_id || plan.leaseId !== lease.lease_id) {
+      throw new EcfError("validation", "Cell lease has no valid lease-bound WorkerLaunchPlan snapshot");
+    }
+    const proxyPlan = compileCellProxyLaunchPlanFromWorkerPlan(plan, lease.lease_id);
+    if (proxyPlan == null) return;
+    if (plan.backend !== lease.provider) {
+      throw new EcfError("validation", "Cell proxy plan provider does not match the write-ahead lease");
+    }
+    const matches = this.providers.filter((provider) =>
+      provider.name === lease.provider && (lease.account === "" || provider.account === lease.account));
+    const cellNetworkProvider = matches[0];
+    if (matches.length !== 1 || cellNetworkProvider == null || !isCellNetworkProvider(cellNetworkProvider)) {
+      throw new EcfError("validation", "proxy-enabled Cell requires exactly one provider with CellNetworkProvider capability");
+    }
+    const regionId = plan.topology.region;
+    const vpcId = plan.topology.vpcId;
+    const securityGroupId = proxyPlan.sgPlan.securityGroupId;
+    if (!regionId || !vpcId || !securityGroupId) {
+      throw new EcfError("validation", "proxy-enabled Cell snapshot is missing region/VPC/security-group identity");
+    }
+    const diff = await cellNetworkProvider.reconcileCellSecurityGroupIngress({
+      regionId,
+      vpcId,
+      deployment: lease.deployment,
+      securityGroupId,
+      cellId: plan.cellId,
+      plan: proxyPlan.sgPlan,
+    });
+    if (diff.marker !== `ecf-cell-proxy:${plan.cellId}` ||
+        !Array.isArray(diff.authorize) || !Array.isArray(diff.revoke)) {
+      throw new EcfError("validation", "CellNetworkProvider returned malformed or wrong-owner reconcile evidence");
+    }
   }
 
   /**
@@ -193,6 +426,23 @@ export class LeaseManager {
 
   private async acquireFromAcquiring(acquiring: LeaseRecord, spec: LaunchSpec): Promise<AcquireResult> {
     const leaseId = acquiring.lease_id;
+    try {
+      await this.reconcileCellNetworkBeforeAcquire(acquiring);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (isDefinitiveAcquireError(err)) {
+        this.patchLeaseIfState(leaseId, ["Acquiring"], {
+          state: "Failed",
+          last_error: `Cell network reconciliation failed before provider acquire: ${message}`,
+        });
+        return { status: "failed", message };
+      }
+      this.patchLeaseIfState(leaseId, ["Acquiring"], {
+        last_error: `Cell network reconciliation outcome unknown: ${message}`,
+      });
+      return { status: "retry_later", message };
+    }
+
     let result: AcquireResult;
     try {
       result = await this.engine.acquire(acquiring, spec);
@@ -228,6 +478,12 @@ export class LeaseManager {
           last_error: null,
         },
       );
+      // #830: the provider id is persistently Bound — publish the Cell
+      // agent-boot manifest for this exact instance (idempotent; covers the
+      // delayed Acquiring reconciliation path too, which re-enters here).
+      // A publish failure keeps the lease Bound and records the traceable
+      // error: the guest fails closed on its own boot budget without it.
+      this.publishAgentBootForBoundLease(leaseId, committedId);
       return result;
     }
     if (result.status === "acquired" || result.status === "already_exists") {
@@ -250,9 +506,54 @@ export class LeaseManager {
   }
 
   /**
+   * #830: publish `/cell/agent-boot/<instance_id>.json` for an image-pinned
+   * Bound lease. Never moves lease state and never throws into the acquire
+   * path — the binding is already durable; every failure (including store
+   * hiccups in the error recorder itself) is contained here.
+   */
+  private publishAgentBootForBoundLease(leaseId: string, instanceId: string): void {
+    if (this.agentBoot == null) return;
+    try {
+      const lease = this.maybeGet(leaseId);
+      if (lease == null || lease.node_image == null) return;
+      // M05: the per-request PUBLIC management key was frozen into the
+      // persisted WorkerLaunchPlan BEFORE acquire — the manifest installs
+      // exactly that key for this instance (never a request-time value).
+      const planSshKey = (lease.worker_launch_plan as { ssh?: { authorized_key?: unknown } } | null | undefined)
+        ?.ssh?.authorized_key;
+      const outcome = this.agentBoot.publish({
+        instanceId,
+        leaseId,
+        nodeImageRevisionId: lease.node_image.revision_id,
+        epoch: lease.epoch,
+        ...(lease.purpose != null ? { purpose: lease.purpose } : {}),
+        ...(typeof planSshKey === "string" && planSshKey !== "" ? { sshPublicKey: planSshKey } : {}),
+      });
+      if (!outcome.published) {
+        this.patchLeaseIfState(leaseId, ["Bound", "Active"], {
+          last_error: `agent-boot manifest not published: ${outcome.message}`,
+        });
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      try {
+        this.patchLeaseIfState(leaseId, ["Bound", "Active"], {
+          last_error: `agent-boot manifest publish failed: ${message}`,
+        });
+      } catch {
+        // the binding is durable; observability must never break acquire
+      }
+    }
+  }
+
+  /**
    * Bind a fixed-pool lease without any provider call (§8.1: the pool belongs
    * to the control plane — there is no external API to acquire). Walks the
    * §7.3 edges Requested→Acquiring→Bound so guards stay intact.
+   *
+   * #830: fixed-pool binds intentionally publish NO agent-boot manifest —
+   * pool machines are provisioned by the operator and boot the node agent
+   * through the legacy user-data path, not the #825 manifest image entry.
    */
   bindFixedPool(leaseId: string, opts: { resource_id: string; region?: string | null; zone?: string | null; expires_at?: Timestamp }): LeaseRecord {
     const lease = this.get(leaseId);
@@ -479,6 +780,11 @@ export class LeaseManager {
       if (done) {
         // N002 F1: released lease → no live gate bindings may survive it.
         this.store.markLeaseEnforcementBindingsStale(leaseId, "lease released", this.clock());
+        // #830: idempotent TTL/release cleanup — the manifest and handler ACK
+        // of the released instance never outlive their lease.
+        if (this.agentBoot != null && releasing.resource_id != null) {
+          this.agentBoot.cleanup(releasing.resource_id);
+        }
       }
     } else {
       this.patchLeaseIfState(leaseId, ["Releasing"], { last_error: result.message ?? "release failed" });
@@ -525,6 +831,37 @@ export class LeaseManager {
     return updated;
   }
 
+  /**
+   * M05 Worker SSH: resolve the PROVIDER-OBSERVED private IPv4 address of the
+   * resource bound to a live worker-purpose lease. The observation runs
+   * through the canonical lease engine at read time — never a caller-supplied
+   * address and never a cached provider fact. RFC1918 validation belongs to
+   * the caller (contracts isV06PrivateSshTarget); a lease without a bound
+   * resource or of a non-worker purpose yields a private_ip of null.
+   */
+  async observeWorkerPrivateIp(leaseId: string): Promise<
+    { status: "ok"; private_ip: string | null } | { status: "unavailable"; message: string }
+  > {
+    const lease = this.get(leaseId);
+    if (lease.purpose !== "worker") {
+      return { status: "ok", private_ip: null };
+    }
+    if (!lease.resource_id) {
+      return { status: "ok", private_ip: null }; // nothing addressable is ever observable
+    }
+    let result: ObserveResult;
+    try {
+      result = await this.engine.observe(lease);
+    } catch (err) {
+      // Provider/transport faults are CP_UNAVAILABLE, not "no address".
+      return {
+        status: "unavailable",
+        message: `worker lease observe failed: ${err instanceof Error ? err.message : String(err)}`,
+      };
+    }
+    return { status: "ok", private_ip: result.private_ip ?? null };
+  }
+
   // -- internals ---------------------------------------------------------------
 
   /**
@@ -554,6 +891,15 @@ export class LeaseManager {
     // Active→Lost is legal; Bound→Lost is not (contracts) → park as Failed.
     const toState: LeaseState = canTransitionLease(current.state, "Lost") ? "Lost" : "Failed";
     this.patchLeaseIfState(lease.lease_id, [current.state], { state: toState, last_error: reason });
+    // #830: the provider resource is observably gone — its Cell manifest and
+    // handler ACK must not outlive the lease (best-effort, never blocks).
+    if (this.agentBoot != null && lease.resource_id != null) {
+      try {
+        this.agentBoot.cleanup(lease.resource_id);
+      } catch {
+        // observe/renew reconciliation must never fail on NFS cleanup
+      }
+    }
     this.handleAttachedJobs(lease.lease_id, reason, at);
     return true;
   }

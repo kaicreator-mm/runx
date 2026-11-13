@@ -1,0 +1,35 @@
+schema: ads/execution-pack/v1
+pack_id: runx-v063-m06-ebc3b03-r1
+task_id: M06
+repository: kaicreator-mm/runx
+version: v0.6.3
+issue: "#662"
+parent_issue: "#631"
+branch: task/v0.6.3-m06-orphan-sweeper-r1
+integration_target: version/v0.6.3
+exact_base_sha: ebc3b03ca58679cbd272ed4fbdec00ca846e5720
+exact_base_tree_sha: 017e54031f55ef03f769e434c6988dbfccff2145
+task_pack: .agent/execution/v0.6.3/M06/TASK-PACK.yaml
+task_pack_blob: 5efcc734a848fea9276c2e488b1476cc22d8e88b
+frozen_root_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_root_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+root_native_dependency_check: "M03 #657 CLOSED, M04 #658 CLOSED, M05 #660 CLOSED"
+base_ci: "Woodpecker #358 SUCCESS / exact version SHA"
+authorizing_owner_instruction: "Current user requests continued ADS #1359 Delivery-First execution without separate owner approval."
+role: builder
+execution_profile: LOCAL_BUILDER
+execution_environment: LOCAL
+builder_and_repairer: SAME_WRITER_SINGLE_WORK_UNIT
+claim: ACCEPTED_ONLY_AFTER_GITHUB_READBACK
+allowed_source_paths_from_task_pack:
+  - packages/control-plane/src/sweeper.ts
+  - packages/control-plane/src/worker-orphan-reconcile.ts
+  - packages/control-plane/test/worker-orphan-reconcile.test.ts
+pre_ci: "Node >=24 TypeScript AST/syntax on all changed TS before typecheck/tests/CI"
+verification: "CP typecheck + fake provider TTL/jitter/unknown/orphan negatives + workspace typecheck + affected full suite; exact-SHA Woodpecker after source review or integration"
+report: "Write one complete BUILDER_RECEIPT to Issue #662 with exact HEAD/TREE/BASE, actual tests, failures, skips and NOT_RUN"
+live_cloud_cleanup_e3: NOT_RUN
+source_mutation: NOT_STARTED
+merge: HOLD_PENDING_EXACT_SHA_REVIEW
+release: NOT_AUTHORIZED
+deployment: NOT_AUTHORIZED

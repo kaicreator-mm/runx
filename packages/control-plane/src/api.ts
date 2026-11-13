@@ -34,13 +34,15 @@ import { z } from "zod";
 import type { ControlPlaneConfig } from "./config.ts";
 import type { NodeImageRegistry } from "./config.ts";
 import type { AgentGateway } from "./agent-gateway.ts";
+import type { AgentIdentityService } from "./agent-identity.ts";
+import type { AgentTaskDispatchBoard } from "./agent-task-dispatch.ts";
 import type { CatalogService } from "./catalog.ts";
 import type { EvidenceService } from "./evidence.ts";
 import type { JobService } from "./jobs.ts";
 import type { LeaseManager } from "./leases.ts";
 import type { PoolManager } from "./pool.ts";
 import type { Store } from "./store/sqlite.ts";
-import { LOG_LIST_DEFAULT_LIMIT, LOG_LIST_MAX_LIMIT } from "./store/sqlite.ts";
+import { LOG_LIST_DEFAULT_LIMIT, LOG_LIST_MAX_LIMIT, LEASE_PAGE_MAX_LIMIT } from "./store/sqlite.ts";
 import { AcquireAgentLeaseRequestSchema, ReleaseLeaseBodySchema, LeasePurposeSchema, WoodpeckerService } from "./woodpecker.ts";
 
 export interface ApiDeps {
@@ -53,6 +55,10 @@ export interface ApiDeps {
   woodpecker: WoodpeckerService;
   config: ControlPlaneConfig;
   catalog?: CatalogService;
+  /** #847 P1-B: guest identity attestation service (absent = routes 404). */
+  agentIdentity?: AgentIdentityService;
+  /** #847 P1-C: in-process agent-task dispatch board (absent = routes 404). */
+  agentTaskDispatch?: AgentTaskDispatchBoard;
   /** Node-image registry (AC5); admin API exposes list/register for the
    * standalone admin console (`ecf admin` without --dev). */
   nodeImages?: NodeImageRegistry;
@@ -89,6 +95,17 @@ const LogsQuerySchema = z.object({
   after_seq: z.coerce.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   limit: z.coerce.number().int().positive().max(LOG_LIST_MAX_LIMIT).optional(),
 });
+// B02 (#647): paged terminal-lease audit reads. Same bounded-page discipline as
+// logs: the default LIMIT applies when `limit` is omitted, ceiling-clamped.
+const WoodpeckerLeaseHistoryQuerySchema = z.object({
+  purpose: LeasePurposeSchema,
+  cursor: z.string().min(1).optional(),
+  limit: z.coerce.number().int().positive().max(LEASE_PAGE_MAX_LIMIT).optional(),
+});
+const WoodpeckerLeaseGcBodySchema = z.object({
+  retention_seconds: z.number().nonnegative().optional(),
+  max_rows: z.number().int().positive().optional(),
+});
 
 function invalid(details: unknown): EcfError {
   return new EcfError("validation", "invalid request", details);
@@ -96,6 +113,8 @@ function invalid(details: unknown): EcfError {
 
 export function createApi(deps: ApiDeps): FastifyInstance {
   const { store, jobs, leases, pool, gateway, evidence, woodpecker, config } = deps;
+  const agentIdentity = deps.agentIdentity;
+  const agentTaskDispatch = deps.agentTaskDispatch;
   const app = Fastify({ logger: false });
 
   app.setErrorHandler((err, _req, reply) => {
@@ -275,6 +294,71 @@ export function createApi(deps: ApiDeps): FastifyInstance {
     return { released: result.released, already_released: result.already_released };
   });
 
+  /**
+   * B02 (#647): paged audit history over TERMINAL woodpecker leases (hot rows
+   * pending retention GC ∪ archive). Explicit bounded pages — the full history
+   * is never returned in one response; readers walk `next_cursor`.
+   */
+  app.get("/v1/woodpecker/leases/history", async (req) => {
+    requireAdmin(req);
+    const q = WoodpeckerLeaseHistoryQuerySchema.safeParse(req.query);
+    if (!q.success) throw invalid(q.error.issues);
+    const page = woodpecker.history(q.data.purpose, { cursor: q.data.cursor ?? null, limit: q.data.limit });
+    // Wire shape mirrors packages/woodpecker ecf-http.ts LeaseHistoryEntrySchema:
+    // flat lease fields + agent_name + archived_at (rule 4 local mirror).
+    return {
+      leases: page.items.map((entry) => ({
+        ...entry.lease,
+        agent_name: entry.agent_name,
+        archived_at: entry.archived_at,
+      })),
+      next_cursor: page.next_cursor,
+      has_more: page.has_more,
+    };
+  });
+
+  /**
+   * B02 (#647): explicit retention GC (admin). Archives+deletes contracts-
+   * terminal (Released) woodpecker leases older than the retention window;
+   * live/idempotency/acquiring rows and the live agent mapping are untouched.
+   */
+  app.post("/v1/woodpecker/leases/gc", async (req) => {
+    requireAdmin(req);
+    const body = WoodpeckerLeaseGcBodySchema.safeParse(req.body ?? {});
+    if (!body.success) throw invalid(body.error.issues);
+    return woodpecker.gcTerminal("woodpecker", {
+      retentionSeconds: body.data.retention_seconds,
+      maxRows: body.data.max_rows,
+    });
+  });
+
+  // -- guest identity (#847 P1-B): provider-signed attestation IS the auth. --------
+  // No Bearer: the one-time audience challenge + pinned-cert PKCS#7 verify +
+  // lease binding mint the SAME epoch-fenced agent token /v1/agent/* takes.
+
+  if (agentIdentity != null) {
+    app.post("/v1/agent-identity/challenge", async (req) => {
+      const body = z.object({ instance_id: z.string().min(1).max(128) }).safeParse(req.body);
+      if (!body.success) throw invalid(body.error.issues);
+      return agentIdentity.createChallenge(body.data);
+    });
+
+    app.post("/v1/agent-identity/attest", async (req) => {
+      const body = z
+        .object({
+          instance_id: z.string().min(1).max(128),
+          document: z.string().min(1),
+          signature: z.string().min(1),
+          audience: z.string().min(1).max(256),
+        })
+        .safeParse(req.body);
+      if (!body.success) throw invalid(body.error.issues);
+      // The minted token is returned to the attesting guest ONLY; it is
+      // never logged and never persisted by the CP.
+      return agentIdentity.attest(body.data);
+    });
+  }
+
   // -- agent protocol (§11): Bearer agent-token authed, epoch fenced (§17.3) --------
 
   app.post("/v1/agent/heartbeat", async (req) => {
@@ -311,6 +395,58 @@ export function createApi(deps: ApiDeps): FastifyInstance {
     if (!parsed.success) throw invalid(parsed.error.issues);
     return gateway.networkReport(parsed.data, token);
   });
+
+  // -- agent-task worker channel (#847 P1-C): Bearer agent-token authed,
+  // lease-bound, epoch-fenced. The dispatch board is process-local state;
+  // journal transitions stay with AgentTaskOperations in this same process.
+
+  if (agentTaskDispatch != null) {
+    const fence = (req: FastifyRequest) => {
+      const token = gateway.authenticate(req.headers.authorization);
+      if (token.lease_id === "") {
+        throw new EcfError("unauthorized", "agent-task channel requires a lease-bound agent token");
+      }
+      const lease = leases.maybeGet(token.lease_id);
+      const currentEpoch = lease ? lease.epoch : undefined;
+      if (lease == null || currentEpoch !== token.epoch) {
+        throw new EcfError("unauthorized", "agent-task channel token epoch is stale — re-attest");
+      }
+      // A released/lost lease keeps its epoch until re-bind: the task channel
+      // additionally requires a LIVE lease, so a post-release token cannot
+      // claim or execute work the CP has already given up on.
+      if (lease.state !== "Bound" && lease.state !== "Active") {
+        throw new EcfError("unauthorized", `agent-task channel requires a live lease (lease is ${lease.state})`);
+      }
+      return token;
+    };
+
+    app.post("/v1/agent/task-next", async (req) => {
+      const token = fence(req);
+      const parsed = z
+        .object({ lease_id: z.string().optional() })
+        .safeParse(req.body ?? {});
+      if (!parsed.success) throw invalid(parsed.error.issues);
+      if (parsed.data.lease_id != null && parsed.data.lease_id !== token.lease_id) {
+        throw new EcfError("unauthorized", "task-next lease_id does not match the authenticated agent token");
+      }
+      const payload = agentTaskDispatch.pollNext(token.lease_id);
+      return payload == null ? { none: true } : { none: false, ...payload };
+    });
+
+    app.post("/v1/agent/task-result", async (req) => {
+      const token = fence(req);
+      const parsed = z
+        .object({
+          task_id: z.string().min(1).max(256),
+          ok: z.boolean(),
+          output: z.string().max(128 * 1024).optional(),
+          error: z.string().max(8 * 1024).optional(),
+        })
+        .safeParse(req.body);
+      if (!parsed.success) throw invalid(parsed.error.issues);
+      return agentTaskDispatch.submit(token.lease_id, parsed.data);
+    });
+  }
 
   return app;
 }

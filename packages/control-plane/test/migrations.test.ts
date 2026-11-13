@@ -212,3 +212,62 @@ describe("WIR001 migration registry (K2)", () => {
     }
   });
 });
+
+
+describe("C02-A schema v7 durable Cell lease-plan migration", () => {
+  it("adds snapshot columns to an existing v6 store without rewriting legacy rows", () => {
+    const file = path.join(tempDir(), "c02-a-v6.sqlite");
+    const seeded = new SqliteStore(file);
+    seeded.close();
+
+    const oldDb = new DatabaseSync(file);
+    oldDb.exec(`INSERT INTO leases (
+      lease_id, tenant, epoch, provider, account, resource_class, resource_id, region, zone,
+      isolation, enforcement, billing, state, expires_at, idle_until, interruptible,
+      idempotency_key, ttl_seconds, node_image_json, offer_json, created_at, updated_at,
+      last_error, deployment, purpose
+    ) VALUES (
+      'legacy-v6-lease', 'default', 1, 'aliyun', 'acc-test', 'elastic', NULL, 'cn-home', 'cn-home-a',
+      'vm', 'both', 'spot', 'Released', '2026-11-05T00:00:00Z', NULL, 1,
+      'legacy-v6-key', 3600, NULL, NULL, '2026-11-04T00:00:00Z', '2026-11-04T00:00:00Z',
+      NULL, 'runx-migration-test', 'job'
+    )`);
+    const columns = [
+      "cell_id",
+      "cell_config_revision",
+      "worker_launch_plan_revision",
+      "worker_launch_plan_digest",
+      "worker_launch_plan_json",
+    ];
+    for (const table of ["leases", "lease_terminal_archive"]) {
+      for (const column of columns) {
+        oldDb.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+      }
+    }
+    oldDb.exec("PRAGMA user_version = 6");
+    oldDb.close();
+
+    const migrated = new SqliteStore(file);
+    try {
+      const legacy = migrated.getLease("legacy-v6-lease");
+      expect(legacy?.cell_id).toBeNull();
+      expect(legacy?.worker_launch_plan).toBeNull();
+    } finally {
+      migrated.close();
+    }
+
+    const check = new DatabaseSync(file);
+    try {
+      expect(STORE_SCHEMA_VERSION_HEAD).toBe(7);
+      const names = (table: string) =>
+        (check.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((row) => row.name);
+      for (const table of ["leases", "lease_terminal_archive"]) {
+        for (const column of columns) expect(names(table)).toContain(column);
+      }
+      const version = check.prepare("PRAGMA user_version").get() as { user_version: number };
+      expect(version.user_version).toBe(7);
+    } finally {
+      check.close();
+    }
+  });
+});

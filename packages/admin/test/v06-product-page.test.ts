@@ -16,15 +16,15 @@ describe("U01 v0.6 Admin truthful projection", () => {
           qualification: "BLOCKED_MISSING_EVIDENCE",
           health: "UNKNOWN",
           profile_ref: "workspace<profile>",
-          evidence_ref: null,
+          evidence_ref: null
         },
         {
           label: "Native Runtime",
           configured: false,
           qualification: "NOT_QUALIFIED_DISABLED",
-          health: "UNKNOWN",
+          health: "UNKNOWN"
         },
-      ],
+      ]
     });
     expect(html).toContain("缺少验证证据");
     expect(html).toContain("未资格化 / 已禁用");
@@ -46,8 +46,8 @@ describe("U01 v0.6 Admin truthful projection", () => {
         qualification: "QUALIFIED",
         health: "UNAVAILABLE",
         profile_ref: "cf-profile-01",
-        evidence_ref: "evidence-01",
-      }],
+        evidence_ref: "evidence-01"
+      }]
     });
     expect(html).toContain("不可用");
     expect(html).not.toContain("已资格化 / 可用</td>");
@@ -59,7 +59,7 @@ describe("U01 v0.6 Admin truthful projection", () => {
       deployment_id: "dep-a",
       effective_tenant: "tenant-a",
       public_exposure_enabled: false,
-      capabilities: [],
+      capabilities: []
     });
     expect(html).not.toMatch(/api.?token|password|nfs.?path|proxy.?command/i);
   });
@@ -67,7 +67,7 @@ describe("U01 v0.6 Admin truthful projection", () => {
   it("body is a fragment for the authenticated page() wrapper; standalone page marks v06 active", () => {
     const input = {
       deployment_id: "dep-a", effective_tenant: "tenant-a",
-      public_exposure_enabled: false, capabilities: [],
+      public_exposure_enabled: false, capabilities: []
     };
     const body = renderV06ProductBody(input);
     expect(body).not.toContain("<html");

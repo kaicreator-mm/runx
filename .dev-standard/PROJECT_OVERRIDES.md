@@ -2,7 +2,16 @@
 
 This file records project-local execution facts under the pinned AI Development Standard.
 
-## Current branch override — v0.6.1 (2026-10-20)
+## Current branch override — v0.6.3 (2026-10-31; ADS adoption proposal)
+
+- Integration: `version/v0.6.3` from `main@b9e0c953d9bfd5834315012426fd8e10c21bdd7c`. Product #631, #632–#637; scope is a planning subject, NOT Product/L2/DAG Freeze or an accepted Builder Claim.
+- Proposed ADS: `kaicreator-mm/ai-development-standard` VERSION 4.18.0 exact `2c395c55569fe2edf3f4135f12d3d069e526d0b7`; becomes effective only after independent adoption review, root verifier and version-branch merge. Current main remains pinned to ADS 4.14.0.
+- Effective 4.18 report wire: new `work_item`/`intent`/`event` stay `schema: ads/github/v3`; new `report` MUST use `schema: ads/github/v4` per the pinned `standards/GITHUB_AGENT_INTERACTION_PROTOCOL.md` §16.5 and required report-admission gates. Historic 4.14 v3 reports remain read-only; no retroactive rewrite.
+- Existing single adoption-level declaration is still A1_MANUAL_PROTOCOL, below. Do not add another declaration or invent a machine CAS controller.
+- v0.6.3 draft PR #638 documents planned L2 and 21 candidate Tasks. No source Task write without native DAG materialization, current JIT pack, accepted Claim, exact-base scope, and required review. Earlier v0.6.1/v0.6.2 “Current” blocks are historical.
+- CI: self-hosted Woodpecker only. Windows Node >=24 is suitable for scoped source testing; privileged Linux/NFS/cloud/private SSH/DeepSeek E3 require separately authorized real host.
+
+## Historical branch override — v0.6.1 (2026-10-20)
 
 - Integration: `version/v0.6.1`, Issue #559; 17 leaf tasks and 23 native dependency edges. The immutable planning source is `08d23d732db490fb3e9dd5682059803237be20ca`. Every JIT pack binds to a *later actual integration SHA*. On changed material paths, stop and regenerate/review the pack.
 - Toolchain: Node >=24, pnpm@10.15.1, `packages/*`; use frozen-lockfile installs on isolated worktrees; no secrets/cloud calls unless validated via actual environment tuple.
@@ -104,7 +113,7 @@ only runx-product-specific facts are recorded here.
 - WSL non-install-user `pnpm exec` self-bootstraps pnpm from registry.npmjs.org (unreachable from WSL) and fails; run `node node_modules/vitest/vitest.mjs <paths>` directly or `export npm_config_registry=https://registry.npmmirror.com` first.
 
 
-## Current branch override — v0.6.2 (2026-10-25, frozen planning)
+## Historical branch override — v0.6.2 (2026-10-25, frozen planning)
 
 - Integration: `version/v0.6.2` from baseline `main@9b4328d76751d56bf54dc964034b34f816bd61a8`. Version tracker: Issue #603 (milestone 3). Sole product scope: `docs/implementation/v0.6.2/SCOPE.md` (v0.6.1 review findings driven to completion; no scope growth). Standard: ADS 4.14.0 at `584512e8566408bed479192753c12a036309d277`.
 - Planning set: `docs/implementation/v0.6.2/{ARCHITECTURE,TASK-PACKS,TASK-DAG,VALIDATION}.md` — FROZEN, dispatchable only after native Issue dependency materialization/readback and exact-base execution handoff. 12 tasks (T01–T12); T01–T07 parallel from the same baseline except T06←T01; T08←T04, T09←T01+T06, T10←T02+T03+T04+T06+T07, T11←T08+T10, T12←all. All source tasks and T12 are review:required, validation scope=concern; integration/closure is controller-owned. Merge target for every task: `version/v0.6.2`; no worker merges, no local main promotion.
@@ -115,7 +124,7 @@ only runx-product-specific facts are recorded here.
 - v4.adoption_level: A1_MANUAL_PROTOCOL
 
 - Source identity: kaicreator-mm/ai-development-standard 4.14.0 at 584512e8566408bed479192753c12a036309d277. This pins a precise candidate source; publication/tag/release status is NOT established by a VERSION file or a changelog entry. Pre-merge activation verification remains required.
-- v4 compatibility mode: A1 manual GitHub-native facts, no new reducer, scheduler, multi-agent CAS service, identity credential gate or required CI workflow. For new normalized Issue/event/report/intent publications use the sole ads/github/v3 envelope under GITHUB_AGENT_INTERACTION_PROTOCOL section 16; historical v1/v2 content remains history, not current executable input.
+- v4 compatibility mode: A1 manual GitHub-native facts, no new reducer, scheduler, multi-agent CAS service, identity credential gate or required CI workflow. For this historical ADS 4.14 scope only, newly created Issue/intent/event/report publications used ads/github/v3; those v3 report and other records remain historical/in-flight under their originally pinned standard, not authoritative instructions for v0.6.3. This line MUST NOT be applied to new 4.18 report publications.
 - Planning authority: Issue #556 and docs/implementation/v0.6.1/PLANNING-GATE.md + TASK-DAG.md + TASK-PACKS.md. Earlier v0.3/v0.4/v0.5/v0.6 notes above remain historical and are not overwritten. v0.6.1 plan remains proposed until independent planning review and local-controller acceptance; no implementation task READY or execution dispatch is authorized by this pin proposal.
 - Integration proposal: Version Branch Mode (version/v0.6.1), created only after the planning gate is accepted. Short task/fix branches target this integration branch. The planning PR targets main by design; no premature integration branch or automatic main merge.
 - Validation execution: repository deterministic unit/typecheck and docs-only gates are distinct from Linux nonroot / Node >=24 (target Node 24.21.0, pnpm 10.15.1) product gates. For CQ00 the ChatGPT Web Builder owns source-only baseline/benchmark harness scripts; only the local validator may assert real Linux/environment baselines and exact-SHA closure. CI waiver where actually allowed does not waive mandatory Validation.

@@ -165,6 +165,52 @@ export const EnvironmentsCapabilityConfigSchema = z
   .strict();
 export type EnvironmentsCapabilityConfig = z.infer<typeof EnvironmentsCapabilityConfigSchema>;
 
+/**
+ * #830 agent-boot producer settings — shared verbatim by the CLI config layer
+ * so a config-file `agentBoot` block reaches the serving CP (the CLI schema
+ * strips unknown keys; without this shared schema the block would silently
+ * disappear before composition).
+ */
+export const AgentBootConfigSchema = z.object({
+  /** Local path of the Cell-owned NFS export root (e.g. /export/cell). */
+  root: z.string().min(1).max(4096),
+  /** Handler kind assigned to image-pinned non-woodpecker leases. */
+  defaultKind: z.enum(["woodpecker-agent", "zcode-llm-agent", "cell-runtime"]).default("cell-runtime"),
+  /** Optional Cell HTTPS proxy endpoint ref (host:port) — never credentials. */
+  cellProxyEndpoint: z.string().regex(/^[A-Za-z0-9.][A-Za-z0-9._-]*:[0-9]{1,5}$/).nullish(),
+  /** Optional Cell SSH endpoint ref (host:port) — never credentials. */
+  cellSshEndpoint: z.string().regex(/^[A-Za-z0-9.][A-Za-z0-9._-]*:[0-9]{1,5}$/).nullish(),
+  /**
+   * #847 P1-B: the CP API endpoint (host:port) published into manifests as
+   * the guests' identity/heartbeat rendezvous. Absent = identity bootstrap
+   * disabled (legacy ACK-only behavior, no silent default).
+   */
+  cpEndpoint: z.string().regex(/^[A-Za-z0-9.][A-Za-z0-9._-]*:[0-9]{1,5}$/).nullish(),
+});
+export type AgentBootConfig = z.infer<typeof AgentBootConfigSchema>;
+
+/**
+ * #847 P1-B guest identity trust settings. Absent = the identity routes stay
+ * disabled; the pinned official Alibaba certificate is mandatory — a missing
+ * or malformed pin fails composition rather than degrading to any leniency.
+ */
+export const AgentIdentityConfigSchema = z
+  .object({
+    /** The official Alibaba instance-identity certificate (PEM), pinned verbatim. */
+    pinnedCertificatePem: z.string().min(1),
+    allowedOwnerAccountIds: z.array(z.string().min(1)).optional(),
+    allowedRegions: z.array(z.string().min(1)).optional(),
+    allowedZones: z.array(z.string().min(1)).optional(),
+    allowedImageIds: z.array(z.string().min(1)).optional(),
+    challengeTtlSeconds: z.number().int().min(10).max(600).optional(),
+  })
+  .strict()
+  .refine((v) => /BEGIN CERTIFICATE/.test(v.pinnedCertificatePem), {
+    message: "pinnedCertificatePem must be a PEM certificate",
+    path: ["pinnedCertificatePem"],
+  });
+export type AgentIdentityConfigParsed = z.infer<typeof AgentIdentityConfigSchema>;
+
 export const ControlPlaneConfigSchema = z.object({
   deployment: z.string().min(1),
   /** W01 / v0.5.1 security successor: explicit resolved effective tenant;
@@ -218,6 +264,14 @@ export const ControlPlaneConfigSchema = z.object({
   woodpeckerElasticBurst: z.boolean().default(true),
   /** Runtime for internal woodpecker launcher jobs; default: the pinned agent image from the bootstrap. */
   woodpeckerRuntime: RuntimeRefSchema.nullish(),
+  /**
+   * #830 CP Cell boot-manifest producer. Absent = manifest publishing and
+   * handler staging stay disabled (the legacy user-data bootstrap path is
+   * untouched and remains the only path — no silent default).
+   */
+  agentBoot: AgentBootConfigSchema.nullish(),
+  /** #847 P1-B: guest identity attestation trust (absent = routes disabled). */
+  agentIdentity: AgentIdentityConfigSchema.nullish(),
   intervals: IntervalsSchema.prefault({}),
 });
 export type ControlPlaneConfig = z.infer<typeof ControlPlaneConfigSchema>;
@@ -246,6 +300,44 @@ function sortKeysDeep(value: unknown): unknown {
 
 export function canonicalNodeImageJson(revision: NodeImageRevision): string {
   return JSON.stringify(sortKeysDeep(NodeImageRevisionSchema.parse(revision)));
+}
+
+/**
+ * M03 (#657): canonical key-sorted JSON for resource-operation journal
+ * inputs. The canonical input fingerprint is sha256 over this string, so
+ * payload identity never depends on caller key insertion order and replays
+ * across process restarts compare identical inputs identically.
+ */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(sortKeysDeep(value));
+}
+
+// ---------------------------------------------------------------------------
+// M03 (#657): NodeImage Agent capability launch gate
+// ---------------------------------------------------------------------------
+
+/**
+ * v0.6.3 launch-supported NodeImage Agent capabilities — intentionally EMPTY:
+ * the journal-driven agent-task consumer arrives in a later bounded task,
+ * which is also the only moment this set may grow. Launch resolution fails
+ * closed on any declared-but-unsupported capability (never a silent fallback
+ * to another image), and a serialized revision carrying a capability string
+ * outside the closed contract vocabulary is already rejected at decode.
+ */
+export const LAUNCH_SUPPORTED_NODE_IMAGE_AGENT_CAPABILITIES: readonly string[] = [];
+
+/** Typed fail-closed launch admission for one revision's declared capabilities. */
+export function assertNodeImageLaunchSupported(revision: NodeImageRevision): void {
+  const declared = revision.agent_capabilities?.features ?? [];
+  const unsupported = declared.filter(
+    (feature) => !LAUNCH_SUPPORTED_NODE_IMAGE_AGENT_CAPABILITIES.includes(feature),
+  );
+  if (unsupported.length > 0) {
+    throw new EcfError(
+      "validation",
+      `node image revision ${revision.revision_id} declares unsupported agent capabilities: ${unsupported.join(", ")}`,
+    );
+  }
 }
 
 /**
@@ -301,6 +393,19 @@ export class NodeImageRegistry {
       throw new EcfError("conflict", `node image revision ${revision.revision_id} is already registered with different content`);
     }
     this.persistence?.register(revision, activate);
+    this.adoptPublished(revision, activate);
+  }
+
+  /**
+   * Update this process-local projection after NodeImageOperations has already
+   * committed the revision and journal SUCCEEDED in one Store transaction.
+   * Deliberately skips persistence: the durable write has already happened.
+   */
+  adoptPublished(revision: NodeImageRevision, activate = false): void {
+    const existing = this.revisions.find((r) => r.revision_id === revision.revision_id);
+    if (existing && canonicalNodeImageJson(existing) !== canonicalNodeImageJson(revision)) {
+      throw new EcfError("conflict", `node image revision ${revision.revision_id} is already registered with different content`);
+    }
     if (!existing) {
       this.revisions.push(revision);
       this.revisions.sort(compareNodeImageRevisions);
@@ -322,7 +427,13 @@ export class NodeImageRegistry {
     for (const rev of this.revisions) {
       if (this.activeId !== null && rev.revision_id !== this.activeId) continue;
       const imageId = nodeImageFor(rev, provider, region);
-      if (imageId !== undefined) return { revision_id: rev.revision_id, provider_image_id: imageId };
+      if (imageId !== undefined) {
+        // M03 (#657): a revision that WOULD be selected must be launchable —
+        // declared-but-unsupported Agent capabilities fail closed here instead
+        // of silently falling through to another revision.
+        assertNodeImageLaunchSupported(rev);
+        return { revision_id: rev.revision_id, provider_image_id: imageId };
+      }
     }
     return undefined;
   }

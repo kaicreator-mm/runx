@@ -1,0 +1,54 @@
+schema: ads/execution-pack/v1
+pack_id: runx-v063-sep05-r2-cutover-ebc3b03-r1
+task_id: SEP05
+repository: kaicreator-mm/runx
+version: v0.6.3
+issue: "#732"
+product_ux_authority: "#808"
+r2_implementation_task: "#810"
+r2_implementation_pr: "#811"
+r2_implementation_head: 930ae8a4f81e7e6acf7c86c8d175e35f5a6ce9fa
+r2_version_merge: 40df59cc284834109999e2c329c5fcbbe198ac15
+prior_cutover_candidate_pr: "#789"
+prior_cutover_candidate_head: 68a205e476c9c6dc69820058a27331ab9f70b1f8
+prior_cutover_candidate_policy: "SOURCE_REFERENCE_ONLY; do not merge older PR as-is or overwrite R2"
+current_version_base_sha: ebc3b03ca58679cbd272ed4fbdec00ca846e5720
+current_version_base_tree: 017e54031f55ef03f769e434c6988dbfccff2145
+branch: task/v0.6.3-sep05-r2-cutover
+frozen_task_pack_blob: 7bab1ad79293d65ed9b82c3023dcced43d3f4d14
+frozen_task_dag_blob: 72fbe41dfea00868ac7917426818eb43e87480c3
+owner_auth: "Current Owner instruction to continue under ADS #1359 Delivery-First; no extra ordinary approval"
+predecessor_ci:
+  commit: ebc3b03ca58679cbd272ed4fbdec00ca846e5720
+  woodpecker_pipeline: 358
+  state_at_creation: PENDING
+native_r2_dependency:
+  from: "#810"
+  to: "#732"
+  relationship: blocks
+  materialization_status: NOT_CONFIRMED
+  policy: "Requires actual GitHub dependency write and readback through capable environment; do not claim native edge yet."
+single_writer: true
+source_mutation: NOT_STARTED
+claim: NOT_ISSUED_UNTIL_BASE_AND_DEPENDENCY_READBACK
+execution_profile: SINGLE_BUILDER_REPAIRER
+source_scope:
+  authority: "#732 original frozen SEP05 pack only, no write-set extension"
+  preserve_r2_paths:
+    - packages/admin-web/public/app.css
+    - packages/admin-web/src/main.ts
+    - packages/admin-web/src/screens/environments/pages/mod.ts
+    - packages/admin-web/test/navigation.test.ts
+  required:
+    - "Use current version containing the approved R2 UI, not the historical PR #789 branch."
+    - "Migrate #789 validated route dispositions and API/SSR parity logic selectively into current R2 shell; do not blindly merge old UI files."
+    - "Keep all 98 historical GET/POST route dispositions and existing auth/session/RBAC/CSRF/tenant/audit/secret guards; unknown /api/** remains JSON-only 404."
+    - "Remove only old SSR presentation after current R2 route/behavior parity and real Browser E2E are proven, no duplicate UI."
+    - "R2 21 navigation items/6 groups, Chinese text, dynamic forms, 1440px+390px responsive, current environment/operation/Checkpoint behavior remain authoritative."
+    - "Before CI run Node>=24 AST preflight, backend/frontend typecheck, full focused security/route tests and Admin-Web build; same Writer fixes source defects in frozen write set."
+    - "Perform one exact SHA Woodpecker parity pipeline and real-browser/Host E3 on candidate; independent source review as required, no fake PASS."
+  forbidden:
+    - "Overwrite current approved R2 with older UI presentation or revert 930ae8a4 changes."
+    - "Delete public JSON APIs, change CP/provider/SSH runtime, weaken secret redaction, unauthorized paths, merge main or deploy."
+    - "Real cloud/provider/SSH/Gateway/Host effects or paid APIs."
+  cutover_state: HOLD_UNTIL_COMPLETE_GATES

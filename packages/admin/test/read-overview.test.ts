@@ -12,19 +12,20 @@ describe("CQ05B overview and workload registration equivalence", () => {
     const {app,store}=createAdminServer({
       bootstrapPassword:"cq05b-bootstrap-password",
       dbPath:join(dir,"admin.sqlite"),
-      controlPlaneUrl:"http://127.0.0.1:9",
+      controlPlaneUrl:"http://127.0.0.1:9"
     });
     try {
       const printed=app.printRoutes();
-      expect(printed.split("\n").filter(Boolean)).toHaveLength(135);
+      expect(printed.split("\n").filter(Boolean)).toHaveLength(198); // SEP05 single-UI route table
       expect(createHash("sha256").update(printed).digest("hex")).toBe(
-        "be182d64cb551b5a71934f1123b052a869252e747b929cbcb4f39d1b63f57e67",
+        "64eae3d7b1cb5e4cf076061077f72df4a062ea0e070221fe6f929a0f00378682"
       );
       for(const endpoint of ["/","/search?q=abc","/jobs","/jobs/new","/jobs/job-1","/leases"]){
         const denied=await app.inject({method:"GET",url:endpoint});
-        // Original non-API handlers redirect anonymous requests to /login.
-        expect(denied.statusCode).toBe(302);
-        expect(denied.headers.location).toContain("/login");
+        // SEP05 single-UI: browser GETs are the public shell for every
+        // principal; login gating happens client-side against the JSON API.
+        expect(denied.statusCode).toBe(200);
+        expect(denied.headers["content-type"]).toContain("text/html");
       }
     }finally {
       await app.close();store.close();rmSync(dir,{recursive:true,force:true});

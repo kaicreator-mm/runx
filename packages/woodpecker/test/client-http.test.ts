@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { EcfError } from "@ecf/contracts";
 import { HttpWoodpeckerClient } from "../src/client.ts";
+import { HttpEcfLeaseClient } from "../src/ecf-http.ts";
 import { requestJson } from "../src/http.ts";
 import type { FetchInitLike, FetchLike, FetchResponseLike } from "../src/http.ts";
 
@@ -418,5 +419,75 @@ describe("HttpWoodpeckerClient", () => {
     // ambiguous outcome instead of assuming the create did not happen.
     await expectEcfError(client.createAgent("ecf-wp-x"), "provider_error", /outcome ambiguous/);
     expect(posts).toBe(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// B02 #647 — HttpEcfLeaseClient: paged terminal-lease audit history and the
+// fail-closed refusal of incomplete hot listings (this package's write-set
+// pins client additions here; the wire contract lives in src/ecf-http.ts).
+// ---------------------------------------------------------------------------
+
+const ECP_BASE = "https://cp.example.com";
+const B02_LEASE_WIRE = {
+  lease_id: "l1",
+  state: "Active",
+  idle_since: "2026-09-20T11:50:00Z",
+  created_at: "2026-09-20T11:00:00Z",
+  agent_name: "ecf-wp-abcd1234",
+  resource_class: "elastic",
+};
+
+describe("HttpEcfLeaseClient B02 #647", () => {
+  it("listLeaseHistory pages terminal leases with cursor/limit params and Bearer auth", async () => {
+    const page1 = {
+      leases: [
+        { lease_id: "wl-1", state: "Released", created_at: "2026-08-01T00:00:00Z", updated_at: "2026-08-01T00:05:00Z", agent_name: "agent-1", archived_at: null },
+        { lease_id: "wl-2", state: "Lost", created_at: "2026-08-01T00:01:00Z", updated_at: "2026-08-01T00:06:00Z", agent_name: null, archived_at: "2026-09-01T00:00:00Z" },
+      ],
+      next_cursor: "cur-2",
+      has_more: true,
+    };
+    const page2 = { leases: [], next_cursor: null, has_more: false };
+    const { fetchImpl, calls } = stubFetch((call) => {
+      if ((call.url as string).includes("cursor=cur-2")) return res(200, page2);
+      return res(200, page1);
+    });
+    const client = new HttpEcfLeaseClient(ECP_BASE, "cp-tok", fetchImpl);
+
+    const first = await client.listLeaseHistory("woodpecker", { limit: 500 });
+    expect(first.leases).toHaveLength(2);
+    expect(first.leases[0]).toMatchObject({ lease_id: "wl-1", state: "Released", agent_name: "agent-1", archived_at: null });
+    expect(first.leases[1]?.archived_at).toBe("2026-09-01T00:00:00Z");
+    expect(first.next_cursor).toBe("cur-2");
+    expect(calls[0]?.url).toBe(`${ECP_BASE}/v1/woodpecker/leases/history?purpose=woodpecker&limit=500`);
+    expect(calls[0]?.init?.headers?.Authorization).toBe("Bearer cp-tok");
+
+    const second = await client.listLeaseHistory("woodpecker", { cursor: first.next_cursor });
+    expect(second.leases).toHaveLength(0);
+    expect(second.next_cursor).toBeNull();
+    expect(calls[1]?.url).toBe(`${ECP_BASE}/v1/woodpecker/leases/history?purpose=woodpecker&cursor=cur-2`);
+  });
+
+  it("refuses a hot listing envelope that declares itself truncated (incomplete page → no acquire/release)", async () => {
+    const { fetchImpl } = stubFetch(() => res(200, { leases: [B02_LEASE_WIRE], truncated: true }));
+    const client = new HttpEcfLeaseClient(ECP_BASE, "t", fetchImpl);
+    try {
+      await client.listAgentLeases("woodpecker");
+      expect.unreachable("truncated listing must throw");
+    } catch (err) {
+      expect(err).toBeInstanceOf(EcfError);
+      expect((err as EcfError).code).toBe("internal");
+      expect((err as EcfError).message).toContain("declared truncated");
+    }
+  });
+
+  it("refuses a hot listing envelope carrying next_cursor (partial live page)", async () => {
+    const { fetchImpl } = stubFetch(() => res(200, { leases: [B02_LEASE_WIRE], next_cursor: "more" }));
+    const client = new HttpEcfLeaseClient(ECP_BASE, "t", fetchImpl);
+    await expect(client.listAgentLeases("woodpecker")).rejects.toMatchObject({
+      code: "internal",
+      message: expect.stringContaining("incomplete page"),
+    });
   });
 });

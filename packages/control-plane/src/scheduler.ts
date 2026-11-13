@@ -11,6 +11,7 @@
  * why fallback, expected runtime cache hit, network budget and estimated cost.
  */
 import {
+  EcfError,
   estimateNetworkCost,
   fixedPoolHourlyCost,
   hashJobSpec,
@@ -125,27 +126,44 @@ export class Scheduler {
     });
   }
 
-  /**
-   * F-C01: deterministic launch-material rebuild from the durable Job + Lease
-   * (its PINNED offer — never a fresh scan result) so a resumed acquire sends
-   * the identical provider request under the identical deterministic token.
-   */
-  private rebuildLaunchMaterial(job: JobRecord, lease: LeaseRecord): LaunchSpec | null {
-    const offer = lease.offer;
-    if (!offer) return null;
+  private buildJobLaunchMaterial(
+    job: JobRecord,
+    lease: LeaseRecord,
+    offer: ComputeOffer,
+    req: ComputeRequirement,
+  ): LaunchSpec {
     return buildLaunchSpec(
       { config: this.config, nodeImages: this.nodeImages, clock: this.clock, agentTokenSigner: this.agentTokenSigner },
       {
         leaseId: lease.lease_id,
         epoch: lease.epoch,
         offer,
-        req: this.allocation.normalizeRequirement(job.spec.compute),
+        req,
         egressClass: job.spec.network.egress_class,
         tenant: job.spec.job.tenant,
         purpose: "job",
         sshKey: job.spec.job.ssh_key || undefined,
+        workerLaunchPlan: lease.worker_launch_plan ?? undefined,
       },
     );
+  }
+
+  /**
+   * F-C01: deterministic launch-material rebuild from the durable Job + Lease
+   * (its PINNED offer — never a fresh scan result) so a resumed acquire sends
+   * the identical provider request under the identical deterministic token.
+   * Validation errors are settled according to the lease's provider-effect
+   * state and contained to this job rather than escaping the recovery loop.
+   */
+  private rebuildLaunchMaterial(job: JobRecord, lease: LeaseRecord): LaunchSpec | null {
+    const offer = lease.offer;
+    if (!offer) return null;
+    try {
+      return this.buildJobLaunchMaterial(job, lease, offer, this.allocation.normalizeRequirement(job.spec.compute));
+    } catch (err) {
+      this.leases.recordLaunchMaterialError(lease.lease_id, err instanceof Error ? err.message : String(err));
+      return null;
+    }
   }
 
   /** Maps AcquireCoordinator recovery outcomes onto the placement union. */
@@ -395,43 +413,45 @@ export class Scheduler {
     const idempotencyKey = `job:${job.job_id}:attempt:${job.attempt}`;
     let lease = this.store.findLiveLeaseByIdempotencyKey(idempotencyKey, "job");
     if (!lease) {
-      lease = this.allocation.createJobLease({
-        provider: offer.provider,
-        account: offer.account,
-        resource_class: "elastic",
-        isolation: "vm",
-        enforcement: "both",
-        billing: offer.billing,
-        interruptible: req.interruptible,
-        ttl_seconds: ttlMinutes * 60,
-        tenant: job.spec.job.tenant,
-        offer,
-        node_image: nodeImage,
-        // Deterministic per job attempt (AC8: retried acquires never duplicate).
-        idempotency_key: idempotencyKey,
-        region: offer.region,
-        zone: offer.zone === "" ? null : offer.zone,
-      });
+      try {
+        lease = this.allocation.createJobLease({
+          provider: offer.provider,
+          account: offer.account,
+          resource_class: "elastic",
+          isolation: "vm",
+          enforcement: "both",
+          billing: offer.billing,
+          interruptible: req.interruptible,
+          ttl_seconds: ttlMinutes * 60,
+          tenant: job.spec.job.tenant,
+          offer,
+          node_image: nodeImage,
+          // Deterministic per job attempt (AC8: retried acquires never duplicate).
+          idempotency_key: idempotencyKey,
+          region: offer.region,
+          zone: offer.zone === "" ? null : offer.zone,
+        });
+      } catch (err) {
+        if (err instanceof EcfError && err.code === "validation") {
+          return { outcome: null, reason: `lease write-ahead validation failed: ${err.message}` };
+        }
+        throw err;
+      }
     }
-    // Launch material always rebuilds from the LEASE's pinned offer.
+    // Launch material always rebuilds from the LEASE's pinned offer and is
+    // validated before the job enters Acquiring or any provider call is made.
     const launchOffer = lease.offer ?? offer;
+    let launch: LaunchSpec;
+    try {
+      launch = this.buildJobLaunchMaterial(job, lease, launchOffer, req);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      this.leases.recordLaunchMaterialError(lease.lease_id, message);
+      return { outcome: null, reason: `launch material validation failed: ${message}` };
+    }
 
     // Job enters Acquiring BEFORE the provider call (§17.1 write-ahead).
     this.jobs.transition(jobId, "Acquiring", { lease_id: lease.lease_id, placement_id: ctx.decisionId });
-
-    const launch = buildLaunchSpec(
-      { config: this.config, nodeImages: this.nodeImages, clock: this.clock, agentTokenSigner: this.agentTokenSigner },
-      {
-        leaseId: lease.lease_id,
-        epoch: lease.epoch,
-        offer: launchOffer,
-        req,
-        egressClass: job.spec.network.egress_class,
-        tenant: job.spec.job.tenant,
-        purpose: "job",
-        sshKey: job.spec.job.ssh_key || undefined,
-      },
-    );
 
     const result = lease.state === "Acquiring"
       ? await this.allocation.resumeJobLease(lease.lease_id, launch)

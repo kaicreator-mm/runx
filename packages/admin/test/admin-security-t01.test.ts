@@ -36,7 +36,7 @@ function stubCpFetch(responses: Record<string, unknown>): typeof fetch {
     }
     return new Response(JSON.stringify({ error: { code: "not_found", message: "stub miss: " + u } }), {
       status: 404,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" }
     });
   }) as unknown as typeof fetch;
 }
@@ -46,7 +46,7 @@ function makeServer() {
     bootstrapPassword: TEST_BOOTSTRAP_PASSWORD,
     dbPath: join(dir, "srv.sqlite"),
     controlPlaneUrl: "http://cp-stub",
-    reportsDir: join(dir, "reports"),
+    reportsDir: join(dir, "reports")
   });
 }
 
@@ -57,13 +57,13 @@ async function login(
   password: string,
   role: "admin" | "operator" | "viewer" = "admin",
   tenant = "default",
-  next?: string,
+  next?: string
 ): Promise<{ cookie: string; csrf: string }> {
   store.createUser(username, password, role, tenant);
   const resp = await app.inject({
     method: "POST",
     url: "/login",
-    payload: { username, password, ...(next === undefined ? {} : { next }) },
+    payload: { username, password, ...(next === undefined ? {} : { next }) }
   });
   expect(resp.statusCode).toBe(302);
   const cookie = (resp.headers["set-cookie"] as string).split(";")[0] as string;
@@ -89,7 +89,7 @@ describe("T01 F-A01 API-token role fail-closed", () => {
       method: "POST",
       url: "/tokens",
       headers: { cookie: a.cookie },
-      payload: { name: "evil-bot", role: "superadmin", _csrf: a.csrf },
+      payload: { name: "evil-bot", role: "superadmin", _csrf: a.csrf }
     });
     expect(resp.statusCode).toBe(400);
     expect(resp.json()).toMatchObject({ error: { code: "validation" } });
@@ -124,29 +124,35 @@ describe("T01 F-A01 API-token role fail-closed", () => {
       const me = await app.inject({ method: "GET", url: "/api/v1/me", headers: { authorization: `Bearer ${legacy}` } });
       expect(me.statusCode).toBe(401);
       const usersGet = await app.inject({ method: "GET", url: "/users", headers: { authorization: `Bearer ${legacy}` } });
-      // HTML GET routes refuse anonymous browsers with a redirect to /login —
-      // the legacy invalid token is indistinguishable from no token (401/302,
-      // never 200).
-      expect([302, 401]).toContain(usersGet.statusCode);
-      if (usersGet.statusCode === 302) expect(String(usersGet.headers.location)).toContain("/login");
+      // SEP05: the browser page is the public shell (200, zero data); the
+      // legacy invalid token is refused at the JSON boundary like no token.
+      expect(usersGet.statusCode).toBe(200);
+      expect(String(usersGet.headers["content-type"])).toContain("text/html");
+      const usersJson = await app.inject({ method: "GET", url: "/api/v2/admin/users", headers: { authorization: `Bearer ${legacy}` } });
+      expect([302, 401]).toContain(usersJson.statusCode);
       const createAdmin = await app.inject({
         method: "POST",
         url: "/users",
         headers: { authorization: `Bearer ${legacy}` },
-        payload: { username: "escalated", password: "pw-12345678", role: "admin" },
+        payload: { username: "escalated", password: "pw-12345678", role: "admin" }
       });
       expect(createAdmin.statusCode).toBe(401);
       expect(store.findUser("escalated")).toBeUndefined();
 
       // Ordinary VALID operator token still gets 403 on the admin-only route.
       const { token: opToken } = store.createApiToken("op", "operator", "default");
-      const opUsers = await app.inject({ method: "GET", url: "/users", headers: { authorization: `Bearer ${opToken}` } });
+      const opUsers = await app.inject({ method: "GET", url: "/api/v2/admin/users", headers: { authorization: `Bearer ${opToken}` } });
       expect(opUsers.statusCode).toBe(403);
 
       // Valid admin token works.
       const { token: adminToken } = store.createApiToken("adm", "admin", "default");
-      const adminUsers = await app.inject({ method: "GET", url: "/users", headers: { authorization: `Bearer ${adminToken}` } });
+      // SEP05 single-UI: role gates live at the JSON boundary (browser GETs
+      // are the public shell).
+      const adminUsers = await app.inject({ method: "GET", url: "/api/v2/admin/users", headers: { authorization: `Bearer ${adminToken}` } });
       expect(adminUsers.statusCode).toBe(200);
+      const operatorToken = store.createApiToken("op", "operator", "default").token;
+      const operatorUsers = await app.inject({ method: "GET", url: "/api/v2/admin/users", headers: { authorization: `Bearer ${operatorToken}` } });
+      expect(operatorUsers.statusCode).toBe(403);
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -230,14 +236,25 @@ describe("T01 F-A03 summary fails closed on CP error", () => {
     }
   });
 
-  it("client failure-dot script preserves indicators on unknown data shapes", () => {
-    const html = layout({ title: "t" }, "<p>x</p>");
-    // The 60s fail-dot poller must NOT clear the dot unless it received a
-    // well-formed summary payload; a 503/unknown body preserves state.
-    expect(html).toContain("/api/v1/summary");
-    expect(html).toContain("jobs_total");
-    expect(html).toContain("by_state");
-    expect(html).toMatch(/typeof data\.jobs_total !== "number"[\s\S]*return/);
+  it("summary JSON fails closed on unknown data shapes (the old fail-dot poller is gone with the SSR UI)", async () => {
+    // SEP05: the fail-dot script lived in the removed SSR chrome. The oracle
+    // it enforced — a malformed/outage summary must never read as healthy —
+    // now lives at the JSON boundary and in the Admin-Web requireData gate.
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response("<html>not json</html>", { status: 200 })) as unknown as typeof fetch;
+    const { app, store } = makeServer();
+    try {
+      await app.ready();
+      const a = await login(app, store, "fa3", "pw-12345678", "viewer");
+      const summary = await app.inject({ method: "GET", url: "/api/v1/summary", headers: { cookie: a.cookie } });
+      expect(summary.statusCode).toBe(503);
+      expect(summary.json()).toMatchObject({ ok: false });
+    } finally {
+      globalThis.fetch = realFetch;
+      store.close();
+      await app.close();
+    }
+    void layout;
   });
 });
 

@@ -48,6 +48,9 @@ import type {
   LeaseRecord,
   NetworkUsageRecord,
   NodeImageRegistrySnapshot,
+  ResourceOperationKind,
+  ResourceOperationRecord,
+  ResourceOperationStatus,
   RuntimeBuildOperationRecord,
   RuntimeBuildOperationState,
   WoodpeckerLeaseRow,
@@ -81,6 +84,170 @@ export interface LeaseFilter {
   states?: readonly LeaseState[];
   tenant?: string;
   purpose?: string;
+}
+
+/**
+ * B02 (#647): stable keyset page over leases. Every read is bounded (SQL LIMIT
+ * is unconditional — the full history is never returned in one call); readers
+ * continue from `next_cursor` until `has_more` is false. Order is stable
+ * (created_at ASC, lease_id ASC), identical to the unfiltered listing.
+ */
+export interface LeasePage {
+  items: LeaseRecord[];
+  /** Opaque keyset cursor for the next page; null when the set is exhausted. */
+  next_cursor: string | null;
+  /** True when at least one more row matches beyond this page. */
+  has_more: boolean;
+}
+
+export interface LeasePageQuery {
+  filter?: LeaseFilter;
+  /** Rows per page (clamped to the store-agreed ceiling when omitted/oversized). */
+  limit?: number;
+  cursor?: string | null;
+}
+
+/** One paged audit entry over terminal woodpecker leases (hot table ∪ archive). */
+export interface LeaseHistoryEntry {
+  lease: LeaseRecord;
+  /** woodpecker side-table value; frozen into the archive row at GC time. */
+  agent_name: string | null;
+  /** Set once the row went through retention GC; null while still in the hot table. */
+  archived_at: string | null;
+}
+
+export interface LeaseHistoryPage {
+  items: LeaseHistoryEntry[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+export interface LeaseHistoryQuery {
+  purpose?: string;
+  limit?: number;
+  cursor?: string | null;
+}
+
+/** Retention GC input: archive + delete contracts-terminal rows in ONE transaction. */
+export interface LeaseTerminalArchiveInput {
+  purpose: string;
+  /** Only rows with updated_at <= this ISO cutoff are eligible (retention window). */
+  olderThanUpdatedAt: string;
+  /** Upper bound on rows archived+deleted per run (bounded work per call). */
+  maxRows: number;
+  archivedAt: string;
+}
+
+export interface LeaseTerminalArchiveResult {
+  /** Rows moved to lease_terminal_archive and deleted from the hot table. */
+  archived: number;
+}
+
+
+// -- M03 resource-operation journal (#657) ------------------------------------
+// Typed claim/transition/readback over ONE journal table. Claim identity is
+// tenant+request_key with an immutable canonical input fingerprint (replay of
+// the same fingerprint returns the existing row; the same key with a different
+// fingerprint is a typed conflict). Transitions are guarded
+// (token+fingerprint+from-status CAS) against a frozen legal-transition set;
+// OUTCOME_UNKNOWN is the typed terminal-uncertain status whose rows stay
+// recoverable alongside PENDING/RUNNING. The journal never controls Cloud
+// acquisition.
+
+export interface ClaimResourceOperationInput {
+  opId: string;
+  tenant: string;
+  requestKey: string;
+  kind: ResourceOperationKind;
+  inputFingerprint: string;
+  operationToken: string;
+  /** Canonical kind-specific journal input (stored as JSON verbatim). */
+  input: unknown;
+  createdAt: Timestamp;
+}
+
+export type ClaimResourceOperationResult =
+  | { kind: "created"; operation: ResourceOperationRecord }
+  | { kind: "replay"; operation: ResourceOperationRecord };
+
+export interface ResourceOperationTransitionInput {
+  opId: string;
+  tenant: string;
+  inputFingerprint: string;
+  operationToken: string;
+  from: ResourceOperationStatus;
+  to: ResourceOperationStatus;
+  output?: unknown | null;
+  error?: string | null;
+  updatedAt: Timestamp;
+}
+
+/** Guarded same-state metadata report for a running provider operation. */
+export interface ResourceOperationOutputUpdateInput {
+  opId: string;
+  tenant: string;
+  inputFingerprint: string;
+  operationToken: string;
+  expectedStatus: "RUNNING";
+  /** Additive JSON object; existing keys may only be replayed identically. */
+  output: Record<string, unknown>;
+  updatedAt: Timestamp;
+}
+
+/** Bounded journal listing (kind/status/tenant filters; clamped limit). */
+export interface ResourceOperationListQuery {
+  tenant?: string;
+  kind?: ResourceOperationKind;
+  status?: ResourceOperationStatus;
+  limit?: number;
+}
+
+/**
+ * M03 atomic READY publication: the NodeImageRevision register (existing
+ * node_image_revisions registry, canonical-content idempotent, optional
+ * activation) and the journal's guarded terminal SUCCEEDED transition commit
+ * in ONE StoreUnitOfWork transaction — a crash leaves neither a published
+ * revision behind a non-terminal journal row nor a terminal row without its
+ * published revision.
+ */
+export interface ImageReadyPublicationInput {
+  opId: string;
+  tenant: string;
+  inputFingerprint: string;
+  operationToken: string;
+  from: ResourceOperationStatus;
+  revision: NodeImageRevision;
+  activate: boolean;
+  updatedAt: Timestamp;
+}
+
+export interface ImageReadyPublicationResult {
+  operation: ResourceOperationRecord;
+  snapshot: NodeImageRegistrySnapshot;
+}
+
+/**
+ * A03-ready success publication for the already-reserved agent_task journal kind.
+ * The pointer identifies a separately persisted immutable task result, never
+ * a live ZCode SQLite session or untrusted provider response body.
+ * Caller must have independently verified the canonical Worker lease/epoch
+ * and the result bytes before this Store-only atomic commit.
+ */
+export interface AgentTaskResultPointer {
+  task_id: string;
+  result_ref: string;
+  result_sha256: string;
+  result_bytes: number;
+}
+
+export interface AgentTaskSuccessPublicationInput {
+  opId: string;
+  tenant: string;
+  inputFingerprint: string;
+  operationToken: string;
+  from: "RUNNING" | "OUTCOME_UNKNOWN";
+  result: AgentTaskResultPointer;
+  updatedAt: Timestamp;
 }
 
 
@@ -274,6 +441,26 @@ export interface Store {
   insertLease(lease: LeaseRecord): void;
   getLease(leaseId: string): LeaseRecord | undefined;
   listLeases(filter?: LeaseFilter): LeaseRecord[];
+  /**
+   * B02 (#647): bounded stable keyset page (same ordering/filters as listLeases).
+   * The autoscaler hot path pages through this instead of listLeases so a 100k
+   * terminal-row backlog can never inflate a single read.
+   */
+  listLeasesPage(query?: LeasePageQuery): LeasePage;
+  /**
+   * B02 (#647): paged audit cursor over TERMINAL woodpecker leases — hot rows
+   * still awaiting retention GC plus everything already in the archive — one
+   * continuous (created_at, lease_id) stream. Live states are never returned.
+   */
+  listLeaseHistoryPage(query?: LeaseHistoryQuery): LeaseHistoryPage;
+  /**
+   * B02 (#647) retention GC: in ONE transaction, copy contracts-terminal
+   * (Released) rows of `purpose` older than the cutoff into the archive and
+   * delete them from the hot table (at most maxRows rows). Live/idempotency/
+   * acquiring rows and the agent mapping of live leases are never touched;
+   * rows that can still transition (Failed/Lost/…) stay until they settle.
+   */
+  archiveTerminalLeases(input: LeaseTerminalArchiveInput): LeaseTerminalArchiveResult;
   updateLease(leaseId: string, patch: Partial<LeaseRecord>, updatedAt?: Timestamp): LeaseRecord | undefined;
   /**
    * Live lease for an idempotent acquire replay (§17.1/AC8): states that the
@@ -350,6 +537,11 @@ export interface Store {
   insertWoodpeckerLease(row: WoodpeckerLeaseRow): void;
   getWoodpeckerLease(leaseId: string): WoodpeckerLeaseRow | undefined;
   listWoodpeckerLeases(): WoodpeckerLeaseRow[];
+  /**
+   * B02 (#647): agent_name for exactly the requested lease ids — bounded
+   * hot-path lookup instead of loading the whole (unbounded) side table.
+   */
+  getAgentNamesByLease(leaseIds: readonly string[]): Map<string, string>;
 
   // -- node image registry (D002) ---------------------------------------------
   // SQLite is the mutable runtime authority; config only seeds once.
@@ -496,6 +688,24 @@ export interface Store {
   transitionBuildOperation(input: GuardedRuntimeOperationTransition): RuntimeBuildOperationRecord;
   getBuildOperation(operationId: string): RuntimeBuildOperationRecord | undefined;
   listRecoverableBuildOperations(): RuntimeBuildOperationRecord[];
+
+  // -- M03 resource-operation journal (#657) -----------------------------------
+  // One journal for image_build (and the reserved agent_task kind): claim by
+  // tenant+request_key with an immutable canonical input fingerprint, guarded
+  // typed transitions, bounded readback/recovery, and the atomic image READY
+  // publication. The journal never controls Cloud acquisition.
+
+  claimResourceOperation(input: ClaimResourceOperationInput): ClaimResourceOperationResult;
+  getResourceOperation(opId: string): ResourceOperationRecord | undefined;
+  getResourceOperationByRequestKey(tenant: string, requestKey: string): ResourceOperationRecord | undefined;
+  transitionResourceOperation(input: ResourceOperationTransitionInput): ResourceOperationRecord;
+  updateResourceOperationOutput(input: ResourceOperationOutputUpdateInput): ResourceOperationRecord;
+  listResourceOperations(query?: ResourceOperationListQuery): ResourceOperationRecord[];
+  /** Recoverable (non-terminal) journal rows: PENDING/RUNNING/OUTCOME_UNKNOWN. */
+  listRecoverableResourceOperations(kind?: ResourceOperationKind): ResourceOperationRecord[];
+  publishImageReadyOperation(input: ImageReadyPublicationInput): ImageReadyPublicationResult;
+  /** One atomic agent_task result pointer + terminal SUCCEEDED CAS; no new table. */
+  publishAgentTaskSuccess(input: AgentTaskSuccessPublicationInput): ResourceOperationRecord;
 
   commitReady(input: RuntimeReadyCommitInput): RuntimeRevisionRecord;
   insertPrebuiltReady(revision: RuntimeRevisionRecord): RuntimeRevisionRecord;

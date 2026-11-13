@@ -6,12 +6,21 @@
  */
 import { parseArgs } from "node:util";
 import type { AddressInfo } from "node:net";
+import { EcfError, parseSshEd25519PublicKey } from "@ecf/contracts";
 import { loadConfig } from "../config.ts";
 import { buildSystem, controlPlaneConfig } from "../compose.ts";
 import type { BuildSystemOptions } from "../compose.ts";
 import { resolveV06OperatorExposureProfile } from "../v06-operator-exposure-profile.ts";
 import { resolveV06OperatorBootstrap } from "../v06-operator-loopback-env.ts";
 import type { CommandContext } from "../context.ts";
+import { parseWorkerSshGatewayEnv } from "../worker-ssh-gateway.ts";
+import { parseWorkerSshControlPlaneEnv } from "../worker-ssh-client.ts";
+import { composeServingAgentTaskRunner } from "../agent-task-runner-compose.ts";
+import type { ComposedAgentTaskRunner } from "../agent-task-runner-compose.ts";
+import { composeMcpFacadeTools, parseMcpFacadeToken } from "../mcp-facade.ts";
+import { WorkerOperations } from "@ecf/control-plane";
+import { startMcpHttpServer } from "@ecf/mcp";
+import type { McpHttpServerHandle } from "@ecf/mcp";
 
 /**
  * T07 trusted operator-only SSH composition: the ONLY way `ecf serve` can
@@ -47,6 +56,9 @@ export async function run(args: string[], ctx: CommandContext,
       host: { type: "string" },
       port: { type: "string" },
       "operator-exposure-profile": { type: "string" },
+      // #847 P1-C: mount the MCP facade INSIDE this serving process (one
+      // Store handle; no MCP stop/start can ever be needed for publication).
+      "mcp-port": { type: "string" },
     },
     allowPositionals: false,
   });
@@ -79,6 +91,33 @@ export async function run(args: string[], ctx: CommandContext,
       ? { effective_tenant: tenant, deployment_id: config.deployment }
       : null,
   });
+  const workerGateway = parseWorkerSshGatewayEnv(ctx.env);
+  const workerControlPlane = parseWorkerSshControlPlaneEnv(ctx.env);
+  const workerConfigured = workerGateway.state !== "absent" || workerControlPlane.state !== "absent";
+  if (workerConfigured && (
+      workerGateway.state !== "configured" || workerControlPlane.state !== "configured" ||
+      options.trustedSsh == null)) {
+    const reason = workerGateway.state === "invalid"
+      ? workerGateway.reason
+      : workerControlPlane.state === "invalid"
+        ? workerControlPlane.reason
+        : "complete Gateway, loopback CP and trusted session composition is required";
+    throw new EcfError("validation", `Worker SSH serve composition is invalid: ${reason}`);
+  }
+  const workerSshGateway = workerGateway.state === "configured" &&
+      workerControlPlane.state === "configured"
+    ? {
+        gateway: {
+          id: workerGateway.config.id,
+          host_key_fingerprint: parseSshEd25519PublicKey(
+            workerGateway.config.gatewayHostPublicKey,
+          )!.fingerprint,
+          host_public_key: workerGateway.config.gatewayHostPublicKey,
+        },
+        clientGatewayPublicKey: workerGateway.config.clientGatewayPublicKey,
+        listen: workerControlPlane.config,
+      }
+    : undefined;
   const system = buildSystem(config, {
     ...(operatorExposure == null ? {} : { v06OperatorExposure: operatorExposure }),
     ...(operatorIngress == null ? {} : { v06OperatorLoopback: operatorIngress.binding }),
@@ -86,12 +125,18 @@ export async function run(args: string[], ctx: CommandContext,
       v06SshGateway: options.trustedSsh.v06SshGateway,
       v06SshSessions: options.trustedSsh.v06SshSessions,
     }),
+    ...(workerSshGateway == null ? {} : { workerSshGateway }),
     dev: values.dev,
     env: ctx.env,
     configSource: source,
     warn: (msg) => ctx.stderr(`[ecf] warning: ${msg}`),
   });
 
+  // #847 P1-C: in-process surfaces over the ONE store this serve owns.
+  let agentTaskRunner: ComposedAgentTaskRunner | null = null;
+  let agentTaskRunnerDisabled = "";
+  let mcpHandle: McpHttpServerHandle | null = null;
+  let mcpImageBuildRunner: ReturnType<typeof composeMcpFacadeTools>["imageBuildRunner"] | null = null;
   let exposureTimer: ReturnType<typeof setInterval> | null = null;
   try {
     await system.cp.api.listen({ host: config.listen.host, port: config.listen.port });
@@ -102,6 +147,52 @@ export async function run(args: string[], ctx: CommandContext,
       await system.cp.v06OperatorIngress.listenLoopback(operatorIngress.port);
     }
     system.cp.start();
+    // P1-C: compose the AgentTask runner inside the serving CP process
+    // (typed-disabled unless the agentBoot/identity/tenant lane is on).
+    // WorkerOperations is a read facade over the same store/leases/agentBoot
+    // (no second handle); identical construction to the MCP composition.
+    const workerOperations = new WorkerOperations({
+      store: system.cp.store,
+      leases: system.cp.leases,
+      offerEngine: system.offerEngine,
+      config: system.cp.config,
+      nodeImages: system.cp.nodeImages,
+      ...(system.cp.agentBoot != null ? { agentBoot: system.cp.agentBoot } : {}),
+    });
+    const runnerOutcome = composeServingAgentTaskRunner({
+      system: {
+        store: system.cp.store,
+        agentBoot: system.cp.agentBoot,
+        agentTaskDispatch: system.cp.agentTaskDispatch,
+        workerOperations,
+        config: { effectiveTenant: system.cp.config.effectiveTenant },
+      },
+      onEvent: (e) => ctx.stdout(`[agent-task] ${e.kind} ${e.opId}${e.detail ? ` (${e.detail})` : ""}`),
+    });
+    if ("disabled" in runnerOutcome) {
+      agentTaskRunnerDisabled = runnerOutcome.disabled;
+      ctx.stderr(`[ecf] agent_task runner disabled: ${runnerOutcome.disabled}`);
+    } else {
+      agentTaskRunner = runnerOutcome;
+      agentTaskRunner.start();
+      ctx.stdout("  agent_task runner: in-process (journal recovery + authenticated dispatch)");
+    }
+    if (values["mcp-port"] !== undefined) {
+      const mcpPort = Number(values["mcp-port"]);
+      if (!Number.isInteger(mcpPort) || mcpPort < 0 || mcpPort > 65535) {
+        throw new EcfError("validation", `invalid --mcp-port: ${values["mcp-port"]}`);
+      }
+      const tenant = system.cp.config.effectiveTenant;
+      if (tenant == null || tenant.trim() === "") {
+        throw new EcfError("validation", "--mcp-port requires a configured effective tenant");
+      }
+      const token = parseMcpFacadeToken(ctx.env);
+      const facade = composeMcpFacadeTools(system, ctx.env, tenant, null, { servingControlPlane: true });
+      mcpImageBuildRunner = facade.imageBuildRunner;
+      mcpHandle = await startMcpHttpServer({ host: "127.0.0.1", port: mcpPort, token, tools: facade.tools.tools });
+      mcpImageBuildRunner.start();
+      ctx.stdout(`  mcp facade: in-process ${mcpHandle.url}/mcp (worker_ssh_info ${facade.workerSshStatus})`);
+    }
     if (system.v06SshSessions != null) {
       // T07 startup barrier: reconcile/terminate orphaned dedicated SSH
       // sessions, prove zero survivors, then open the authorization intake
@@ -109,6 +200,12 @@ export async function run(args: string[], ctx: CommandContext,
       // closed (fail-closed) while the CP itself keeps serving.
       const sessions = await system.v06SshSessions.start();
       if (sessions.state === "READY") {
+        if (system.cp.workerSsh != null) {
+          await system.cp.workerSsh.listen();
+          const bridge = system.cp.workerSsh.address();
+          if (bridge == null) throw new Error("Worker SSH bridge did not bind its loopback listener");
+          ctx.stdout(`  worker_ssh_info: heartbeat CP bridge ${bridge.host}:${bridge.port} (token required)`);
+        }
         ctx.stdout("  ssh gateway: dedicated session admission open (sweep watchdog armed)");
       } else {
         ctx.stderr(`[ecf] ssh gateway session admission BLOCKED: ${sessions.reason} — intake stays closed`);
@@ -147,9 +244,9 @@ export async function run(args: string[], ctx: CommandContext,
       void tick();
     }
   } catch (err) {
-    // Startup failure must not leak a started watchdog/intake: dispose the
-    // whole composed system (SSH intake/watchdog stop before CP close), not
-    // just the CP listener.
+    // Startup failure must not leak a started watchdog/intake or background
+    // MCP image dispatcher. Persisted in-flight rows are restart-recoverable.
+    mcpImageBuildRunner?.stop();
     await system.dispose();
     throw err;
   }
@@ -170,6 +267,9 @@ export async function run(args: string[], ctx: CommandContext,
   ctx.stdout(`  storage:      ${config.storage.scheme}${config.storage.scheme === "fs" ? ` (${config.storage.root})` : ""}`);
   ctx.stdout(`  providers:    ${system.providers.map((p) => p.name).join(", ") || "(none)"}`);
   ctx.stdout(`  admin token:  ${config.adminToken ? "required (Bearer)" : "not set (open API)"}`);
+  if (agentTaskRunnerDisabled !== "") {
+    ctx.stdout(`  agent_task:   disabled (${agentTaskRunnerDisabled.slice(0, 60)}…)`);
+  }
   ctx.stdout(`  endpoints:    GET ${url}/v1/health · POST ${url}/v1/jobs · GET ${url}/v1/leases · GET ${url}/v1/pool/nodes`);
   ctx.stdout("Press Ctrl+C to stop.");
 
@@ -200,6 +300,13 @@ export async function run(args: string[], ctx: CommandContext,
           ctx.stderr(
             `[ecf] ssh session intake stop error: ${err instanceof Error ? err.message : String(err)}`,
           );
+        }
+        agentTaskRunner?.stop();
+        mcpImageBuildRunner?.stop();
+        try {
+          await mcpHandle?.close();
+        } catch {
+          // facade close is best-effort; the CP close below is the authority
         }
         system.cp.stop();
         try {

@@ -22,9 +22,10 @@ import { createAliyunProvider } from "@ecf/provider-aliyun";
 import { createTencentProvider } from "@ecf/provider-tencent";
 import { FsBackend, MemBackend, OssBackend, buildOssEndpoint, buildStorageCredentials } from "@ecf/storage";
 import { createControlPlane } from "@ecf/control-plane";
-import type { ControlPlane, ControlPlaneDeps, StorageCredentialsFactory, V06DeploymentDomain, V06TrustedBuildHostBinding } from "@ecf/control-plane";
+import type { ControlPlane, ControlPlaneDeps, StorageCredentialsFactory, V06DeploymentDomain, V06TrustedBuildHostBinding, WorkerSshBridgeConfig, WorkerSshStore } from "@ecf/control-plane";
 import { disabledCapabilityReasons } from "@ecf/control-plane";
 import type { CliConfig } from "./config.ts";
+import { resolveEffectiveCell, type EffectiveCellComposition } from "./cell-compose.ts";
 import { deepMerge, resolveEffectiveTenant } from "./config.ts";
 import type { V06SshSystemdSession } from "./v06-ssh-session-fencing.ts";
 import { reconcileV06SshSessionsAfterRestart } from "./v06-ssh-startup-reconcile.ts";
@@ -196,6 +197,9 @@ export interface BuildSystemOptions {
   v06OperatorExposure?: NonNullable<ControlPlaneDeps["v06OperatorExposure"]>;
   /** Trust-pinned CP SSH Gateway grant capability, NOT arbitrary JSON/env config. */
   v06SshGateway?: NonNullable<ControlPlaneDeps["v06SshGateway"]>;
+  /** Heartbeat-CP-owned Worker SSH authority + private MCP bridge. Requires
+   * the complete trusted Gateway/session composition; never client input. */
+  workerSshGateway?: WorkerSshBridgeConfig;
   /** T07 trusted in-process SSH Gateway session composition (S3): an
    * INDEPENDENT OS watchdog child process owns the session fencer bindings
    * and the bounded sweep loop (survives parent SIGKILL with a verified,
@@ -240,6 +244,15 @@ export interface BuildSystemOptions {
   controlPlane?: Record<string, unknown>;
   /** Lazy break-glass SSH key state (admin-managed; see ssh-keys.ts). */
   sshKeyState?: SshKeyStateSource;
+  /** #635 standalone admin: compose the full System shape for provider-backed
+   * capabilities while the REAL control plane runs in another process. The
+   * composed CP is inert — never started or listened here — and its store is
+   * pinned to an explicit `:memory:` DB, so the live file-backed single-active
+   * lock is never acquired and same-config CP + Admin cannot contend. The
+   * inert CP must never receive durable/break-glass authority: that lives in
+   * the real CP's store only. Incompatible with the trusted live-CP options;
+   * combining them fails closed. */
+  inertCpMemoryStore?: boolean;
 }
 
 /** Lazy closures the providers call at acquire time (keys may change in the UI). */
@@ -250,6 +263,8 @@ export interface SshKeyStateSource {
 
 export interface System {
   config: CliConfig;
+  /** Shared immutable Cell authority for CLI/Admin; lease snapshots never re-read mutable config. */
+  effectiveCell: EffectiveCellComposition | null;
   registry: InMemoryProviderRegistry;
   providers: Provider[];
   offerEngine: SpotpickOfferEngine;
@@ -336,6 +351,11 @@ export function controlPlaneConfig(
   if (config.build != null) raw.build = config.build;
   if (config.principalChannel != null) raw.principalChannel = config.principalChannel;
   if (config.environments != null) raw.environments = config.environments;
+  // #830: the agent-boot producer block must survive the CLI whitelist —
+  // without it the serving CP silently composes without the publisher.
+  if (config.agentBoot != null) raw.agentBoot = config.agentBoot;
+  // #847 P1-B: the guest identity trust block survives the whitelist too.
+  if (config.agentIdentity != null) raw.agentIdentity = config.agentIdentity;
   const t = config.tuning;
   if (t.intervals) raw.intervals = t.intervals;
   if (t.heartbeatIntervalSeconds != null) raw.heartbeatIntervalSeconds = t.heartbeatIntervalSeconds;
@@ -349,6 +369,10 @@ export function controlPlaneConfig(
  * not listening — the serve command owns the lifecycle).
  */
 export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): System {
+  // C05: the same strict frozen Cell authority is resolved before either the
+  // real CP or standalone Admin composes providers, storage or a second store.
+  // Legacy contradictory topology/TTL is refused rather than silently applied.
+  const effectiveCell = resolveEffectiveCell(config);
   // Resolve the v0.5.1 security successor BEFORE provider/storage composition.
   const trustedCpConfig = controlPlaneConfig(config, opts.configSource ?? null, opts.configCwd);
   const trustedEffectiveTenant =
@@ -368,6 +392,27 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
   if (opts.v06SshSessions != null && (domain == null || opts.v06SshGateway == null)) {
     throw new EcfError("validation",
       "SSH session fencing requires the trusted CP SSH Gateway composition");
+  }
+  if (opts.workerSshGateway != null && (
+      domain == null || opts.v06SshGateway == null || opts.v06SshSessions == null)) {
+    throw new EcfError("validation",
+      "Worker SSH bridge requires the complete trusted Gateway and session composition");
+  }
+  if (opts.workerSshGateway != null && opts.v06SshGateway != null && (
+      opts.workerSshGateway.gateway.id !== opts.v06SshGateway.gateway.id ||
+      opts.workerSshGateway.gateway.host_key_fingerprint !== opts.v06SshGateway.gateway.host_key_fingerprint)) {
+    throw new EcfError("validation",
+      "Worker and Environment SSH lanes must pin the same Gateway identity at the shared UDS");
+  }
+  // #635: the inert memory-store CP is a capability scaffold for a separate
+  // admin process, never the single-active authority — trusted live-CP
+  // composition options would silently relocate that authority.
+  if (opts.inertCpMemoryStore && (
+      opts.v06QualifiedBuildHost != null || opts.v06OperatorLoopback != null ||
+      opts.v06OperatorExposure != null || opts.v06SshGateway != null ||
+      opts.v06SshSessions != null || opts.workerSshGateway != null)) {
+    throw new EcfError("validation",
+      "inert memory-store CP composition rejects trusted live-CP options");
   }
   if (opts.v06OperatorExposure != null && (
       opts.v06OperatorLoopback == null || domain == null ||
@@ -418,6 +463,11 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
   const cpRaw = deepMerge(trustedCpConfig, opts.controlPlane ?? {}) as Record<string, unknown>;
   // Tenant authority cannot be changed by generic CP tuning overrides.
   cpRaw["effectiveTenant"] = trustedEffectiveTenant;
+  // #635 standalone admin: the inert CP never owns the live store. `:memory:`
+  // is the store layer's own explicit non-single-active shape (the D003 file
+  // admission is skipped there), so provider-backed admin capabilities cannot
+  // contend the real CP's exclusive file lock.
+  if (opts.inertCpMemoryStore) cpRaw["dbPath"] = ":memory:";
   // T07: the independent OS watchdog supervisor is composed here but only
   // ASSIGNED after the CP exists (it routes CP authority reads). A revoke
   // racing that window reports the truthful UNKNOWN fence verdict.
@@ -428,6 +478,9 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     providers,
     storage,
     storageCredentialsFactory,
+    ...(effectiveCell != null
+      ? { workerLaunchPlanFactory: (leaseId: string) => effectiveCell.forNewLease(leaseId) }
+      : {}),
     ...(domain != null ? { v06DeploymentDomain: domain } : {}),
     ...(domain != null && opts.v06QualifiedBuildHost != null ? { v06QualifiedBuildHost: opts.v06QualifiedBuildHost } : {}),
     ...(config.v06.ingress.enabled && config.v06.ingress.approvedCellIngressIdentityRef != null
@@ -439,6 +492,8 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
       ? { v06OperatorExposure: opts.v06OperatorExposure } : {}),
     ...(domain != null && opts.v06SshGateway != null
       ? { v06SshGateway: opts.v06SshGateway } : {}),
+    ...(domain != null && opts.workerSshGateway != null
+      ? { workerSshGateway: opts.workerSshGateway } : {}),
     ...(domain != null && opts.v06SshSessions != null
       ? {
           v06SshGrantFence: async (grant: {
@@ -498,6 +553,28 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     }) == null) {
       throw new EcfError("validation", "unsafe ssh watchdog run dir or driver path");
     }
+    const admitGatewayKey = async (fingerprint: string) => {
+      const worker = cp.workerSsh;
+      if (worker != null) {
+        try {
+          const grant = (cp.store as unknown as WorkerSshStore)
+            .getActiveV06SshAccessGrantByGatewayKey({
+              gateway_id: worker.identity().gateway_id,
+              client_gateway_key_fingerprint: fingerprint,
+            });
+          if (grant != null && grant.principal_ref === "worker-ssh-local-operator") {
+            const lease = cp.store.getLease(grant.lease_id);
+            if (grant.instance_id !== grant.lease_id || lease?.purpose !== "worker") {
+              return { state: "DENIED" as const, reason: "Worker grant identity mismatch" };
+            }
+            return await worker.grants.admitGatewayKey(fingerprint);
+          }
+        } catch {
+          return { state: "UNAVAILABLE" as const, reason: "Worker grant routing unavailable" };
+        }
+      }
+      return await cp.v06SshGrantService!.admitGatewayKey(fingerprint);
+    };
     const trackedBindings = new Map<string, {
       grant_id: string; session: V06SshSystemdSession;
     }>();
@@ -513,7 +590,7 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     }, {
       readGrant: (id) => cp.v06SshGrantService!.readGrant(id),
       admitGatewayKey: async (fingerprint) =>
-        (await cp.v06SshGrantService!.admitGatewayKey(fingerprint)).state === "ADMITTED",
+        (await admitGatewayKey(fingerprint)).state === "ADMITTED",
     }, (event) => {
       if (event.t !== "child-exit" || event.expected) return;
       // The independent guardian DIED while the parent lives: fail closed —
@@ -588,8 +665,7 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
     const peerBoundKeys = createV06PeerBoundSshAuthorizedKeys({
       gatewayAccount: sessions.gatewayAccount,
       verifyUnixPeer: sessions.control.verifyUnixPeer,
-      admitGatewayKey: async (fingerprint) =>
-        cp.v06SshGrantService!.admitGatewayKey(fingerprint),
+      admitGatewayKey,
       bindSession: async (grant, session) => {
         // The watchdog child OWNS the binding; the handoff must be
         // acknowledged or admission fails closed (no keyline).
@@ -692,6 +768,7 @@ export function buildSystem(config: CliConfig, opts: BuildSystemOptions = {}): S
 
   return {
     config,
+    effectiveCell,
     registry,
     providers,
     offerEngine,

@@ -207,66 +207,6 @@ export const registerLeaseOperationRoutes: AdminRouteRegistrar = (app, ctx) => {
 
   // ---- 实例详情（②）---------------------------------------------------------------
 
-  app.get("/instances/:id", async (req, reply) => {
-    const auth = requireRole("viewer")(req, reply);
-    if (!auth) return reply;
-    const id = (req.params as { id: string }).id;
-    const leasesRaw = (await cp.listLeases().catch(() => ({ leases: [] }))) as { leases?: LeaseLike[] } | LeaseLike[];
-    const all = asArray<LeaseLike>(leasesRaw, "leases");
-    const lease = all.find((l) => l.resource_id === id);
-    // S01 (#275): a foreign-tenant instance renders the same not-found page as
-    // an absent one — no existence confirmation, no foreign facts.
-    if (!lease || leaseTenant(lease) !== auth.user.tenant) {
-      return reply.type("text/html").send(page(auth, "实例未找到", "leases", `<h1>实例未找到</h1><p class="muted">没有租约关联实例 <span class="mono">${esc(id)}</span>（可能已释放且记录滚动）。</p><p><a href="/leases">← 返回云资源</a></p>`));
-    }
-    const cost = leaseCost(lease);
-    // Live cloud state (best-effort; released instances may 404).
-    let live: { status: string; private_ip: string | null; public_ip: string | null; interrupt_at: string | null; message: string | null } | null = null;
-    let liveErr = "";
-    if (runtime.instanceProbe && !["Released", "Failed", "Lost"].includes(lease.state)) {
-      try {
-        live = await runtime.instanceProbe.observe({ provider: lease.provider, region: lease.region ?? "", lease_id: lease.lease_id, instance_id: id });
-      } catch (err) {
-        liveErr = err instanceof Error ? err.message : String(err);
-      }
-    }
-    const actions = [
-      canOperate(auth) && !["Released", "Failed", "Lost"].includes(lease.state)
-        ? `<form method="post" action="/leases/${escAttr(lease.lease_id)}/release" class="inline">${csrfField(auth)}<input type="hidden" name="reason" value="instance detail release"><button class="danger" type="submit">释放租约</button></form>`
-        : "",
-      runtime.webSsh && canOperate(auth) && !["Released", "Failed", "Lost"].includes(lease.state)
-        ? `<form method="post" action="/leases/${escAttr(lease.lease_id)}/webssh" class="inline" target="_blank">${csrfField(auth)}<button type="submit">⌨ 网页终端</button></form>` +
-          `<form method="post" action="/leases/${escAttr(lease.lease_id)}/webssh-close" class="inline">${csrfField(auth)}<button class="ghost" type="submit">断开终端</button></form>`
-        : "",
-      runtime.sshAccess && auth.user.role === "admin" && !["Released", "Failed", "Lost"].includes(lease.state)
-        ? `<form method="post" action="/leases/${escAttr(lease.lease_id)}/ssh-open" class="inline">${csrfField(auth)}<input name="source_ip" placeholder="你的出口 IP" required size="12" style="width:130px;padding:4px 6px" data-remember><button type="submit">SSH ▸ 公网放行</button></form>`
-        : "",
-    ].filter(Boolean).join(" ");
-    return reply.type("text/html").send(
-      page(
-        auth,
-        `实例 ${id.slice(0, 16)}`,
-        "leases",
-        `<h1>实例 <span class="mono" data-copy>${esc(id)}</span> ${pill(lease.state)}</h1>
-        <p><a href="/leases">← 返回云资源</a></p>${refreshButton()}
-        <div class="cards">
-          ${card("云商 / 区域", `${lease.provider} / ${lease.region ?? "—"}`)}
-          ${card("用途", lease.purpose === "woodpecker" ? "CI 执行器" : (lease.purpose ?? "任务"))}
-          ${card("规格", lease.offer?.instance_type ?? lease.resource_class)}
-          ${card("单价", cost.hourly != null ? `¥${cost.hourly.toFixed(4)}/h` : "—")}
-          ${card("累计费用", cost.hourly != null ? `¥${cost.total.toFixed(3)}` : "—")}
-          ${card("存活时长", `${cost.hours.toFixed(1)}h`)}
-        </div>
-        <h2>云侧实时状态</h2>
-        ${live ? table(["状态", "内网 IP", "公网 IP", "中断计划", "说明"], [[pill(live.status), `<span class="mono">${esc(live.private_ip ?? "—")}</span>`, `<span class="mono">${esc(live.public_ip ?? "—")}</span>`, esc(live.interrupt_at ?? "—"), esc(live.message ?? "—")]]) : `<p class="muted">${liveErr ? `探测失败：${esc(liveErr)}` : "已释放或无探测能力"}</p>`}
-        <h2>租约</h2>
-        ${table(["租约", "状态", "计费", "创建", "到期"], [[`<a href="/leases" class="mono">${esc(lease.lease_id.slice(0, 16))}…</a>`, pill(lease.state), esc(lease.billing ?? "—"), fmtTime(lease.created_at), fmtTime(lease.expires_at)]])}
-        ${actions ? `<h2>操作</h2><div class="actions">${actions}</div>` : ""}`,
-        true,
-      ),
-    );
-  });
-
   app.post("/leases/:id/ssh-open", async (req, reply) => {
     const auth = requireRole("admin")(req, reply);
     if (!auth) return reply;

@@ -58,6 +58,82 @@ CREATE INDEX IF NOT EXISTS idx_v06_ssh_grants_tenant_state
   ON v06_ssh_access_grants(effective_tenant, state, updated_at);
 `;
 
+/** v0.6.3 B02 (#647): terminal woodpecker lease archive (paged audit history)
+ * plus the hot-table GC index. Full lease-row copy so retention GC can reclaim
+ * the `leases` hot table without losing the audit trail; `agent_name` is the
+ * woodpecker side-table value frozen at archive time. */
+export const V063_LEASE_TERMINAL_ARCHIVE_SQL = `
+CREATE TABLE IF NOT EXISTS lease_terminal_archive (
+  lease_id        TEXT PRIMARY KEY,
+  tenant          TEXT NOT NULL DEFAULT 'default',
+  epoch           INTEGER NOT NULL DEFAULT 1,
+  provider        TEXT NOT NULL,
+  account         TEXT NOT NULL DEFAULT '',
+  resource_class  TEXT NOT NULL DEFAULT 'elastic',
+  resource_id     TEXT,
+  region          TEXT,
+  zone            TEXT,
+  isolation       TEXT NOT NULL DEFAULT 'vm',
+  enforcement     TEXT NOT NULL DEFAULT 'both',
+  billing         TEXT NOT NULL DEFAULT 'spot',
+  state           TEXT NOT NULL DEFAULT 'Requested',
+  expires_at      TEXT NOT NULL,
+  idle_until      TEXT,
+  interruptible   INTEGER NOT NULL DEFAULT 1,
+  idempotency_key TEXT NOT NULL,
+  ttl_seconds     INTEGER NOT NULL DEFAULT 3600,
+  node_image_json TEXT,
+  offer_json      TEXT,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  last_error      TEXT,
+  deployment      TEXT NOT NULL DEFAULT '',
+  purpose         TEXT NOT NULL DEFAULT 'job',
+  cell_id         TEXT,
+  cell_config_revision TEXT,
+  worker_launch_plan_revision TEXT,
+  worker_launch_plan_digest TEXT,
+  worker_launch_plan_json TEXT,
+  agent_name      TEXT,
+  archived_at     TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lease_terminal_archive_cursor
+  ON lease_terminal_archive(purpose, created_at, lease_id);
+-- GC lookup: retention-eligible terminal rows in the hot table.
+CREATE INDEX IF NOT EXISTS idx_leases_terminal_gc
+  ON leases(purpose, state, updated_at);
+`;
+
+/** v0.6.3 M03 (#657): one CP resource-operation journal for image build
+ * create/status/list (and the later journal-driven agent-task kind). Claim is
+ * tenant+request_key unique with an immutable canonical input fingerprint;
+ * `agent_task` is a reserved kind — the journal records operations only and
+ * NEVER controls Cloud acquisition (no lease/allocation authority lives
+ * here). The RT003 runtime_build_operations table is intentionally untouched. */
+export const V063_RESOURCE_OPERATIONS_SQL = `
+CREATE TABLE IF NOT EXISTS resource_operations (
+  op_id             TEXT PRIMARY KEY,
+  tenant            TEXT NOT NULL,
+  request_key       TEXT NOT NULL,
+  kind              TEXT NOT NULL,
+  input_fingerprint TEXT NOT NULL,
+  operation_token   TEXT NOT NULL,
+  status            TEXT NOT NULL,
+  input_json        TEXT NOT NULL,
+  output_json       TEXT,
+  error             TEXT,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL,
+  UNIQUE (tenant, request_key),
+  CHECK (kind IN ('image_build','agent_task')),
+  CHECK (status IN ('PENDING','RUNNING','OUTCOME_UNKNOWN','SUCCEEDED','FAILED'))
+);
+CREATE INDEX IF NOT EXISTS idx_resource_operations_tenant_created
+  ON resource_operations(tenant, created_at, op_id);
+CREATE INDEX IF NOT EXISTS idx_resource_operations_kind_status
+  ON resource_operations(kind, status);
+`;
+
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS jobs (
   id              TEXT PRIMARY KEY,
@@ -105,7 +181,12 @@ CREATE TABLE IF NOT EXISTS leases (
   updated_at      TEXT NOT NULL,
   last_error      TEXT,
   deployment      TEXT NOT NULL DEFAULT '',
-  purpose         TEXT NOT NULL DEFAULT 'job'
+  purpose         TEXT NOT NULL DEFAULT 'job',
+  cell_id         TEXT,
+  cell_config_revision TEXT,
+  worker_launch_plan_revision TEXT,
+  worker_launch_plan_digest TEXT,
+  worker_launch_plan_json TEXT
 );
 
 CREATE TABLE IF NOT EXISTS jobs_logs (
@@ -619,6 +700,8 @@ CREATE INDEX IF NOT EXISTS idx_reuse_catalog_state ON reuse_catalog(state);
 CREATE INDEX IF NOT EXISTS idx_reuse_catalog_scope ON reuse_catalog(sharing_scope, tenant_id);
 ${V06_PRODUCT_RECORDS_SQL}
 ${V06_SSH_ACCESS_GRANTS_SQL}
+${V063_LEASE_TERMINAL_ARCHIVE_SQL}
+${V063_RESOURCE_OPERATIONS_SQL}
 `;
 
 export const TABLES = [
@@ -652,4 +735,6 @@ export const TABLES = [
   "reuse_catalog_publications",
   "v06_product_records",
   "v06_ssh_access_grants",
+  "lease_terminal_archive",
+  "resource_operations",
 ] as const;

@@ -17,6 +17,18 @@ export {
 } from "./config.ts";
 
 export {
+  AgentTaskRunner,
+  agentTaskResultDigest,
+  type AgentTaskExecutor,
+  type AgentTaskResultSink,
+  type AgentTaskRunnerEvents,
+  type AgentTaskRunnerOptions,
+  type AgentTaskRunnerPort,
+  type RunnerResultPointer,
+  type RunnerTaskRow,
+} from "./agent-task-runner.ts";
+
+export {
   HttpControlPlaneClient,
   type ControlPlaneClient,
   type FetchInitLike,

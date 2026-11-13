@@ -21,6 +21,7 @@ import { JobRepository } from "./jobs-repository.ts";
 import { LeaseRepository } from "./leases-repository.ts";
 import { RegistryRepository } from "./registry-repository.ts";
 import { ReuseCatalogRepository } from "./reuse-catalog-repository.ts";
+import { ResourceOperationsRepository } from "./resource-operations-repository.ts";
 import { RuntimeRepository } from "./runtime-repository.ts";
 import { V06ProductRepository } from "./v06-product-repository.ts";
 import { WoodpeckerRepository } from "./woodpecker-repository.ts";
@@ -65,6 +66,9 @@ import type {
   LeaseRecord,
   NetworkUsageRecord,
   NodeImageRegistrySnapshot,
+  ResourceOperationKind,
+  ResourceOperationRecord,
+  ResourceOperationStatus,
   RuntimeBuildOperationRecord,
   V06ProductKind,
   V06ProductRecord,
@@ -78,6 +82,9 @@ import type {
   CheckpointSavePublishResult,
   ClaimReuseCatalogPublicationInput,
   ClaimReuseCatalogPublicationResult,
+  AgentTaskSuccessPublicationInput,
+  ClaimResourceOperationInput,
+  ClaimResourceOperationResult,
   ClaimRuntimeBuildOperationInput,
   ClaimRuntimeBuildOperationResult,
   EnvironmentCreateClaimInput,
@@ -98,11 +105,22 @@ import type {
   EnvironmentResumeReadyCommitInput,
   EvidencePatch,
   GuardedRuntimeOperationTransition,
+  ImageReadyPublicationInput,
+  ImageReadyPublicationResult,
   JobFilter,
   JobRevisionBindingIdentity,
   JobWithReferenceClaimInput,
   JobWithReferenceClaimResult,
   LeaseFilter,
+  LeaseHistoryPage,
+  LeaseHistoryQuery,
+  LeasePage,
+  LeasePageQuery,
+  LeaseTerminalArchiveInput,
+  LeaseTerminalArchiveResult,
+  ResourceOperationListQuery,
+  ResourceOperationOutputUpdateInput,
+  ResourceOperationTransitionInput,
   ReuseCatalogTransitionInput,
   RuntimeReadyCommitInput,
   RuntimeReferenceCertainty,
@@ -139,6 +157,9 @@ export type {
   LeaseRecord,
   NetworkUsageRecord,
   NodeImageRegistrySnapshot,
+  ResourceOperationKind,
+  ResourceOperationRecord,
+  ResourceOperationStatus,
   RuntimeBuildOperationRecord,
   RuntimeBuildOperationState,
   V06ProductKind,
@@ -155,6 +176,8 @@ export type {
   CheckpointSaveReservation,
   ClaimReuseCatalogPublicationInput,
   ClaimReuseCatalogPublicationResult,
+  ClaimResourceOperationInput,
+  ClaimResourceOperationResult,
   ClaimRuntimeBuildOperationInput,
   ClaimRuntimeBuildOperationResult,
   EnvironmentCreateClaimInput,
@@ -180,12 +203,24 @@ export type {
   EnvironmentResumeReleaseTarget,
   EvidencePatch,
   GuardedRuntimeOperationTransition,
+  ImageReadyPublicationInput,
+  ImageReadyPublicationResult,
   JobFilter,
   JobRevisionBindingIdentity,
   JobWithReferenceClaimConflictCode,
   JobWithReferenceClaimInput,
   JobWithReferenceClaimResult,
   LeaseFilter,
+  LeaseHistoryEntry,
+  LeaseHistoryPage,
+  LeaseHistoryQuery,
+  LeasePage,
+  LeasePageQuery,
+  LeaseTerminalArchiveInput,
+  LeaseTerminalArchiveResult,
+  ResourceOperationListQuery,
+  ResourceOperationOutputUpdateInput,
+  ResourceOperationTransitionInput,
   ReuseCatalogTransitionInput,
   ReuseCatalogTransitionPatch,
   RuntimeReadyCommitInput,
@@ -214,6 +249,11 @@ export const ENV002_SCHEMA_VERSION = STORE_SCHEMA_VERSION_HEAD;
 // working with identical identity.
 export { LOG_LIST_DEFAULT_LIMIT, LOG_LIST_MAX_LIMIT, clampLogListLimit } from "./jobs-repository.ts";
 export {
+  LEASE_PAGE_DEFAULT_LIMIT,
+  LEASE_PAGE_MAX_LIMIT,
+  clampLeasePageLimit,
+} from "./leases-repository.ts";
+export {
   RELEASE_C2_FACT_PREFIX,
   RELEASE_EFFECT_FACT_PREFIX,
   RESUME_RELEASE_FACT_PREFIX,
@@ -223,6 +263,12 @@ export {
   releaseEffectFact,
   resumeReleaseEffectFact,
 } from "./environment-repository.ts";
+export {
+  RESOURCE_OPERATION_LIST_DEFAULT_LIMIT,
+  RESOURCE_OPERATION_LIST_MAX_LIMIT,
+  RESOURCE_OPERATION_RECOVERABLE_STATUSES,
+  clampResourceOperationListLimit,
+} from "./resource-operations-repository.ts";
 
 /**
  * Compatibility facade: one StoreUnitOfWork handle shared by all aggregate
@@ -244,6 +290,7 @@ export class SqliteStore implements Store {
   private readonly runtime: RuntimeRepository;
   private readonly environments: EnvironmentRepository;
   private readonly reuseCatalog: ReuseCatalogRepository;
+  private readonly resourceOperations: ResourceOperationsRepository;
   constructor(path: string = ":memory:") {
     this.uow = new StoreUnitOfWork(path);
     this.v06Products = new V06ProductRepository(this.uow);
@@ -257,6 +304,7 @@ export class SqliteStore implements Store {
     this.runtime = new RuntimeRepository(this.uow, this.jobs);
     this.environments = new EnvironmentRepository(this.uow);
     this.reuseCatalog = new ReuseCatalogRepository(this.uow);
+    this.resourceOperations = new ResourceOperationsRepository(this.uow);
   }
   close(): void {
     this.uow.close();
@@ -343,6 +391,15 @@ export class SqliteStore implements Store {
   }
   listLeases(filter: LeaseFilter = {}): LeaseRecord[] {
     return this.leases.listLeases(filter);
+  }
+  listLeasesPage(query: LeasePageQuery = {}): LeasePage {
+    return this.leases.listLeasesPage(query);
+  }
+  listLeaseHistoryPage(query: LeaseHistoryQuery = {}): LeaseHistoryPage {
+    return this.leases.listLeaseHistoryPage(query);
+  }
+  archiveTerminalLeases(input: LeaseTerminalArchiveInput): LeaseTerminalArchiveResult {
+    return this.leases.archiveTerminalLeases(input);
   }
   findLiveLeaseByIdempotencyKey(idempotencyKey: string, purpose: string): LeaseRecord | undefined {
     return this.leases.findLiveLeaseByIdempotencyKey(idempotencyKey, purpose);
@@ -465,6 +522,9 @@ export class SqliteStore implements Store {
   }
   listWoodpeckerLeases(): WoodpeckerLeaseRow[] {
     return this.woodpecker.listWoodpeckerLeases();
+  }
+  getAgentNamesByLease(leaseIds: readonly string[]): Map<string, string> {
+    return this.woodpecker.getAgentNamesByLease(leaseIds);
   }
   createBreakGlassIntent(record: BreakGlassRecord): void {
     return this.breakglass.createBreakGlassIntent(record);
@@ -749,5 +809,35 @@ export class SqliteStore implements Store {
   }
   listReuseCatalogPublications(fingerprint: string): ReuseCatalogPublicationRecord[] {
     return this.reuseCatalog.listReuseCatalogPublications(fingerprint);
+  }
+
+  // -- M03 resource-operation journal (#657) -----------------------------------
+
+  claimResourceOperation(input: ClaimResourceOperationInput): ClaimResourceOperationResult {
+    return this.resourceOperations.claimResourceOperation(input);
+  }
+  getResourceOperation(opId: string): ResourceOperationRecord | undefined {
+    return this.resourceOperations.getResourceOperation(opId);
+  }
+  getResourceOperationByRequestKey(tenant: string, requestKey: string): ResourceOperationRecord | undefined {
+    return this.resourceOperations.getResourceOperationByRequestKey(tenant, requestKey);
+  }
+  transitionResourceOperation(input: ResourceOperationTransitionInput): ResourceOperationRecord {
+    return this.resourceOperations.transitionResourceOperation(input);
+  }
+  updateResourceOperationOutput(input: ResourceOperationOutputUpdateInput): ResourceOperationRecord {
+    return this.resourceOperations.updateResourceOperationOutput(input);
+  }
+  listResourceOperations(query: ResourceOperationListQuery = {}): ResourceOperationRecord[] {
+    return this.resourceOperations.listResourceOperations(query);
+  }
+  listRecoverableResourceOperations(kind?: ResourceOperationKind): ResourceOperationRecord[] {
+    return this.resourceOperations.listRecoverableResourceOperations(kind);
+  }
+  publishImageReadyOperation(input: ImageReadyPublicationInput): ImageReadyPublicationResult {
+    return this.resourceOperations.publishImageReadyOperation(input);
+  }
+  publishAgentTaskSuccess(input: AgentTaskSuccessPublicationInput): ResourceOperationRecord {
+    return this.resourceOperations.publishAgentTaskSuccess(input);
   }
 }

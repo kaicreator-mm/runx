@@ -1,0 +1,23 @@
+schema: ads/execution-pack/v1
+repository: kaicreator-mm/runx
+support_issue: "#819"
+related_native_task: "#661"
+stage: SUPPORT_SOURCE_REPAIR_ONLY
+branch: task/v0.6.3-support-agent-task-terminal-r1
+base_sha: 0c70e420d09ff21f5543192075bf62f60eaded1f
+base_tree: 63c6134e2f66560dd8e1eb9af03de61f28dbdd3b
+pack_only_head: da15a9717457d2d632bb0799caad50ccb7b34050
+pack_only_tree: afe2d4fc117bee76863b87978bc0a19595ff7dda
+pack: .agent/execution/v0.6.3/SUPPORT-A03-JOURNAL/TASK-PACK.yaml
+pack_blob: ef8098c8e7f5537da7f9bef4689e7b621a111626
+write_set: EXACT_SIX_PATHS
+jit_supplement: "#819@6724264222 one-line T10 oracle extension in packages/control-plane/test/store-extraction-identity.test.ts (published before edit)"
+native_a03_admission: BLOCKED_A01
+writer: chatgpt-web:runx-v063-support-a03-journal-r1
+repairer: SAME_WRITER_UNTIL_LOCAL_HANDOFF
+physical_e3: NOT_RUN
+version_merge: HOLD_UNTIL_NODE24_AND_REVIEW
+main_merge: FORBIDDEN
+release: FORBIDDEN
+deployment: FORBIDDEN
+cloud_ssh_paid_effects: FORBIDDEN

@@ -33,7 +33,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { EcfError } from "@ecf/contracts";
-import { SCHEMA_SQL, V06_PRODUCT_RECORDS_SQL, V06_SSH_ACCESS_GRANTS_SQL } from "./schema.ts";
+import { SCHEMA_SQL, V063_LEASE_TERMINAL_ARCHIVE_SQL, V063_RESOURCE_OPERATIONS_SQL, V06_PRODUCT_RECORDS_SQL, V06_SSH_ACCESS_GRANTS_SQL } from "./schema.ts";
 
 /** One owner-supplied additive migration. */
 export interface StoreMigration {
@@ -45,6 +45,17 @@ export interface StoreMigration {
   readonly description: string;
   /** Executes ADDITIVE DDL only; runs inside the driver's transaction. */
   readonly up: (db: DatabaseSync) => void;
+}
+
+function ensureAdditiveTextColumn(
+  db: DatabaseSync,
+  table: "leases" | "lease_terminal_archive",
+  column: "cell_id" | "cell_config_revision" | "worker_launch_plan_revision" | "worker_launch_plan_digest" | "worker_launch_plan_json",
+): void {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name?: string }>;
+  if (!columns.some((entry) => entry.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} TEXT`);
+  }
 }
 
 /**
@@ -105,6 +116,44 @@ CREATE INDEX IF NOT EXISTS idx_placement_rejections_env
     owner: "runx v0.6 Gateway SSH S1 (#501), durable access grants",
     description: "Additive CP SSH access grant CAS and unique active Gateway public key; private keys never persisted",
     up: (db: DatabaseSync): void => { db.exec(V06_SSH_ACCESS_GRANTS_SQL); },
+  },
+  {
+    version: 5,
+    owner: "runx v0.6.3 B02 (#647, #636), terminal lease archive + GC index",
+    description:
+      "Additive lease_terminal_archive table (full lease-row audit copy with agent_name and archived_at) " +
+      "plus hot-table GC cursor indexes; runtime GC moves only contracts-terminal rows and never touches " +
+      "live/idempotency/acquiring rows or the agent mapping of live leases",
+    up: (db: DatabaseSync): void => { db.exec(V063_LEASE_TERMINAL_ARCHIVE_SQL); },
+  },
+  {
+    version: 6,
+    owner: "runx v0.6.3 M03 (#657), resource-operation journal",
+    description:
+      "Additive resource_operations journal table (tenant+request_key claim with immutable canonical " +
+      "input fingerprint, bounded kinds image_build/agent_task, typed PENDING/RUNNING/OUTCOME_UNKNOWN/" +
+      "SUCCEEDED/FAILED statuses); image READY publication is atomic with the journal terminal transition " +
+      "on the single StoreUnitOfWork; the journal never controls Cloud acquisition and RT003 " +
+      "runtime_build_operations stays unchanged",
+    up: (db: DatabaseSync): void => { db.exec(V063_RESOURCE_OPERATIONS_SQL); },
+  },
+  {
+    version: 7,
+    owner: "runx v0.6.3 C02-A (#779), durable Cell launch-plan snapshots",
+    description:
+      "Additive nullable Cell marker/config revision/plan revision/integrity digest/snapshot columns on hot and terminal-archive lease rows; legacy rows remain explicit no-Cell records",
+    up: (db: DatabaseSync): void => {
+      const columns = [
+        "cell_id",
+        "cell_config_revision",
+        "worker_launch_plan_revision",
+        "worker_launch_plan_digest",
+        "worker_launch_plan_json",
+      ] as const;
+      for (const table of ["leases", "lease_terminal_archive"] as const) {
+        for (const column of columns) ensureAdditiveTextColumn(db, table, column);
+      }
+    },
   },
 ];
 

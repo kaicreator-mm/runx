@@ -1,0 +1,41 @@
+schema: ads/execution-pack/v1
+pack_id: runx-v063-support-m05-cp-gateway-f0d9a7-r1
+task_id: SUPPORT-M05-CP-GATEWAY
+repository: kaicreator-mm/runx
+version: v0.6.3
+issue: "#807"
+root_outcome: "#660"
+parent_issue: "#631"
+support_predecessor_issue: "#805"
+support_predecessor_pr: "#806"
+support_predecessor_merged_commit: f0d9a7f1fd866eca9753d003d848640e129e2e1f
+integration_target: version/v0.6.3
+exact_base_sha: f0d9a7f1fd866eca9753d003d848640e129e2e1f
+exact_base_tree_sha: 182a03caf1d6a10c1bffc5e791a8673d540621cc
+pack_path: .agent/execution/v0.6.3/SUPPORT-M05-CP-GATEWAY/TASK-PACK.yaml
+pack_blob: a25c5e2b2424fc7582bf3bffca2a30be6e30231e
+task_pack_preparation_commit: bbc51ea21fedb4d8595d9167b8eed25ed7597c6f
+branch: task/v0.6.3-support-m05-cp-gateway-r1
+owner_scope_authorization: "Project Owner current ChatGPT instruction to continue v0.6.3 Delivery-First; no extra ordinary approval"
+work_unit: SINGLE_CONTINUOUS_LOCAL_BUILDER_REPAIRER
+claim_generation: TO_BE_SERIALIZED_AND_ACCEPTED_BEFORE_SOURCE_WRITE
+dispatch: PREPARED_CI_BASELINE_PENDING
+predecessor_regression:
+  commit: f0d9a7f1fd866eca9753d003d848640e129e2e1f
+  woodpecker_pipeline: 353
+  status_at_manifest_creation: PENDING
+source_mutation: NOT_STARTED
+required:
+  - "Read back exact pack blob, branch HEAD/TREE, current version tip, native dependencies and Claim before any source write."
+  - "Check Pipeline #353 on the exact merged base. If FAILED, diagnose source baseline using same Builder/Repairer responsibility; do not misreport success, avoid blind retries."
+  - "Implement real CP-owned Worker SSH currentness transport and Gateway UDS admission with proper identity and explicit typed fail-closed results."
+  - "All edits within frozen Task Pack allowed_changes only; do not write to other Task scopes. If new path proves essential, stop source mutation and record bounded follow-up scope finding."
+  - "Run Node>=24 AST/syntax preflight before CI, CP/CLI focused security and composition tests, package/workspace typechecks, full affected test suites."
+  - "Commit/push one PR to version/v0.6.3 and write evidence to #807 with exact SHA/TREE/BASE, failures, tests, skips, review state, and NOT_RUN effects."
+  - "Fix every in-scope failure in the same Builder/Repairer unit; no LOCAL_VALIDATION-only dispatch."
+  - "Request a fresh Exact-SHA source review only after all source gates are green; keep main/release/live effects prohibited."
+forbidden:
+  - "No public SSH target/EIP/direct public port 22; no arbitrary proxy target or Gateway credentials in MCP arguments."
+  - "No SSH private keys or auth tokens in source, evidence or logs; no stale or persisted host-key trust."
+  - "No false PASS or weakening of V06 Environment SSH session fencing."
+  - "No real cloud, private SSH E3, paid API, production deployment or main merge."

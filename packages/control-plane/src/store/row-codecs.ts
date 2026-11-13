@@ -4,20 +4,39 @@
  * SQL, CAS, transaction or migration authority exists in this module.
  * This module NEVER imports sqlite.ts (acyclic import graph).
  */
-import { EcfError, NodeImageRevisionSchema, BuildRequestSchema, RuntimeRevisionRecordSchema } from "@ecf/contracts";
+import {
+  EcfError,
+  NodeImageRevisionSchema,
+  BuildRequestSchema,
+  RuntimeRevisionRecordSchema,
+  WorkerLaunchPlanSchema,
+  specHash,
+} from "@ecf/contracts";
 import type {
   AcquireResult, AgentState, CostBreakdown, JobState, LeaseState, LogEntry,
   NetworkUsage, NodeImageRevision, PlacementDecision, PlacementEvidence,
   RuntimeRevisionRecord,
+  WorkerLaunchPlan,
 } from "@ecf/contracts";
 import type {
   AgentRecord, AllocationRecord, AllocationResourceKind, AllocationState, ArtifactRecord,
   AssignmentRecord, BreakGlassRecord, BreakGlassState, EnforcementBindingRecord,
   EnforcementBindingStatus, JobRecord, LeaseRecord, NetworkUsageRecord,
+  ResourceOperationKind, ResourceOperationRecord, ResourceOperationStatus,
   RuntimeBuildOperationRecord, RuntimeBuildOperationState, WoodpeckerLeaseRow,
 } from "./records.ts";
 import { RuntimeRevisionStoreError } from "./errors.ts";
 type Row = Record<string, unknown>;
+
+function freezeLeasePlan<T>(value: T): T {
+  if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
+    for (const nested of Object.values(value as unknown as Record<string, unknown>)) {
+      freezeLeasePlan(nested);
+    }
+    Object.freeze(value);
+  }
+  return value;
+}
 export function str(row: Row, col: string): string {
   const v = row[col];
   if (typeof v !== "string") throw new EcfError("internal", `column ${col} is not a string`);
@@ -84,16 +103,59 @@ export function rowToJob(row: Row): JobRecord {
 }
 
 export function rowToLease(row: Row): LeaseRecord {
+  const leaseId = str(row, "lease_id");
+  const provider = str(row, "provider");
+  const resourceClass = str(row, "resource_class") as LeaseRecord["resource_class"];
+  const region = strOrNull(row, "region");
+  const zone = strOrNull(row, "zone");
+  const cellId = strOrNull(row, "cell_id");
+  const cellConfigRevision = strOrNull(row, "cell_config_revision");
+  const planRevision = strOrNull(row, "worker_launch_plan_revision");
+  const planDigest = strOrNull(row, "worker_launch_plan_digest");
+  let rawPlan: unknown;
+  try {
+    rawPlan = jsonOrNull<unknown>(row, "worker_launch_plan_json");
+  } catch {
+    throw new EcfError("internal", "lease WorkerLaunchPlan snapshot JSON is corrupt");
+  }
+  const metadata = [cellConfigRevision, planRevision, planDigest];
+  let workerLaunchPlan: WorkerLaunchPlan | null = null;
+  if (cellId == null) {
+    if (metadata.some((value) => value != null) || rawPlan != null) {
+      throw new EcfError("internal", "legacy no-Cell lease contains partial Cell launch-plan metadata");
+    }
+  } else {
+    if (metadata.some((value) => value == null || value === "") || rawPlan == null) {
+      throw new EcfError("internal", "Cell lease is missing its durable WorkerLaunchPlan snapshot metadata");
+    }
+    try {
+      workerLaunchPlan = freezeLeasePlan(WorkerLaunchPlanSchema.parse(rawPlan));
+    } catch {
+      throw new EcfError("internal", "Cell lease WorkerLaunchPlan snapshot violates its schema");
+    }
+    const { planRevision: embeddedRevision, ...content } = workerLaunchPlan;
+    if (workerLaunchPlan.leaseId !== leaseId ||
+        workerLaunchPlan.cellId !== cellId ||
+        (resourceClass !== "fixed_pool" && workerLaunchPlan.backend !== provider) ||
+        workerLaunchPlan.topology.region !== region ||
+        (workerLaunchPlan.topology.zone ?? null) !== zone ||
+        workerLaunchPlan.configRevision !== cellConfigRevision ||
+        embeddedRevision !== planRevision ||
+        planDigest !== planRevision ||
+        specHash(content) !== planDigest) {
+      throw new EcfError("internal", "Cell lease WorkerLaunchPlan identity, revision or integrity digest mismatch");
+    }
+  }
   return {
-    lease_id: str(row, "lease_id"),
+    lease_id: leaseId,
     tenant: str(row, "tenant"),
     epoch: num(row, "epoch"),
-    provider: str(row, "provider"),
+    provider,
     account: str(row, "account"),
-    resource_class: str(row, "resource_class") as LeaseRecord["resource_class"],
+    resource_class: resourceClass,
     resource_id: strOrNull(row, "resource_id"),
-    region: strOrNull(row, "region"),
-    zone: strOrNull(row, "zone"),
+    region,
+    zone,
     failure_domain: null,
     isolation: str(row, "isolation") as LeaseRecord["isolation"],
     enforcement: str(row, "enforcement") as LeaseRecord["enforcement"],
@@ -111,6 +173,11 @@ export function rowToLease(row: Row): LeaseRecord {
     ttl_seconds: num(row, "ttl_seconds"),
     deployment: str(row, "deployment"),
     purpose: str(row, "purpose"),
+    cell_id: cellId,
+    cell_config_revision: cellConfigRevision,
+    worker_launch_plan_revision: planRevision,
+    worker_launch_plan_digest: planDigest,
+    worker_launch_plan: workerLaunchPlan,
   };
 }
 
@@ -304,5 +371,23 @@ export function rowToOperation(row: Row): RuntimeBuildOperationRecord {
 
 export function rowToRevision(row: Row): RuntimeRevisionRecord {
   return RuntimeRevisionRecordSchema.parse(parseJson(row["record_json"], "record_json"));
+}
+
+/** M03 (#657): journal row decode — input/output stay opaque JSON payloads. */
+export function rowToResourceOperation(row: Row): ResourceOperationRecord {
+  return {
+    op_id: str(row, "op_id"),
+    tenant: str(row, "tenant"),
+    request_key: str(row, "request_key"),
+    kind: str(row, "kind") as ResourceOperationKind,
+    input_fingerprint: str(row, "input_fingerprint"),
+    operation_token: str(row, "operation_token"),
+    status: str(row, "status") as ResourceOperationStatus,
+    input: json<unknown>(row, "input_json"),
+    output: jsonOrNull<unknown>(row, "output_json"),
+    error: strOrNull(row, "error"),
+    created_at: str(row, "created_at"),
+    updated_at: str(row, "updated_at"),
+  };
 }
 

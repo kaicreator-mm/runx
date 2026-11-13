@@ -1,0 +1,38 @@
+schema: ads/dispatch/v1
+dispatch_id: runx-v063-M03-builder-r1
+repository: kaicreator-mm/runx
+version: v0.6.3
+task: "#657"
+role: builder
+execution_profile: LOCAL_BUILDER
+execution_environment: LOCAL
+scheduler_origin: CONTROLLER
+branch: task/v0.6.3-m03-image-operations-r1
+expected_base_sha: f6572cd945a862cc6309d1590e292d2d016def69
+pinned_standard_revision: 2c395c55569fe2edf3f4135f12d3d069e526d0b7
+agent_freedom: F1_BOUNDED_IMPLEMENTATION
+dispatch_state: READY
+task_pack_ref: https://github.com/kaicreator-mm/runx/blob/100dcf44a126669f92ba744a8e90a7cec92165cb/docs/implementation/v0.6.3/TASK-PACKS.md
+frozen_task_pack_blob: add2117e1b5279bac9449b4e472bdf292a9ee120
+frozen_task_dag_blob: fa82c06c1617b6ab79c567d347732597aec8eaca
+required_native_blocked_by: ["#656", "#647"]
+allowed_write_set:
+  - "packages/control-plane/src/config.ts"
+  - "packages/control-plane/src/node-image-operations.ts"
+  - "packages/control-plane/src/store/resource-operations-repository.ts"
+  - "packages/contracts/src/runtime.ts"
+  - "packages/contracts/test/node-image-revision.test.ts"
+  - "packages/control-plane/src/store/store-contract.ts"
+  - "packages/control-plane/src/store/sqlite.ts"
+  - "packages/control-plane/src/store/schema.ts"
+  - "packages/control-plane/src/store/migrations.ts"
+  - "packages/control-plane/src/store/records.ts"
+  - "packages/control-plane/src/store/row-codecs.ts"
+  - "packages/cli/src/node-images.ts"
+  - "packages/mcp/src/tools/image.ts"
+  - "packages/control-plane/test/node-image-operation.test.ts"
+goal: "Durable CP image/agent resource-operation journal with additive v6 after B02 v5 and existing NodeImageRevision."
+acceptance: "Single SqliteStore/UoW, tenant+request+fingerprint idempotency, typed transitions/outcome unknown, restart readback/replay, atomic READY, no RT003 mutation; bounded capability addition."
+validation: "PRE-CI Node>=24 pnpm -r typecheck + focused CP/CLI/MCP tests; independent exact HEAD review; post-merge Woodpecker SUCCESS. No unexecuted gate is PASS."
+effects: deterministic source/fake only; no cloud/production/paid/main/Inbox
+claim_status: NOT_CLAIMED

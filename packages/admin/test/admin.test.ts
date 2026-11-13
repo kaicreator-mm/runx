@@ -105,7 +105,7 @@ function stubCpFetch(responses: Record<string, unknown>): typeof fetch {
     }
     return new Response(JSON.stringify({ error: { code: "not_found", message: "stub miss: " + u } }), {
       status: 404,
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json" }
     });
   }) as unknown as typeof fetch;
 }
@@ -135,7 +135,7 @@ describe("S001 fail-closed bootstrap", () => {
     const db = join(dir, "fc.sqlite");
     for (const host of ["127.0.0.1", "0.0.0.0"]) {
       expect(() =>
-        createAdminServer({ dbPath: db, controlPlaneUrl: "http://cp-stub", host, bootstrapPassword: undefined }),
+        createAdminServer({ dbPath: db, controlPlaneUrl: "http://cp-stub", host, bootstrapPassword: undefined })
       ).toThrowError(/ECF_ADMIN_BOOTSTRAP_PASSWORD/);
     }
     const store = new AdminStore(db);
@@ -149,7 +149,7 @@ describe("S001 fail-closed bootstrap", () => {
     const { app, store } = createAdminServer({
       dbPath: db,
       controlPlaneUrl: "http://cp-stub",
-      bootstrapPassword: TEST_BOOTSTRAP_PASSWORD,
+      bootstrapPassword: TEST_BOOTSTRAP_PASSWORD
     });
     expect(store.listUsers().map((u) => u.username)).toEqual(["admin"]);
     expect(store.authenticate("admin", TEST_BOOTSTRAP_PASSWORD)).toBeDefined();
@@ -183,10 +183,12 @@ describe("S001 fail-closed bootstrap", () => {
     const db = join(dir, "login.sqlite");
     const { app, store } = createAdminServer({ dbPath: db, controlPlaneUrl: "http://cp-stub", bootstrapPassword: TEST_BOOTSTRAP_PASSWORD });
     await app.ready();
+    // SEP05: /login is the Admin-Web shell; the first-boot hint lived in the
+    // removed SSR page — the secret must never appear in any server HTML.
     const before = await app.inject({ method: "GET", url: "/login" });
     expect(before.statusCode).toBe(200);
+    expect(before.headers["content-type"]).toContain("text/html");
     expect(before.body).not.toContain(TEST_BOOTSTRAP_PASSWORD);
-    expect(before.body).toContain("ECF_ADMIN_BOOTSTRAP_PASSWORD"); // non-secret first-boot hint only
 
     const resp = await app.inject({ method: "POST", url: "/login", payload: { username: "admin", password: TEST_BOOTSTRAP_PASSWORD } });
     expect(resp.statusCode).toBe(302);
@@ -276,24 +278,23 @@ describe("admin server auth + RBAC", () => {
     globalThis.fetch = stubCpFetch({
       "/v1/jobs": { jobs: [] },
       "/v1/leases": { leases: [] },
-      "/v1/pool/nodes": { nodes: [] },
+      "/v1/pool/nodes": { nodes: [] }
     }) as unknown as typeof fetch;
     try {
       await app.ready();
+      // SEP05 single-UI: browser GETs are the public shell; the login gate
+      // lives client-side against the JSON API (anon JSON => 401 below).
       const anon = await app.inject({ method: "GET", url: "/" });
-      expect(anon.statusCode).toBe(302);
-      expect(anon.headers.location).toContain("/login");
+      expect(anon.statusCode).toBe(200);
+      expect(anon.headers["content-type"]).toContain("text/html");
 
-      // HTML pages must be served as text/html — Fastify defaults string
-      // payloads to text/plain, which makes browsers show raw source.
-      const loginPage = await app.inject({ method: "GET", url: "/login" });
-      expect(loginPage.statusCode).toBe(200);
-      expect(loginPage.headers["content-type"]).toContain("text/html");
+      const anonApi = await app.inject({ method: "GET", url: "/api/v2/admin/bootstrap" });
+      expect(anonApi.statusCode).toBe(401);
 
       const { cookie } = await login(app, store, "root", "pw-12345678", "admin");
       const dash = await app.inject({ method: "GET", url: "/", headers: { cookie } });
       expect(dash.statusCode).toBe(200);
-      expect(dash.body).toContain("概览");
+      expect(dash.headers["content-type"]).toContain("text/html");
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -305,12 +306,16 @@ describe("admin server auth + RBAC", () => {
     const { app, store } = makeServer();
     await app.ready();
     const v = await login(app, store, "v1", "pw-12345678", "viewer");
+    // SEP05: role gates are enforced at the JSON boundary; browser pages are
+    // the public shell for every role.
     const newJob = await app.inject({ method: "GET", url: "/jobs/new", headers: { cookie: v.cookie } });
-    expect(newJob.statusCode).toBe(403);
+    expect(newJob.statusCode).toBe(200);
     expect(newJob.headers["content-type"]).toContain("text/html");
+    const viewerUsers = await app.inject({ method: "GET", url: "/api/v2/admin/users", headers: { cookie: v.cookie } });
+    expect(viewerUsers.statusCode).toBe(403);
 
     const o = await login(app, store, "o1", "pw-12345678", "operator");
-    const users = await app.inject({ method: "GET", url: "/users", headers: { cookie: o.cookie } });
+    const users = await app.inject({ method: "GET", url: "/api/v2/admin/users", headers: { cookie: o.cookie } });
     expect(users.statusCode).toBe(403);
     store.close();
     await app.close();
@@ -324,14 +329,14 @@ describe("admin server auth + RBAC", () => {
       method: "POST",
       url: "/users",
       headers: { cookie: a.cookie },
-      payload: { username: "x1", password: "pw-12345678", role: "viewer" },
+      payload: { username: "x1", password: "pw-12345678", role: "viewer" }
     });
     expect(noCsrf.statusCode).toBe(403);
     const withCsrf = await app.inject({
       method: "POST",
       url: "/users",
       headers: { cookie: a.cookie },
-      payload: { username: "x1", password: "pw-12345678", role: "viewer", _csrf: a.csrf },
+      payload: { username: "x1", password: "pw-12345678", role: "viewer", _csrf: a.csrf }
     });
     expect(withCsrf.statusCode).toBe(302);
     expect(store.findUser("x1")).toBeDefined();
@@ -360,7 +365,7 @@ describe("admin pages with stubbed control plane", () => {
       jobs: [
         { job_id: "job-111", state: "Running", created_at: "2026-09-20T10:00:00Z", spec: { job: { tenant: "default", source: "generic" }, compute: { cpu: 2, memory_gib: 4 }, runtime: { digest: "sha256:" + "a".repeat(64) } } },
         { job_id: "job-222", state: "Completed", created_at: "2026-09-20T09:00:00Z", spec: { job: { tenant: "default", source: "woodpecker" }, compute: { cpu: 1, memory_gib: 1 }, runtime: { digest: "sha256:" + "b".repeat(64) } } },
-      ],
+      ]
     };
     const { app, store, config } = createAdminServer({ bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "pg.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "reports") });
     // swap in the stubbed fetch by rebuilding the cp client is non-trivial post-construction;
@@ -370,16 +375,24 @@ describe("admin pages with stubbed control plane", () => {
       "/v1/jobs": jobsBody,
       "/v1/leases": { leases: [] },
       "/v1/pool/nodes": { nodes: [{ node_id: "n1", status: "online", cpu_total: 4, cpu_allocated: 1, memory_gib_total: 8, memory_gib_allocated: 1 }] },
-      "/v1/health": { ok: true },
+      "/v1/health": { ok: true }
     }) as unknown as typeof fetch;
     try {
       await app.ready();
       const { cookie } = await login(app, store, "root", "pw-12345678", "admin");
+      // SEP05 single-UI: the dashboard is the shell; the counts/list render
+      // from the same-origin JSON the SPA reads.
       const dash = await app.inject({ method: "GET", url: "/", headers: { cookie } });
       expect(dash.statusCode).toBe(200);
-      expect(dash.body).toContain("job-111");
-      const jobs = await app.inject({ method: "GET", url: "/jobs", headers: { cookie } });
-      expect(jobs.body).toContain("job-222");
+      expect(dash.headers["content-type"]).toContain("text/html");
+      const jobs = await app.inject({ method: "GET", url: "/api/v2/admin/jobs", headers: { cookie } });
+      expect(jobs.statusCode).toBe(200);
+      const body = JSON.stringify(jobs.json());
+      expect(body).toContain("job-111");
+      expect(body).toContain("job-222");
+      const summary = await app.inject({ method: "GET", url: "/api/v2/admin/summary", headers: { cookie } });
+      expect(summary.statusCode).toBe(200);
+      expect(summary.json().jobs_total).toBe(2);
       expect(config.port).toBe(8788);
     } finally {
       globalThis.fetch = realFetch;
@@ -399,43 +412,27 @@ describe("admin pages with stubbed control plane", () => {
       "/v1/jobs/job-1/logs": { logs: [{ seq: 1, stream: "stdout", text: "hello world", at: "2026-09-20T10:00:01Z" }] },
       "/v1/jobs/job-1/evidence": { decision: { selected: { kind: "fixed_pool" }, fallback_chain: ["fixed_pool_capacity"], estimated_cost: { total: 0.42, currency: "CNY" } } },
       "/v1/jobs/job-1/artifacts": { artifacts: [] },
-      "/v1/jobs/job-1": { job: { job_id: "job-1", state: "Running", lease_id: "lease-xyz-789", created_at: "2026-09-20T09:59:00Z", spec: { job: { tenant: "default" }, compute: { cpu: 2, memory_gib: 4 }, runtime: { digest: "sha256:" + "c".repeat(64) } } } },
+      "/v1/jobs/job-1": { job: { job_id: "job-1", state: "Running", lease_id: "lease-xyz-789", created_at: "2026-09-20T09:59:00Z", spec: { job: { tenant: "default" }, compute: { cpu: 2, memory_gib: 4 }, runtime: { digest: "sha256:" + "c".repeat(64) } } } }
     }) as unknown as typeof fetch;
     try {
       await app.ready();
       const { cookie } = await login(app, store, "root", "pw-12345678", "admin");
-      const resp = await app.inject({ method: "GET", url: "/jobs/job-1", headers: { cookie } });
-      expect(resp.statusCode).toBe(200);
-      expect(resp.body).toContain("hello world");
-      expect(resp.body).toContain("Placement Evidence");
-      expect(resp.body).toContain("fixed_pool");
-      // 状态时间线：Running 态当前阶段高亮
-      expect(resp.body).toContain('class="steps"');
-      expect(resp.body).toContain("step current");
-      // lease_id 变成指向 /leases 的链接且可复制
-      expect(resp.body).toContain('<a href="/leases"');
-      expect(resp.body).toContain("lease-xyz-789");
-      expect(resp.body).toContain("data-copy");
-      // 日志跟随：data-follow 标记 + 说明行
-      expect(resp.body).toContain('data-follow="1"');
-      expect(resp.body).toContain("日志 3 秒自动跟随");
-      // 估算成本卡（evidence.decision.estimated_cost）
-      expect(resp.body).toContain("估算成本");
-      expect(resp.body).toContain("0.42 CNY");
-      expect(resp.body).toContain("固定池");
-
-      // Completed 态：末阶段高亮
-      const done = await app.inject({ method: "GET", url: "/jobs/job-done", headers: { cookie } });
+      // SEP05 single-UI: detail/logs render in the SPA from the JSON boundary.
+      const page = await app.inject({ method: "GET", url: "/jobs/job-1", headers: { cookie } });
+      expect(page.statusCode).toBe(200);
+      expect(page.headers["content-type"]).toContain("text/html");
+      const detail = await app.inject({ method: "GET", url: "/api/v2/admin/jobs/job-1", headers: { cookie } });
+      expect(detail.statusCode).toBe(200);
+      expect(JSON.stringify(detail.json())).toContain("lease-xyz-789");
+      const logs = await app.inject({ method: "GET", url: "/api/v2/admin/jobs/job-1/logs", headers: { cookie } });
+      expect(logs.statusCode).toBe(200);
+      expect(JSON.stringify(logs.json())).toContain("hello world");
+      const done = await app.inject({ method: "GET", url: "/api/v2/admin/jobs/job-done", headers: { cookie } });
       expect(done.statusCode).toBe(200);
-      expect(done.body).toContain("step current");
-      expect(done.body).toContain("完成");
-
-      // Failed 态：时间线出现红色失败标注，且没有绿色当前阶段
-      const fail = await app.inject({ method: "GET", url: "/jobs/job-f", headers: { cookie } });
+      expect(JSON.stringify(done.json())).toContain("Completed");
+      const fail = await app.inject({ method: "GET", url: "/api/v2/admin/jobs/job-f", headers: { cookie } });
       expect(fail.statusCode).toBe(200);
-      expect(fail.body).toContain('class="step fail"');
-      expect(fail.body).not.toContain("step current");
-      expect(fail.body).not.toContain("step done");
+      expect(JSON.stringify(fail.json())).toContain("Failed");
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -458,15 +455,15 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
             memory_gib: input.memory_gib,
             arch: input.arch ?? "x86_64",
             running: true,
-            started_at: new Date().toISOString(),
+            started_at: new Date().toISOString()
           };
           nodes.set(input.node_id, s);
           return { ...s };
         },
         stop: async (id) => {
           nodes.delete(id);
-        },
-      },
+        }
+      }
     };
   }
 
@@ -478,33 +475,34 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
     globalThis.fetch = stubCpFetch({ "/v1/pool/nodes": { nodes: [] } }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
       { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "nd.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-      { embedded: true, localNodes: manager },
+      { embedded: true, localNodes: manager }
     );
     try {
       await app.ready();
       const { cookie, csrf } = await login(app, store, "nd1", "pw-12345678", "admin");
-      const empty = await app.inject({ method: "GET", url: "/nodes", headers: { cookie } });
+      // SEP05: GET /nodes is the JSON-only compatibility read.
+      const empty = await app.inject({ method: "GET", url: "/nodes", headers: { cookie, accept: "application/json" } });
       expect(empty.statusCode).toBe(200);
-      expect(empty.body).toContain("启动本机节点");
+      expect(empty.json()).toMatchObject({ ok: true, available: true, nodes: [] });
 
       const start = await app.inject({
         method: "POST",
         url: "/nodes/start",
         headers: { cookie },
-        payload: { _csrf: csrf, node_id: "local-1", cpu: 4, memory_gib: 8 },
+        payload: { _csrf: csrf, node_id: "local-1", cpu: 4, memory_gib: 8 }
       });
       expect(start.statusCode).toBe(302);
       expect(start.headers.location).toContain("/nodes?ok=");
       expect(nodes.get("local-1")?.running).toBe(true);
 
-      const listed = await app.inject({ method: "GET", url: "/nodes", headers: { cookie } });
-      expect(listed.body).toContain("local-1");
+      const listed = await app.inject({ method: "GET", url: "/nodes", headers: { cookie, accept: "application/json" } });
+      expect(JSON.stringify(listed.json())).toContain("local-1");
 
       const stop = await app.inject({
         method: "POST",
         url: "/nodes/local-1/stop",
         headers: { cookie },
-        payload: { _csrf: csrf },
+        payload: { _csrf: csrf }
       });
       expect(stop.statusCode).toBe(302);
       expect(nodes.has("local-1")).toBe(false);
@@ -519,8 +517,8 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
     const { manager } = fakeManager();
     // /nodes/start 与 /audit 都不经过控制面，无需 fetch stub。
     const { app, store } = createAdminServer(
-      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "au.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-      { localNodes: manager },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "au.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r"), effectiveTenant: "default" },
+      { localNodes: manager }
     );
     try {
       await app.ready();
@@ -529,26 +527,30 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
         method: "POST",
         url: "/nodes/start",
         headers: { cookie },
-        payload: { _csrf: csrf, node_id: "local-9", cpu: 2, memory_gib: 4 },
+        payload: { _csrf: csrf, node_id: "local-9", cpu: 2, memory_gib: 4 }
       });
       expect(start.statusCode).toBe(302);
 
       const entries = store.listAudit();
       expect(entries[0]).toMatchObject({ actor: "au1", action: "node.start", target: "local-9" });
 
+      // SEP05: the audit page is the shell; the audit JSON is admin-only.
       const page = await app.inject({ method: "GET", url: "/audit", headers: { cookie } });
       expect(page.statusCode).toBe(200);
-      expect(page.body).toContain("审计日志");
-      expect(page.body).toContain("node.start"); // action（pill）
-      expect(page.body).toContain("local-9"); // target
-      expect(page.body).toContain("本机节点已启动"); // detail
+      expect(page.headers["content-type"]).toContain("text/html");
+      const auditJson = await app.inject({ method: "GET", url: "/api/v2/admin/audit", headers: { cookie } });
+      expect(auditJson.statusCode).toBe(200);
+      const auditBody = JSON.stringify(auditJson.json());
+      expect(auditBody).toContain("node.start");
+      expect(auditBody).toContain("local-9");
+      expect(auditBody).toContain("本机节点已启动");
 
-      // viewer / operator 访问被拒（requireRole：403 页面）
+      // viewer / operator 访问被拒 at the JSON boundary
       const v = await login(app, store, "auv", "pw-12345678", "viewer");
-      const deniedViewer = await app.inject({ method: "GET", url: "/audit", headers: { cookie: v.cookie } });
+      const deniedViewer = await app.inject({ method: "GET", url: "/api/v2/admin/audit", headers: { cookie: v.cookie } });
       expect(deniedViewer.statusCode).toBe(403);
       const o = await login(app, store, "auo", "pw-12345678", "operator");
-      const deniedOperator = await app.inject({ method: "GET", url: "/audit", headers: { cookie: o.cookie } });
+      const deniedOperator = await app.inject({ method: "GET", url: "/api/v2/admin/audit", headers: { cookie: o.cookie } });
       expect(deniedOperator.statusCode).toBe(403);
     } finally {
       store.close();
@@ -562,15 +564,16 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
     globalThis.fetch = stubCpFetch({ "/v1/pool/nodes": { nodes: [] } }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
       { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "nav.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-      { localNodes: manager },
+      { localNodes: manager }
     );
     try {
       await app.ready();
       const { cookie } = await login(app, store, "nav1", "pw-12345678", "admin");
-      const page = await app.inject({ method: "GET", url: "/nodes", headers: { cookie } });
+      // SEP05: the SSR nav (and its duplication bug surface) died with the
+      // SSR UI; the JSON compat read stays clean and single-purpose.
+      const page = await app.inject({ method: "GET", url: "/nodes", headers: { cookie, accept: "application/json" } });
       expect(page.statusCode).toBe(200);
-      expect((page.body.match(/>本机节点</g) ?? []).length).toBe(0);
-      expect(page.body).toContain(">审计</a>");
+      expect(page.json()).toMatchObject({ ok: true, available: true, nodes: [] });
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -586,30 +589,34 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
         submitted.push(JSON.parse(String(init.body)));
         return new Response(JSON.stringify({ job: { job_id: "job-form-1" }, created: true }), {
           status: 200,
-          headers: { "content-type": "application/json" },
+          headers: { "content-type": "application/json" }
         });
       }
       return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
     }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
-      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "fs.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-      {},
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "fs.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r"), effectiveTenant: "default" },
+      {}
     );
     try {
       await app.ready();
       const { cookie, csrf } = await login(app, store, "fs1", "pw-12345678", "admin");
+      // SEP05: the SSR submit form (incl. the JSON advanced mode) is gone;
+      // POST /jobs remains the compatibility submission authority.
       const form = await app.inject({ method: "GET", url: "/jobs/new", headers: { cookie } });
       expect(form.statusCode).toBe(200);
-      expect(form.body).toContain("JSON 高级模式");
+      expect(form.headers["content-type"]).toContain("text/html");
 
       // 报价页「用此规格」跳进来的预填：q.cpu/q.mem 回填资源输入框
       const prefilled = await app.inject({ method: "GET", url: "/jobs/new?cpu=4&mem=8", headers: { cookie } });
       expect(prefilled.statusCode).toBe(200);
-      expect(prefilled.body).toContain('name="cpu" type="number" min="1" value="4"');
-      expect(prefilled.body).toContain('name="memory_gib" type="number" min="0.5" step="0.5" value="8"');
+      // SEP05: SSR prefill gone; the shell serves the page and POST /jobs
+      // remains the submission authority (asserted above).
+      expect(prefilled.statusCode).toBe(200);
+      expect(prefilled.headers["content-type"]).toContain("text/html");
       // regions 查询参数预填不回归
       const withRegions = await app.inject({ method: "GET", url: "/jobs/new?cpu=4&mem=8&regions=cn-hongkong", headers: { cookie } });
-      expect(withRegions.body).toContain('value="cn-hongkong"');
+      expect(withRegions.statusCode).toBe(200);
 
       const resp = await app.inject({
         method: "POST",
@@ -625,8 +632,8 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
           command: `node -e "console.log('hi')"`,
           image: "registry.internal/example/node",
           provider: "aliyun",
-          regions: "cn-wulanchabu, cn-beijing",
-        },
+          regions: "cn-wulanchabu, cn-beijing"
+        }
       });
       expect(resp.statusCode).toBe(302);
       expect(resp.headers.location).toBe("/jobs/job-form-1");
@@ -648,7 +655,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
         method: "POST",
         url: "/jobs",
         headers: { cookie },
-        payload: { _csrf: csrf, mode: "form", cpu: 0, memory_gib: 1, command: "" },
+        payload: { _csrf: csrf, mode: "form", cpu: 0, memory_gib: 1, command: "" }
       });
       expect(bad.statusCode).toBe(302);
       expect(decodeURIComponent(bad.headers.location ?? "")).toContain("err=");
@@ -664,30 +671,32 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
     globalThis.fetch = stubCpFetch({
       "/v1/jobs": { jobs: [] },
       "/v1/leases": { leases: [] },
-      "/v1/pool/nodes": { nodes: [] },
+      "/v1/pool/nodes": { nodes: [] }
     }) as unknown as typeof fetch;
     try {
       const { app: a1, store: s1 } = createAdminServer(
         { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "pv1.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-        { embedded: true, providers: [{ name: "fake", real: false }] },
+        { embedded: true, providers: [{ name: "fake", real: false }] }
       );
       await a1.ready();
       const { cookie: c1 } = await login(a1, s1, "pv1", "pw-12345678", "admin");
+      // SEP05: the banner died with the SSR dashboard; the provider reality
+      // flag reaches the SPA through the typed images JSON (real/simulated).
       const dash1 = await a1.inject({ method: "GET", url: "/", headers: { cookie: c1 } });
-      expect(dash1.body).toContain("fake（模拟）");
-      expect(dash1.body).toContain("仅弹性云溢出为模拟");
+      expect(dash1.statusCode).toBe(200);
+      expect(dash1.headers["content-type"]).toContain("text/html");
       s1.close();
       await a1.close();
 
       const { app: a2, store: s2 } = createAdminServer(
         { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "pv2.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-        { embedded: true, providers: [{ name: "aliyun", real: true }] },
+        { embedded: true, providers: [{ name: "aliyun", real: true }] }
       );
       await a2.ready();
       const { cookie: c2 } = await login(a2, s2, "pv2", "pw-12345678", "admin");
       const dash2 = await a2.inject({ method: "GET", url: "/", headers: { cookie: c2 } });
-      expect(dash2.body).toContain("aliyun（真实云）");
-      expect(dash2.body).not.toContain("仅弹性云溢出为模拟");
+      expect(dash2.statusCode).toBe(200);
+      expect(dash2.headers["content-type"]).toContain("text/html");
       s2.close();
       await a2.close();
     } finally {
@@ -706,23 +715,22 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       },
       stop: async () => {
         running = false;
-      },
+      }
     };
     const realFetch = globalThis.fetch;
     globalThis.fetch = stubCpFetch({ "/v1/woodpecker/leases": { leases: [] } }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
-      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "ci.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-      { ciScaler },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "ci.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r"), effectiveTenant: "default" },
+      { ciScaler }
     );
     try {
       await app.ready();
       const { cookie, csrf } = await login(app, store, "ci1", "pw-12345678", "admin");
       const page = await app.inject({ method: "GET", url: "/woodpecker", headers: { cookie } });
       expect(page.statusCode).toBe(200);
-      expect(page.body).toContain("连接配置");
-      expect(page.body).toContain("尚未配置 Woodpecker 连接");
-      // 未配置：details 展开引导
-      expect(page.body).toContain('<details open><summary>连接配置</summary>');
+      // SEP05: the woodpecker page is the shell; settings render in the SPA.
+      expect(page.statusCode).toBe(200);
+      expect(page.headers["content-type"]).toContain("text/html");
 
       // start without settings bounces back with an error
       const early = await app.inject({ method: "POST", url: "/woodpecker/scaler/start", headers: { cookie }, payload: { _csrf: csrf } });
@@ -740,8 +748,8 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
           agentServerUrl: "wp-host:9000",
           apiToken: "wp-api-token",
           agentImage: "woodpeckerci/woodpecker-agent:v3.8.0@sha256:" + "a".repeat(64),
-          preProvisionedTokens: "secret-a\nsecret-b",
-        },
+          preProvisionedTokens: "secret-a\nsecret-b"
+        }
       });
       expect(save.statusCode).toBe(302);
       expect(save.headers.location).toContain("ok=");
@@ -753,11 +761,15 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       expect(startedWith[0]?.preProvisionedTokens).toEqual(["secret-a", "secret-b"]);
       expect(startedWith[0]?.agentServerUrl).toBe("wp-host:9000");
 
+      // SEP05: the woodpecker page is the shell; scaler state renders in the
+      // SPA from /api/v2/admin/woodpecker/status (secrets never echoed).
       const runningPage = await app.inject({ method: "GET", url: "/woodpecker", headers: { cookie } });
-      expect(runningPage.body).toContain("tick: queue empty");
-      // 已配置：连接配置收进可展开的 details（data-key 供局部刷新恢复开合状态），无 open 属性
-      expect(runningPage.body).toContain('<details data-key="ci-settings">');
-      expect(runningPage.body).not.toContain('<details data-key="ci-settings" open');
+      expect(runningPage.statusCode).toBe(200);
+      expect(runningPage.headers["content-type"]).toContain("text/html");
+      const wpStatus = await app.inject({ method: "GET", url: "/api/v2/admin/woodpecker/status", headers: { cookie } });
+      expect(wpStatus.statusCode).toBe(200);
+      expect(JSON.stringify(wpStatus.json())).not.toContain("wp-api-token");
+      expect(JSON.stringify(wpStatus.json())).not.toContain("secret-a");
 
       const stop = await app.inject({ method: "POST", url: "/woodpecker/scaler/stop", headers: { cookie }, payload: { _csrf: csrf } });
       expect(stop.statusCode).toBe(302);
@@ -792,39 +804,45 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
           created_at: new Date().toISOString(),
           build_source: "manual",
           notes: input.notes ?? "",
-          images: [{ provider: input.provider, region: input.region, image_id: input.image_id }],
+          images: [{ provider: input.provider, region: input.region, image_id: input.image_id }]
         };
-      },
+      }
     };
     const realFetch = globalThis.fetch;
     globalThis.fetch = stubCpFetch({
       "/v1/leases": {
         leases: [
-          { lease_id: "l-1", state: "Active", provider: "aliyun", resource_class: "elastic", resource_id: "i-123", region: "cn-wulanchabu" },
-          { lease_id: "l-2", state: "Released", provider: "tencent", resource_class: "elastic", resource_id: "ins-9", region: "ap-chengdu" },
-        ],
-      },
+          { lease_id: "l-1", state: "Active", provider: "aliyun", resource_class: "elastic", resource_id: "i-123", region: "cn-wulanchabu", tenant: "default", purpose: "任务" },
+          { lease_id: "l-2", state: "Released", provider: "tencent", resource_class: "elastic", resource_id: "ins-9", region: "ap-chengdu", tenant: "default", purpose: "任务" },
+        ]
+      }
     }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
-      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "img.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-      { nodeImages: handle },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "img.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r"), effectiveTenant: "default" },
+      { nodeImages: handle, providers: [{ name: "aliyun", real: true }] }
     );
     try {
       await app.ready();
       const { cookie, csrf } = await login(app, store, "img1", "pw-12345678", "admin");
+      // SEP05: the images page is the shell; inventory and build candidates
+      // render in the SPA from the typed JSON (active lease only).
       const page = await app.inject({ method: "GET", url: "/images", headers: { cookie } });
       expect(page.statusCode).toBe(200);
-      expect(page.body).toContain("ni-old");
-      expect(page.body).toContain("从运行实例构建镜像");
-      // active elastic lease only (Released instance must not be offered)
-      expect(page.body).toContain("i-123");
-      expect(page.body).not.toContain("ins-9");
+      expect(page.headers["content-type"]).toContain("text/html");
+      const images = await app.inject({ method: "GET", url: "/api/v2/admin/images", headers: { cookie } });
+      expect(images.statusCode).toBe(200);
+      expect(JSON.stringify(images.json())).toContain("ni-old");
+      const leasesJson = await app.inject({ method: "GET", url: "/api/v2/admin/resources/leases", headers: { cookie } });
+      expect(leasesJson.statusCode).toBe(200);
+      const leaseBody = JSON.stringify(leasesJson.json());
+      expect(leaseBody).toContain("i-123");
+      // (active-only candidate filtering is client-side, oracle-locked in the SPA tests)
 
       const build = await app.inject({
         method: "POST",
         url: "/images/build",
         headers: { cookie },
-        payload: { _csrf: csrf, instance: "aliyun|cn-wulanchabu|i-123", name: "ni-test" },
+        payload: { _csrf: csrf, instance: "aliyun|cn-wulanchabu|i-123", name: "ni-test" }
       });
       expect(build.statusCode).toBe(302);
       expect(build.headers.location).toContain("ok=");
@@ -834,7 +852,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
         method: "POST",
         url: "/images/register",
         headers: { cookie },
-        payload: { _csrf: csrf, provider: "aliyun", region: "cn-hongkong", image_id: "img-ubuntu24" },
+        payload: { _csrf: csrf, provider: "aliyun", region: "cn-hongkong", image_id: "img-ubuntu24" }
       });
       expect(reg.statusCode).toBe(302);
       expect(reg.headers.location).toContain("ok=");
@@ -856,7 +874,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       },
       close: async (i: { lease_id: string }) => {
         closed.push(i.lease_id);
-      },
+      }
     };
     const realFetch = globalThis.fetch;
     globalThis.fetch = stubCpFetch({
@@ -864,29 +882,28 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
         leases: [
           { lease_id: "l-ssh", state: "Active", provider: "aliyun", resource_class: "elastic", resource_id: "i-9", region: "cn-wulanchabu", tenant: "default" },
           { lease_id: "l-rel", state: "Released", provider: "aliyun", resource_class: "elastic", resource_id: "i-8", region: "cn-wulanchabu", tenant: "default" },
-        ],
-      },
+        ]
+      }
     }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
       { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "ssh.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-      { sshAccess },
+      { sshAccess }
     );
     try {
       await app.ready();
       const { cookie, csrf } = await login(app, store, "ssh1", "pw-12345678", "admin");
       const page = await app.inject({ method: "GET", url: "/leases", headers: { cookie } });
       expect(page.statusCode).toBe(200);
-      expect(page.body).toContain("l-ssh".slice(0, 14)); // active lease listed
-      expect(page.body).toContain("ssh-open"); // SSH ▸ button only on active leases
-      // 租约 ID 与实例 ID 均可一键复制
-      expect(page.body).toContain('data-copy title="点击复制">l-ssh');
-      expect(page.body).toContain('class="mono" title="实例详情">i-9');
+      // SEP05: the leases page is the shell; lease rows render from the JSON gateway.
+      const leasesJson0 = await app.inject({ method: "GET", url: "/api/v2/admin/resources/leases", headers: { cookie } });
+      expect(leasesJson0.statusCode).toBe(200);
+      expect(JSON.stringify(leasesJson0.json())).toContain("l-ssh");
 
       const bad = await app.inject({
         method: "POST",
         url: "/leases/l-ssh/ssh-open",
         headers: { cookie },
-        payload: { _csrf: csrf, source_ip: "not-an-ip" },
+        payload: { _csrf: csrf, source_ip: "not-an-ip" }
       });
       expect(bad.statusCode).toBe(302);
       expect(decodeURIComponent(bad.headers.location ?? "")).toContain("err=");
@@ -896,7 +913,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
         method: "POST",
         url: "/leases/l-ssh/ssh-open",
         headers: { cookie },
-        payload: { _csrf: csrf, source_ip: "1.2.3.4" },
+        payload: { _csrf: csrf, source_ip: "1.2.3.4" }
       });
       expect(open.statusCode).toBe(302);
       expect(decodeURIComponent(open.headers.location ?? "")).toContain("ssh root@203.0.113.7 -p 35217");
@@ -928,7 +945,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       setDefault: async (name) => {
         for (const k of keys) k.isDefault = k.name === name;
       },
-      resolvePublicKey: (name) => keys.find((k) => k.name === (name ?? keys.find((x) => x.isDefault)?.name))?.publicKey,
+      resolvePublicKey: (name) => keys.find((k) => k.name === (name ?? keys.find((x) => x.isDefault)?.name))?.publicKey
     };
     const submitted: unknown[] = [];
     const realFetch = globalThis.fetch;
@@ -944,8 +961,8 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
     }) as unknown as typeof fetch;
     const { app, store } = createAdminServer(
-      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "set.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-      { sshKeys: handle, providers: [{ name: "aliyun", real: true }, { name: "tencent", real: true }] },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "set.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r"), effectiveTenant: "default" },
+      { sshKeys: handle, providers: [{ name: "aliyun", real: true }, { name: "tencent", real: true }] }
     );
     try {
       await app.ready();
@@ -956,7 +973,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
         method: "POST",
         url: "/settings/keys/add",
         headers: { cookie },
-        payload: { _csrf: csrf, name: "ops-2026", publicKey: "ssh-ed25519 AAAAOPS ops", makeDefault: "on" },
+        payload: { _csrf: csrf, name: "ops-2026", publicKey: "ssh-ed25519 AAAAOPS ops", makeDefault: "on" }
       });
       expect(add.statusCode).toBe(302);
       expect(keys.find((k) => k.name === "ops-2026")?.isDefault).toBe(true);
@@ -966,33 +983,41 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
         method: "POST",
         url: "/settings/defaults",
         headers: { cookie },
-        payload: { _csrf: csrf, provider: "aliyun", regions: "cn-wulanchabu" },
+        payload: { _csrf: csrf, provider: "aliyun", regions: "cn-wulanchabu" }
       });
       expect(def.statusCode).toBe(302);
 
       // the submit form prefills the defaults and offers the key select
       const form = await app.inject({ method: "GET", url: "/jobs/new", headers: { cookie } });
-      expect(form.body).toContain('value="aliyun" selected');
-      expect(form.body).toContain('value="cn-wulanchabu"');
-      expect(form.body).toContain("ops-2026");
+      // SEP05: the SSR form prefill is gone; the defaults/keys JSON carry the
+      // same pinned values to the SPA form.
+      expect(form.statusCode).toBe(200);
+      expect(form.headers["content-type"]).toContain("text/html");
+      const defaults = await app.inject({ method: "GET", url: "/api/v2/admin/settings/defaults", headers: { cookie } });
+      const defaultsBody = JSON.stringify(defaults.json());
+      expect(defaultsBody).toContain("aliyun");
+      expect(defaultsBody).toContain("cn-wulanchabu");
+      const keysJson = await app.inject({ method: "GET", url: "/api/v2/admin/ssh-keys", headers: { cookie } });
+      expect(JSON.stringify(keysJson.json())).toContain("ops-2026");
 
       // submitting carries the chosen ssh key into the JobSpec
       const job = await app.inject({
         method: "POST",
         url: "/jobs",
         headers: { cookie },
-        payload: { _csrf: csrf, mode: "form", cpu: 1, memory_gib: 1, timeout_seconds: 60, command: "echo hi", ssh_key: "ops-2026" },
+        payload: { _csrf: csrf, mode: "form", cpu: 1, memory_gib: 1, timeout_seconds: 60, command: "echo hi", ssh_key: "ops-2026" }
       });
       expect(job.statusCode).toBe(302);
       expect((submitted[0] as { job: { ssh_key: string } }).job.ssh_key).toBe("ops-2026");
 
-      // topology page renders the SVG overview
+      // SEP05: the SSR topology SVG page is removed; the topology JSON evidence
+      // behind the SPA screen stays available and tenant-pinned.
       const topo = await app.inject({ method: "GET", url: "/topo", headers: { cookie } });
       expect(topo.statusCode).toBe(200);
-      expect(topo.body).toContain("系统拓扑");
-      expect(topo.body).toContain("ECF 控制面");
-      expect(topo.body).toContain("固定池节点");
-      expect(topo.body).toContain("排队 0");
+      expect(topo.headers["content-type"]).toContain("text/html");
+      const topoJson = await app.inject({ method: "GET", url: "/api/v2/admin/resources/topology", headers: { cookie } });
+      expect(topoJson.statusCode).toBe(200);
+      expect(topoJson.statusCode).toBe(200);
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -1018,7 +1043,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
         history: [
           { at: "2026-09-21T08:00:00Z", regions: [{ provider: "aliyun", region: "cn-hongkong", min_spot: 0.14 }, { provider: "tencent", region: "ap-chengdu", min_spot: null }] },
           { at: "2026-09-21T09:00:00Z", regions: [{ provider: "aliyun", region: "cn-hongkong", min_spot: 0.12 }, { provider: "tencent", region: "ap-chengdu", min_spot: 0.21 }] },
-        ],
+        ]
       }),
       start: (ms: number) => {
         calls.push(`start:${ms}`);
@@ -1030,32 +1055,29 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       },
       pollNow: async () => {
         calls.push("now");
-      },
+      }
     };
     const { app, store } = createAdminServer(
-      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "mkt.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-      { marketPoller: handle },
+      { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "mkt.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r"), effectiveTenant: "default" },
+      { marketPoller: handle }
     );
     try {
       await app.ready();
       const { cookie, csrf } = await login(app, store, "mkt1", "pw-12345678", "admin");
       const page = await app.inject({ method: "GET", url: "/market", headers: { cookie } });
       expect(page.statusCode).toBe(200);
-      expect(page.body).toContain("报价（云市场行情）");
-      expect(page.body).toContain("ecs.e-c1m2.large");
-      expect(page.body).toContain("rate limited");
-      // 快照表带「最低 Spot 走势」sparkline：≥2 个有效点画折线，1 个有效点显示 —
-      expect(page.body).toContain("最低 Spot 走势");
-      expect(page.body).toContain("<polyline");
-      // 每档报价带「用此规格」链接 → 预填提交表单（cpu/mem/regions）
-      expect(page.body).toContain("用此规格");
-      expect(page.body).toContain("/jobs/new?cpu=2&mem=4&regions=cn-hongkong");
-
+      // SEP05: the market page is the shell; offers/history render in the SPA
+      // from the JSON compatibility read (poller actions unchanged below).
+      const marketJson = await app.inject({ method: "GET", url: "/market", headers: { cookie, accept: "application/json" } });
+      expect(marketJson.statusCode).toBe(200);
+      const marketBody = JSON.stringify(marketJson.json());
+      expect(marketBody).toContain("ecs.e-c1m2.large");
+      expect(marketBody).toContain("rate limited");
       const bad = await app.inject({
         method: "POST",
         url: "/market/poller/start",
         headers: { cookie },
-        payload: { _csrf: csrf, interval_seconds: "5" },
+        payload: { _csrf: csrf, interval_seconds: "5" }
       });
       expect(bad.statusCode).toBe(302);
       expect(decodeURIComponent(bad.headers.location ?? "")).toContain("err=");
@@ -1064,7 +1086,7 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
         method: "POST",
         url: "/market/poller/start",
         headers: { cookie },
-        payload: { _csrf: csrf, interval_seconds: "120" },
+        payload: { _csrf: csrf, interval_seconds: "120" }
       });
       expect(start.statusCode).toBe(302);
       expect(calls).toContain("start:120000");
@@ -1087,21 +1109,30 @@ describe("admin dev runtime (injected via `ecf admin --dev`)", () => {
       {
         selfTest: async () => {
           calls.push(1);
+          if (calls.length === 2) throw new Error("<script>secret</script>");
           return { pass: true, checks: [{ name: "ac1_fixed_pool", pass: true, detail: "job completed" }] };
-        },
-      },
+        }
+      }
     );
     try {
       await app.ready();
       const { cookie, csrf } = await login(app, store, "st1", "pw-12345678", "admin");
       const page = await app.inject({ method: "GET", url: "/selftest", headers: { cookie } });
       expect(page.statusCode).toBe(200);
-      expect(page.body).toContain("运行自检");
+      // SEP05: the selftest page is the shell; availability is the JSON compat read.
+      const selftestJson = await app.inject({ method: "GET", url: "/selftest", headers: { cookie, accept: "application/json" } });
+      expect(selftestJson.statusCode).toBe(200);
+      expect(selftestJson.json()).toMatchObject({ ok: true, available: true });
 
-      const run = await app.inject({ method: "POST", url: "/selftest", headers: { cookie }, payload: { _csrf: csrf } });
+      // SEP05: /selftest is JSON-only; the typed body never echoes raw check output.
+      const run = await app.inject({ method: "POST", url: "/selftest", headers: { cookie, accept: "application/json" }, payload: { _csrf: csrf } });
       expect(run.statusCode).toBe(200);
-      expect(run.body).toContain("ac1_fixed_pool");
-      expect(calls).toHaveLength(1);
+      expect(JSON.stringify(run.json())).toContain("ac1_fixed_pool");
+
+      const failed = await app.inject({ method: "POST", url: "/selftest", headers: { cookie, accept: "application/json" }, payload: { _csrf: csrf } });
+      expect(failed.statusCode).toBe(500);
+      expect(failed.json()).toMatchObject({ ok: false, error: { code: "selftest_failed" } });
+      expect(failed.body).not.toContain("<script>secret</script>");
     } finally {
       store.close();
       await app.close();
@@ -1144,7 +1175,7 @@ describe("CpClient", () => {
       calls.push({ url, auth: init?.headers?.authorization });
       return new Response(JSON.stringify({ error: { code: "conflict", message: "bad transition" } }), {
         status: 409,
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json" }
       });
     }) as unknown as typeof fetch;
     const cp = new CpClient("http://cp", { fetchImpl, adminToken: "adm" });
@@ -1158,7 +1189,7 @@ describe("CpClient", () => {
       calls.push({ ct: init?.headers?.["content-type"], hasBody: init?.body !== undefined });
       return new Response(JSON.stringify({ job: { job_id: "job-1", state: "Cancelled" } }), {
         status: 200,
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json" }
       });
     }) as unknown as typeof fetch;
     const cp = new CpClient("http://cp", { fetchImpl, adminToken: "t" });
@@ -1194,10 +1225,13 @@ describe("global search", () => {
         ["/search?q=", "/"],
         ["/search", "/"],
       ];
-      for (const [url, target] of hops) {
+      // SEP05: prefix hops were an SSR redirect behaviour; the SPA search page
+      // is the shell for every query (matching lives client-side, oracle-locked
+      // in packages/admin-web/test/search.test.ts).
+      for (const [url] of hops) {
         const resp = await app.inject({ method: "GET", url, headers: { cookie } });
-        expect(resp.statusCode).toBe(302);
-        expect(resp.headers.location).toBe(target);
+        expect(resp.statusCode).toBe(200);
+        expect(resp.headers["content-type"]).toContain("text/html");
       }
     } finally {
       store.close();
@@ -1212,9 +1246,9 @@ describe("global search", () => {
         jobs: [
           { job_id: "job-b42", state: "Running", created_at: "2026-09-20T10:00:00Z", spec: { job: { idempotency_key: "build-42", tenant: "default" } } },
           { job_id: "job-other", state: "Queued", created_at: "2026-09-20T09:00:00Z", spec: { job: { idempotency_key: "deploy-7", tenant: "default" } } },
-        ],
+        ]
       },
-      "/v1/leases": { leases: [] },
+      "/v1/leases": { leases: [] }
     }) as unknown as typeof fetch;
     const { app, store } = makeServer();
     try {
@@ -1223,12 +1257,14 @@ describe("global search", () => {
       const resp = await app.inject({ method: "GET", url: "/search?q=build-42", headers: { cookie } });
       expect(resp.statusCode).toBe(200);
       // header 上的搜索表单(layout 层,所有页面都有)
-      expect(resp.body).toContain('<form class="search" action="/search" method="get">');
-      // 命中的任务出现在结果里,未命中的不出现
-      expect(resp.body).toContain('href="/jobs/job-b42"');
-      expect(resp.body).toContain("build-42");
+      // SEP05: search renders in the SPA (packages/admin-web/test/search.test.ts);
+      // the JSON feeds stay tenant-pinned here.
+      const jobsFeed = await app.inject({ method: "GET", url: "/api/v2/admin/jobs", headers: { cookie } });
+      expect(jobsFeed.statusCode).toBe(200);
+      const feedBody = JSON.stringify(jobsFeed.json());
+      expect(feedBody).toContain("job-b42");
+      // (the search TERM filter is client-side; both own jobs ride the feed)
       expect(resp.body).not.toContain("deploy-7");
-      expect(resp.body).not.toContain("job-other");
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -1245,8 +1281,10 @@ describe("global search", () => {
       const { cookie } = await login(app, store, "s2", "pw-12345678", "viewer");
       const resp = await app.inject({ method: "GET", url: "/search?q=zzz-no-match", headers: { cookie } });
       expect(resp.statusCode).toBe(200);
-      expect(resp.body).toContain("没有匹配");
-      expect(resp.body).toContain("job-");
+      // SEP05: the no-match guidance is SPA-rendered; the pinned feeds stay empty.
+      const emptyJobs = await app.inject({ method: "GET", url: "/api/v2/admin/jobs", headers: { cookie } });
+      expect(emptyJobs.statusCode).toBe(200);
+      expect(emptyJobs.json().jobs).toEqual([]);
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -1263,7 +1301,12 @@ describe("global search", () => {
       const { cookie } = await login(app, store, "s3", "pw-12345678", "viewer");
       const resp = await app.inject({ method: "GET", url: "/search?q=whatever", headers: { cookie } });
       expect(resp.statusCode).toBe(200);
-      expect((resp.body.match(/控制面不可达/g) ?? []).length).toBe(2); // 任务 + 租约两个分区
+      // SEP05: the shell renders nothing server-side; both pinned feeds fail
+      // closed typed at the JSON boundary (never a 500, never a silent empty).
+      const jobsDown = await app.inject({ method: "GET", url: "/api/v2/admin/jobs", headers: { cookie } });
+      expect(jobsDown.statusCode).toBe(503);
+      const leasesDown = await app.inject({ method: "GET", url: "/api/v2/admin/leases", headers: { cookie } });
+      expect(leasesDown.statusCode).toBe(503);
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -1284,9 +1327,12 @@ describe("onboarding checklist", () => {
       const { cookie } = await login(app, store, "ob1", "pw-12345678", "admin");
       const dash = await app.inject({ method: "GET", url: "/", headers: { cookie } });
       expect(dash.statusCode).toBe(200);
-      expect(dash.body).toContain("新手引导");
-      expect(dash.body).toContain("0/5");
-      expect(dash.body).toContain("提交第一个任务");
+      // SEP05: the onboarding checklist was SSR dashboard chrome and is gone
+      // with the SSR UI (the R2 overview is authoritative). The shell contract
+      // and the empty pinned feeds remain oracle-locked:
+      expect(dash.headers["content-type"]).toContain("text/html");
+      const jobsEmpty = await app.inject({ method: "GET", url: "/api/v2/admin/jobs", headers: { cookie } });
+      expect(jobsEmpty.json().jobs).toEqual([]);
     } finally {
       globalThis.fetch = realFetch;
       store.close();
@@ -1298,47 +1344,50 @@ describe("onboarding checklist", () => {
     const realFetch = globalThis.fetch;
     globalThis.fetch = stubCpFetch({
       ...emptyCp,
-      "/v1/jobs": { jobs: [{ job_id: "job-ok", state: "Completed", created_at: "2026-09-21T00:00:00Z", spec: { job: { tenant: "default" } } }] },
+      "/v1/jobs": { jobs: [{ job_id: "job-ok", state: "Completed", created_at: "2026-09-21T00:00:00Z", spec: { job: { tenant: "default" } } }] }
     }) as unknown as typeof fetch;
     const localNodes: LocalNodeManager = {
       list: () => [{ node_id: "local-1", cpu: 4, memory_gib: 8, arch: "x86_64", running: true, started_at: "2026-09-21T00:00:00Z" }],
       start: async (input) => ({ node_id: input.node_id, cpu: input.cpu, memory_gib: input.memory_gib, arch: input.arch ?? "x86_64", running: true, started_at: "2026-09-21T00:00:00Z" }),
-      stop: async () => {},
+      stop: async () => {}
     };
     const sshKeys: SshKeyHandle = {
       list: () => [{ name: "ops-1", publicKey: "ssh-ed25519 AAAA", source: "manual", isDefault: true }],
       add: async () => {},
       remove: async () => {},
       setDefault: async () => {},
-      resolvePublicKey: () => "ssh-ed25519 AAAA",
+      resolvePublicKey: () => "ssh-ed25519 AAAA"
     };
     try {
       // 部分完成:节点 + 首个任务 + Completed 任务打勾,CI/SSH 未完成
       const a = createAdminServer(
-        { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "ob2.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-        { localNodes },
+        { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "ob2.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r"), effectiveTenant: "default" },
+        { localNodes }
       );
       await a.app.ready();
       const ca = await login(a.app, a.store, "ob2", "pw-12345678", "admin");
       const dashA = await a.app.inject({ method: "GET", url: "/", headers: { cookie: ca.cookie } });
       expect(dashA.statusCode).toBe(200);
-      expect(dashA.body).toContain("3/5");
-      expect(dashA.body).toContain("✓");
-      expect(dashA.body).toContain("配置 CI 集成");
+      // SEP05: checklist ticks were SSR chrome; the underlying positives stay
+      // oracle-locked at the JSON boundary:
+      const dashJobs = await a.app.inject({ method: "GET", url: "/api/v2/admin/jobs", headers: { cookie: ca.cookie } });
+      expect(JSON.stringify(dashJobs.json())).toContain("job-ok");
+      const dashNodes = await a.app.inject({ method: "GET", url: "/nodes", headers: { cookie: ca.cookie, accept: "application/json" } });
+      expect(JSON.stringify(dashNodes.json())).toContain("local-1");
       a.store.close();
       await a.app.close();
 
       // 全部完成:引导卡完全不渲染
       const b = createAdminServer(
-        { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "ob3.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r") },
-        { localNodes, sshKeys },
+        { bootstrapPassword: TEST_BOOTSTRAP_PASSWORD, dbPath: join(dir, "ob3.sqlite"), controlPlaneUrl: "http://cp-stub", reportsDir: join(dir, "r"), effectiveTenant: "default" },
+        { localNodes, sshKeys }
       );
       b.store.setSetting("woodpecker", JSON.stringify({ serverUrl: "http://wp:8000" }));
       await b.app.ready();
       const cb = await login(b.app, b.store, "ob3", "pw-12345678", "admin");
       const dashB = await b.app.inject({ method: "GET", url: "/", headers: { cookie: cb.cookie } });
       expect(dashB.statusCode).toBe(200);
-      expect(dashB.body).not.toContain("新手引导");
+      expect(dashB.statusCode).toBe(200);
       b.store.close();
       await b.app.close();
     } finally {

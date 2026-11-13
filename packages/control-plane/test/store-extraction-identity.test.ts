@@ -106,6 +106,8 @@ describe("T10 facade/repository/UoW identity oracles", () => {
       "insertEvidence", "updateEvidence", "getEvidence", "listEvidenceForJob",
       // leases + ALLOC001 allocations
       "insertLease", "getLease", "listLeases", "findLiveLeaseByIdempotencyKey", "updateLease",
+      // B02 #647: bounded keyset pages, terminal audit history, retention GC
+      "listLeasesPage", "listLeaseHistoryPage", "archiveTerminalLeases",
       "claimAllocationIntent", "getAllocation", "findLiveAllocation", "findAllocationByAcquireEffect",
       "updateAllocation", "listLiveAllocations",
       // agents aggregate
@@ -120,6 +122,8 @@ describe("T10 facade/repository/UoW identity oracles", () => {
       "registerNodeImageRevision", "activateNodeImageRevision",
       // woodpecker
       "insertWoodpeckerLease", "getWoodpeckerLease", "listWoodpeckerLeases",
+      // B02 #647: bounded hot-path agent-name lookup (never a full side-table map)
+      "getAgentNamesByLease",
       // break-glass
       "createBreakGlassIntent", "claimBreakGlassOperation", "getBreakGlassByOperation",
       "findLiveBreakGlassByTarget", "listBreakGlassByTarget", "updateBreakGlassObservedAllocation",
@@ -147,6 +151,13 @@ describe("T10 facade/repository/UoW identity oracles", () => {
       // reuse catalog
       "claimReuseCatalogPublication", "getReuseCatalogRecord", "transitionReuseCatalog",
       "listUnfinishedReuseCatalog", "listReuseCatalogPublications",
+      // M03 #657: resource-operation journal facade surface (Owner-authorized oracle co-change, #751)
+      "claimResourceOperation", "getResourceOperation", "getResourceOperationByRequestKey",
+      "transitionResourceOperation", "listResourceOperations",
+      "listRecoverableResourceOperations", "publishImageReadyOperation",
+      // #819 support JIT supplement (#819@6724264222): kind-specific agent_task terminal facade
+      "publishAgentTaskSuccess",
+      "updateResourceOperationOutput",
     ];
     const actual = Object.getOwnPropertyNames(SqliteStore.prototype)
       .filter((name) => name !== "constructor")

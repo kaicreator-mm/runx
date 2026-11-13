@@ -35,4 +35,27 @@ export class WoodpeckerRepository {
   listWoodpeckerLeases(): WoodpeckerLeaseRow[] {
     return this.uow.all(`SELECT * FROM woodpecker_leases ORDER BY created_at ASC, lease_id ASC`).map(rowToWoodpeckerLease);
   }
+
+  /**
+   * B02 (#647): agent_name for exactly the requested lease ids — bounded
+   * lookups for the autoscaler hot path instead of loading the whole side
+   * table (which grew unboundedly with terminal history, #636).
+   */
+  getAgentNamesByLease(leaseIds: readonly string[]): Map<string, string> {
+    const out = new Map<string, string>();
+    for (let i = 0; i < leaseIds.length; i += 500) {
+      const chunk = leaseIds.slice(i, i + 500);
+      if (chunk.length === 0) continue;
+      const marks = chunk.map(() => "?").join(",");
+      for (const row of this.uow.all(
+        `SELECT lease_id, agent_name FROM woodpecker_leases WHERE lease_id IN (${marks})`,
+        ...chunk,
+      )) {
+        const name = row["agent_name"];
+        const id = row["lease_id"];
+        if (typeof name === "string" && typeof id === "string") out.set(id, name);
+      }
+    }
+    return out;
+  }
 }

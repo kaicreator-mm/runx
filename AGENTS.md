@@ -20,7 +20,13 @@ GitHub repository state, Issues/PRs, exact commits and Validation Evidence are e
 - Do not commit cloud credentials, API tokens, SSH private keys, signed URLs or other secrets.
 - Do not reinterpret a Task-level PASS as version Release PASS.
 
-## Current v0.6.1 engineering-hardening integration
+## Current v0.6.3 planning (not frozen)
+
+- Integration: `version/v0.6.3` from main@`b9e0c953d9bfd5834315012426fd8e10c21bdd7c`; version tracker #631, scoped #632–#637. Source-level planning draft PR #638 is not frozen or dispatchable; no code Task claims exist.
+- Proposed upgrade of ADS pin from 4.14.0 to 4.18.0 is a separately reviewed adoption PR; before its merge, the repository's current pin remains 4.14.0.
+- Keep A1 manual protocol, GitHub native Issue dependencies, JIT exact-base Claims and independent review/CI/E3 gates; no automatic production scaler/cloud/model permission. Woodpecker only, not GitHub Actions.
+
+## Historical v0.6.1 engineering-hardening integration
 
 Integration: `version/v0.6.1`. Version controller: [#559](https://github.com/kaicreator-mm/runx/issues/559). Frozen source Task Packs/DAG: `docs/implementation/v0.6.1/` at `08d23d732db490fb3e9dd5682059803237be20ca`; actual execution truth is the live native Issue dependency/readback, issue status and exact branch SHA. `.agent/execution/<TASK>/` JIT packs are branch/HEAD-bound and can become stale. Follow latest controller admission; planned Issue is not a READY dispatch. **CQ00 #560 is completed on the version branch; all other leaf qualification stays independent.** Do not infer version release qualification before CQ11 #576.
 

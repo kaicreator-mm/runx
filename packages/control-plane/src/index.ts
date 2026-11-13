@@ -10,7 +10,8 @@
  */
 export { ControlPlaneConfigSchema, NodeImageRegistry, addSeconds, canonicalNodeImageJson, defaultClock, secondsBetween, defineConfig } from "./config.ts";
 export type { Clock, ControlPlaneConfig, Intervals, NetworkTopology, NodeImagePersistence, StorageTopology } from "./config.ts";
-export { GateConfigSchema } from "./config.ts";
+export { GateConfigSchema, AgentBootConfigSchema } from "./config.ts";
+export type { AgentBootConfig } from "./config.ts";
 export type { GateConfig } from "./config.ts";
 export { BuildBackendConfigSchema, PrincipalChannelConfigSchema, EnvironmentsCapabilityConfigSchema } from "./config.ts";
 export type { BuildBackendConfig, PrincipalChannelConfig, EnvironmentsCapabilityConfig } from "./config.ts";
@@ -76,6 +77,28 @@ export { PoolManager, nodeIdFromPoolOffer } from "./pool.ts";
 export type { PoolHeartbeatPatch, PoolManagerDeps } from "./pool.ts";
 
 export { LeaseManager } from "./leases.ts";
+export { WorkerOperations } from "./worker-operations.ts";
+// #830 CP Cell boot-manifest producer + handler staging + readiness ACK projection.
+export { AgentBootPublisher, AGENT_BOOT_KINDS, pinnedHandlerDigests, agentIdentityScript, pinnedAgentIdentityDigest } from "./agent-boot.ts";
+export type { AgentBootKind, AgentBootManifest, AgentBootPublishResult, AgentBootPublisherDeps, AgentBootReadiness } from "./agent-boot.ts";
+// #847 P1-B guest identity attestation (provider-signed PKCS#7 + one-time audience).
+export { AgentIdentityService, verifyInstanceIdentitySignature, parseInstanceIdentitySignature } from "./agent-identity.ts";
+export { AgentIdentityConfigSchema } from "./config.ts";
+// #847 P1-C in-process agent-task dispatch board (runner ↔ lease-bound worker).
+export { AgentTaskDispatchBoard } from "./agent-task-dispatch.ts";
+export type { AgentTaskOfferPayload, AgentTaskResultInput, AgentTaskDispatchBoardOptions } from "./agent-task-dispatch.ts";
+export type {
+  AgentIdentityConfig,
+  AgentIdentityDeps,
+  IdentityChallenge,
+  IdentityAttestationInput,
+  IdentityAttestationResult,
+  InstanceIdentityDocument,
+} from "./agent-identity.ts";
+export type { AgentBootReadinessProjection } from "./worker-operations.ts";
+// A03 production MCP binding: expose only the trusted CP service, not a second journal.
+export { AgentTaskOperations } from "./agent-task-service.ts";
+export type { CreateWorkerInput, WorkerCreateResult, WorkerListPage, WorkerOperationsDeps, WorkerReleaseResult, WorkerSnapshot } from "./worker-operations.ts";
 export type { CreateLeaseInput, LeaseManagerConfig, LeaseManagerDeps, ObserveSummary, RenewSummary } from "./leases.ts";
 
 export { EvidenceService } from "./evidence.ts";
@@ -94,7 +117,27 @@ export type {
   NetworkReportResponse,
   StatusAck,
   StorageCredentialsFactory,
+  WorkerHostKeyRecord,
 } from "./agent-gateway.ts";
+
+// M05 SUPPORT-M05-SSH: Worker SSH currentness + grant authority (worker lane).
+export { createWorkerSshCurrentnessReader, createWorkerSshService } from "./worker-ssh.ts";
+export type {
+  WorkerSshCurrentnessReader,
+  WorkerSshCurrentnessReaderInput,
+  WorkerSshGrantService,
+  WorkerSshGrantStore,
+  WorkerSshServicePorts,
+  WorkerSshStore,
+} from "./worker-ssh.ts";
+export { createWorkerSshBridge, WORKER_SSH_BRIDGE_PATHS } from "./worker-ssh-bridge.ts";
+export type {
+  WorkerSshBridge,
+  WorkerSshBridgeConfig,
+  WorkerSshBridgeDeps,
+  WorkerSshBridgeIdentity,
+  WorkerSshBridgeIssueResult,
+} from "./worker-ssh-bridge.ts";
 
 export { createApi, registerV06CommandRoutes, V06_ROUTE_PATHS } from "./api.ts";
 export type { ApiDeps, V06BoundAssertionVerifier, V06RouteCommandService } from "./api.ts";

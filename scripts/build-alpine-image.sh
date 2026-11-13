@@ -9,12 +9,14 @@
 # woodpecker-agent (OpenRC host service) + pre-pulled step images
 # (kaicreator/builder:1.0, plugin-git:2.10.1, alpine/node/python bases).
 #
-# Env: BUILDER_TAG, AGENT_VERSION, SSH_PUBKEY (break-glass key baked in).
+# Env: BUILDER_TAG, AGENT_VERSION. No shared SSH public key is ever baked
+# into the image (M05 SUPPORT-M05-SSH): the per-worker management key arrives
+# only through the strict bootstrap-v1 JSON user-data envelope, and sshd host
+# keys are generated at first runtime boot — never in the image.
 set -euo pipefail
 
 BUILDER_TAG="${BUILDER_TAG:-kaicreator/builder:1.0}"
 AGENT_VERSION="${AGENT_VERSION:-v3.18.1}"
-SSH_PUBKEY="${SSH_PUBKEY:-ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKG9L5/74PI82uk5GOXxwU+zkW1ZIY2cbUFTefuWtpf8 kaicreator-mm}"
 DISK_GB=5
 ROOT=/build/rootfs
 OUT=/build/ecf-alpine-builder.qcow2
@@ -39,9 +41,8 @@ echo "== build docker image that produces the rootfs =="
 cat > /build/rootfs.Dockerfile <<'DOCKEREOF'
 FROM alpine:3.21
 ARG AGENT_VERSION
-ARG SSH_PUBKEY
 RUN apk add --no-cache alpine-base linux-virt openssh openrc docker docker-cli \
-      containerd e2fsprogs curl ca-certificates tzdata iptables syslinux
+      containerd e2fsprogs curl ca-certificates tzdata iptables syslinux jq
 # boot essentials + services
 RUN rc-update add devfs sysinit && rc-update add dmesg sysinit || true \
  && rc-update add hwdrivers sysinit || true \
@@ -56,23 +57,101 @@ RUN rc-update add devfs sysinit && rc-update add dmesg sysinit || true \
  && rc-update add docker default \
  && rc-update add cgroups boot || true \
  && rc-update add acpid default || true
-# tiny user-data runner (no cloud-init): fetch Aliyun metadata user-data and sh it
-RUN mkdir -p /etc/init.d /etc/runlevels/default \
+# user-data dispatcher (no cloud-init): fetch Aliyun metadata user-data and
+# dispatch STRICTLY (M05 SUPPORT-M05-SSH):
+#  - a payload starting with '{' is the bootstrap-v1 JSON envelope — parsed
+#    with jq, installing ONLY the per-worker authorized key and applying
+#    ssh.port; anything malformed is refused, never shell-executed;
+#  - anything else is the legacy §14 woodpecker shell contract (preserved).
+# Shared key material is NEVER baked in; sshd host keys are runtime-generated.
+RUN mkdir -p /etc/init.d /etc/runlevels/default /usr/local/sbin \
+ && cat > /usr/local/sbin/ecf-bootstrap-userdata <<'BOOT'
+#!/bin/sh
+# Strict user-data dispatcher. Lane JSON: bootstrap-v1 envelope only. Lane
+# shell: legacy woodpecker user-data (explicitly supported image contract).
+set -eu
+RAW="$1"
+[ -s "$RAW" ] || { echo "ecf-bootstrap: empty user-data" >&2; exit 0; }
+first=$(tr -d '[:space:]' < "$RAW" | head -c1 || true)
+if [ "$first" = "{" ]; then
+  jq -ce 'select(.ecf == "bootstrap-v1")' "$RAW" >/dev/null || {
+    echo "ecf-bootstrap: refusing JSON user-data that is not a bootstrap-v1 envelope" >&2; exit 1; }
+  # Strict bootstrap-v1 envelope contract (R6 P2): every REQUIRED field must
+  # be present with its exact type — lease_id non-empty string, epoch number,
+  # agent_token string-or-null, ssh object with a numeric port; an
+  # authorized_key, when present, must be a string. A missing or wrong-typed
+  # required field refuses the WHOLE envelope (fail closed) — never a partial
+  # bootstrap built from silent fallbacks.
+  jq -ce 'select(.lease_id | type == "string" and length > 0)
+          | select(.epoch | type == "number")
+          | select(.agent_token | type == "string" or type == "null")
+          | select(.ssh | type == "object")
+          | select(.ssh.port | type == "number")
+          | select((.ssh.authorized_key == null) or (.ssh.authorized_key | type == "string"))' "$RAW" >/dev/null || {
+    echo "ecf-bootstrap: refusing bootstrap-v1 envelope with missing or wrong-typed required fields" >&2; exit 1; }
+  lease=$(jq -er '.lease_id' "$RAW")
+  key=$(jq -er '.ssh.authorized_key // ""' "$RAW")
+  port=$(jq -er '.ssh.port' "$RAW")
+  echo "ecf-bootstrap: bootstrap-v1 envelope lease=$lease"
+  if [ "$(printf '%s' "$key" | wc -l)" -gt 0 ]; then
+    echo "ecf-bootstrap: refusing multi-line authorized key" >&2; exit 1
+  fi
+  umask 077
+  install -d -m 700 /root/.ssh
+  if [ -n "$key" ]; then
+    printf '%s' "$key" | grep -Eq '^ssh-ed25519 [A-Za-z0-9+/]{68}$' || {
+      echo "ecf-bootstrap: refusing authorized key that is not a strict single-line ssh-ed25519 public key" >&2
+      exit 1; }
+    printf '%s\n' "$key" > /root/.ssh/authorized_keys
+  else
+    # No admission key in the envelope: the management account admits nobody.
+    : > /root/.ssh/authorized_keys
+  fi
+  chmod 600 /root/.ssh/authorized_keys
+  # Runtime host-key generation — idempotent, never baked into the image.
+  rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub 2>/dev/null || true
+  ssh-keygen -A >/dev/null
+  if [ -n "$port" ]; then
+    case "$port" in
+      *[!0-9]*) echo "ecf-bootstrap: refusing non-numeric ssh port" >&2; exit 1 ;;
+    esac
+    if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+      echo "ecf-bootstrap: refusing out-of-range ssh port" >&2; exit 1
+    fi
+    if [ "$port" -ne 22 ]; then
+      install -d -m 755 /etc/ssh/sshd_config.d
+      printf 'Port %s\n' "$port" > /etc/ssh/sshd_config.d/ecf-ssh-port.conf
+    fi
+  fi
+  rc-service sshd restart >/dev/null 2>&1 || true
+  echo "ecf-bootstrap: bootstrap-v1 applied (per-worker key only)"
+  exit 0
+fi
+echo "ecf-bootstrap: legacy shell user-data (woodpecker contract)"
+chmod +x "$RAW"
+/bin/sh "$RAW"
+BOOT
+RUN chmod +x /usr/local/sbin/ecf-bootstrap-userdata \
  && cat > /etc/init.d/ecf-userdata <<'RC'
 #!/sbin/openrc-run
-description="ECF: run Aliyun instance user-data once"
+description="ECF: dispatch Aliyun instance user-data (strict bootstrap-v1 / legacy shell)"
 depend() { need net; after sshd docker; }
 start() {
   mark=/var/run/ecf-userdata.done
   [ -e "$mark" ] && return 0
   ebegin "Fetching ECF user-data from metadata"
   ud=$(curl -fsS -m 30 http://100.100.100.200/latest/user-data) || { eend 1 "no user-data"; return 0; }
-  printf '%s' "$ud" > /var/run/ecf-userdata.sh
-  chmod +x /var/run/ecf-userdata.sh
-  eend 0 && ebegin "Running user-data"
-  /bin/sh /var/run/ecf-userdata.sh >/var/log/ecf-userdata.log 2>&1
-  eend $? || true
-  touch "$mark"
+  printf '%s' "$ud" > /var/run/ecf-userdata.raw
+  eend 0 && ebegin "Dispatching user-data"
+  if /usr/local/sbin/ecf-bootstrap-userdata /var/run/ecf-userdata.raw >/var/log/ecf-userdata.log 2>&1; then
+    # R6 P2: the completion marker is written ONLY after the dispatcher
+    # succeeded — a failed dispatch leaves no marker and stays retryable on
+    # the next service start (never remembered as done on failure).
+    touch "$mark"
+    eend 0
+  else
+    eend 1 "user-data dispatch failed (no completion marker; retried on next start)"
+  fi
 }
 RC
 RUN chmod +x /etc/init.d/ecf-userdata && rc-update add ecf-userdata default
@@ -96,12 +175,16 @@ start_pre() {
 RC
 RUN chmod +x /etc/init.d/ecf-woodpecker-agent && rc-update add ecf-woodpecker-agent default \
  && install -d -m 700 /etc/ecf-agent && touch /etc/ecf-agent/env
-# sshd: root key auth only, break-glass port comes via user-data (sshd_config.d include)
+# sshd: root key auth only. NO shared login key is baked into the image (M05):
+# authorized_keys starts EMPTY and admits only the per-worker key installed by
+# the strict bootstrap-v1 runner (or the legacy woodpecker shell contract).
+# The sshd_config.d include carries any user-data ssh.port at runtime.
 RUN mkdir -p /root/.ssh /etc/ssh/sshd_config.d \
- && printf '%s\n' "$SSH_PUBKEY" > /root/.ssh/authorized_keys \
- && chmod 600 /root/.ssh/authorized_keys \
+ && : > /root/.ssh/authorized_keys \
+ && chmod 700 /root/.ssh && chmod 600 /root/.ssh/authorized_keys \
  && printf '\nInclude /etc/ssh/sshd_config.d/*.conf\n' >> /etc/ssh/sshd_config \
- && sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config
+ && sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin prohibit-password/' /etc/ssh/sshd_config \
+ && rm -f /etc/ssh/ssh_host_*_key /etc/ssh/ssh_host_*_key.pub 2>/dev/null || true
 # fstab + console + machine-id placeholders
 RUN printf '/dev/vda1 / ext4 defaults,noatime 0 1\n' > /etc/fstab \
  && printf 'ttyS0\n' > /etc/securetty \
@@ -110,7 +193,7 @@ RUN printf '/dev/vda1 / ext4 defaults,noatime 0 1\n' > /etc/fstab \
 RUN mkdir -p /boot
 DOCKEREOF
 
-docker build -q -t ecf-rootfs-builder --build-arg AGENT_VERSION="$AGENT_VERSION" --build-arg SSH_PUBKEY="$SSH_PUBKEY" -f /build/rootfs.Dockerfile /build
+docker build -q -t ecf-rootfs-builder --build-arg AGENT_VERSION="$AGENT_VERSION" -f /build/rootfs.Dockerfile /build
 docker rm -f ecf-rootfs >/dev/null 2>&1 || true
 docker create --name ecf-rootfs ecf-rootfs-builder >/dev/null
 rm -rf "$ROOT" && mkdir -p "$ROOT"

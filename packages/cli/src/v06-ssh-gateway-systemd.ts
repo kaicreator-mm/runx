@@ -39,7 +39,8 @@ export function renderV06SshGatewaySystemd(input: {
     "[Socket]",
     "ListenStream=0.0.0.0:" + input.port,
     "Accept=yes",
-    "Service=runx-ssh@.service",
+    // systemd 255: Service= is valid ONLY with Accept=no. With Accept=yes,
+    // runx-ssh.socket implicitly spawns runx-ssh@.service per connection.
     "NoDelay=true",
     "",
     "[Install]",

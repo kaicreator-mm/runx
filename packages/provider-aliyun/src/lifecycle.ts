@@ -38,6 +38,7 @@ import type {
   SshKeyState,
   SshOpenSshInput,
   SshOpenSshResult,
+  ProviderImageDetails,
 } from "@ecf/contracts";
 import { apiErrorMessage, apiErrorSummary, sdkErrorCode, toTagItems } from "./client.ts";
 import type {
@@ -50,7 +51,7 @@ import type {
   VpcClientLike,
 } from "./client.ts";
 import { DEFAULT_PUBLIC_BANDWIDTH_MBPS, TTL_MIN_LEAD_SECONDS } from "./facts.ts";
-import { ensureKeyPair, ensureSecurityGroup, ensureVSwitch, BREAK_GLASS_RULE_DESCRIPTION, ECF_KEY_PAIR_NAME } from "./ops.ts";
+import { ensureKeyPair, ensureSecurityGroup, ensureVSwitch, readCompleteIngressSecurityGroupPermissions, BREAK_GLASS_RULE_DESCRIPTION, ECF_KEY_PAIR_NAME } from "./ops.ts";
 import { defaultSleeper, systemClock, toAliyunUtc } from "./util.ts";
 import type { Clock, Sleeper } from "./util.ts";
 
@@ -613,13 +614,45 @@ export class AliyunLifecycle {
     if (!clients.ecs.describeImages) return "unknown";
     try {
       const { images } = await clients.ecs.describeImages({ regionId: input.region, imageId: input.imageId });
-      const status = images[0]?.status ?? "";
-      if (status === "Available") return "available";
-      if (["Creating", "Waiting", "Converting", "Copying", "Importing"].includes(status)) return "creating";
-      if (["Error", "Failed", "Invalid", "Unavailable", "Deprecated"].includes(status)) return "failed";
+      const image = images.find((item) => item.imageId === input.imageId);
+      const status = image?.status?.toLowerCase() ?? "";
+      if (status === "available") return "available";
+      if (["creating", "waiting", "converting", "copying", "importing"].includes(status)) return "creating";
+      if (["error", "failed", "invalid", "unavailable", "deprecated"].includes(status)) return "failed";
       return "unknown";
     } catch {
       return "unknown";
+    }
+  }
+
+  async imageDetails(input: { region: string; imageId: string }): Promise<ProviderImageDetails | null> {
+    const clients = await this.clientsFor(input.region);
+    if (!clients.ecs.describeImages) return null;
+    try {
+      const { images } = await clients.ecs.describeImages({ regionId: input.region, imageId: input.imageId });
+      const image = images.find((item) => item.imageId === input.imageId);
+      if (!image) return null;
+      // Real DescribeImages bodies carry the OS family in `platform`
+      // ("Others Linux", "Ubuntu", "Windows Server", ...); the osType field is
+      // absent for this SDK version and for imported images. Classify by
+      // substring, keep strict linux/windows normalization, fail closed (null)
+      // on anything unrecognizable.
+      const rawPlatform = (image.osType ?? image.platform ?? "").toLowerCase();
+      const platform = rawPlatform === "linux" || rawPlatform === "windows" ? rawPlatform
+        : /linux/.test(rawPlatform) ? "linux"
+        : /windows/.test(rawPlatform) ? "windows"
+        : null;
+      const rawArch = image.architecture;
+      const arch = rawArch === "x86_64" || rawArch === "arm64" ? rawArch : null;
+      const size = image.sizeGib;
+      return {
+        image_id: image.imageId,
+        platform,
+        arch,
+        system_disk_gib: typeof size === "number" && Number.isSafeInteger(size) && size > 0 ? size : null,
+      };
+    } catch {
+      return null;
     }
   }
 
@@ -654,11 +687,18 @@ export class AliyunLifecycle {
   async openSsh(input: SshOpenSshInput): Promise<SshOpenSshResult> {
     const clients = await this.clientsFor(input.region);
     const identity = breakGlassEipIdentity(input.operationId);
-    // Reconcile-first on resume (D001 review P1-04): when the caller holds a
-    // recorded allocation for this operation, the owned EIP wins over any
-    // public IP the instance currently shows — otherwise an associated ECF EIP
-    // would make DescribeInstances report a public address and the null
-    // allocation in that result could silently erase the proven binding.
+    const { instances } = await clients.ecs.describeInstances({ regionId: input.region, instanceIds: [input.instanceId] });
+    const instance = instances[0];
+    if (!instance) throw new EcfError("not_found", `实例 ${input.instanceId} 不存在`);
+    const sgId = instance.securityGroupIds?.[0];
+    if (!sgId) throw new EcfError("provider_error", `实例 ${input.instanceId} 没有安全组，无法放行`);
+    const portRange = `${input.port}/${input.port}`;
+    const permissions = await readCompleteIngressSecurityGroupPermissions(clients, {
+      regionId: input.region,
+      securityGroupId: sgId,
+    });
+    // A recorded EIP still wins over the instance's reported public IP on
+    // resume, but only after the complete SG snapshot has been verified.
     if (input.allocationId != null) {
       const associateResume = clients.vpc.associateEipAddress;
       if (!clients.vpc.describeEipAddresses || !clients.vpc.allocateEipAddress || !associateResume) {
@@ -675,13 +715,6 @@ export class AliyunLifecycle {
         return { publicIp: owned.ipAddress, eipAttached: true, allocationId: owned.allocationId, providerIdentity: identity.name };
       }
     }
-    const { instances } = await clients.ecs.describeInstances({ regionId: input.region, instanceIds: [input.instanceId] });
-    const instance = instances[0];
-    if (!instance) throw new EcfError("not_found", `实例 ${input.instanceId} 不存在`);
-    const sgId = instance.securityGroupIds?.[0];
-    if (!sgId) throw new EcfError("provider_error", `实例 ${input.instanceId} 没有安全组，无法放行`);
-    const portRange = `${input.port}/${input.port}`;
-    const { permissions } = await clients.ecs.describeSecurityGroupAttribute({ regionId: input.region, securityGroupId: sgId, direction: "ingress" });
     const exists = permissions.some((p) => p.portRange === portRange && p.sourceCidrIp === input.sourceCidr && p.ipProtocol === "tcp");
     if (!exists) {
       await clients.ecs.authorizeSecurityGroup({
@@ -754,9 +787,15 @@ export class AliyunLifecycle {
     const clients = await this.clientsFor(input.region);
     const { instances } = await clients.ecs.describeInstances({ regionId: input.region, instanceIds: [input.instanceId] });
     const sgId = instances[0]?.securityGroupIds?.[0];
+    if (!sgId) {
+      throw new EcfError("provider_error", `实例 ${input.instanceId} 的安全组不可观察，无法完成安全组读回`);
+    }
     if (sgId) {
       const portRange = `${input.port}/${input.port}`;
-      const { permissions } = await clients.ecs.describeSecurityGroupAttribute({ regionId: input.region, securityGroupId: sgId, direction: "ingress" });
+      const permissions = await readCompleteIngressSecurityGroupPermissions(clients, {
+        regionId: input.region,
+        securityGroupId: sgId,
+      });
       for (const rule of permissions) {
         if (rule.portRange !== portRange || rule.ipProtocol !== "tcp") continue;
         if (rule.description !== BREAK_GLASS_RULE_DESCRIPTION) continue; // never touch foreign rules

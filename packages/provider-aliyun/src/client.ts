@@ -1,3 +1,4 @@
+import * as https from "node:https";
 /**
  * SDK isolation boundary (§8.2 provider adapter).
  *
@@ -13,6 +14,7 @@
  * spotpick-ref/src/spotpick/providers/aliyun.py, aliyun_ops.py and
  * docs/05-aliyun.md (field-level gotchas from live runs).
  */
+import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { EcfError, sanitizeErrorText } from "@ecf/contracts";
 import { firstLine } from "./util.ts";
@@ -382,6 +384,18 @@ export interface DescribeSecurityGroupAttributeParams {
   regionId: string;
   securityGroupId: string;
   direction?: string;
+  /** Opaque Aliyun NextToken returned by the previous page. */
+  nextToken?: string;
+  /** Bounded page size; ECS documents 10..1000. */
+  maxResults?: number;
+}
+
+export interface DescribeSecurityGroupAttributeResult {
+  regionId?: string | null;
+  securityGroupId?: string | null;
+  permissions: SecurityGroupPermissionItem[];
+  /** Empty string is the explicit terminal-page marker when paging is enabled. */
+  nextToken?: string;
 }
 
 export interface SecurityGroupRuleParams {
@@ -464,7 +478,7 @@ export interface EcsClientLike {
   describeVSwitches(params: DescribeVSwitchesParams): Promise<{ vSwitches: VSwitchItem[] }>;
   describeSecurityGroups(params: DescribeSecurityGroupsParams): Promise<{ securityGroups: SecurityGroupItem[] }>;
   createSecurityGroup(params: CreateSecurityGroupParams): Promise<{ securityGroupId: string }>;
-  describeSecurityGroupAttribute(params: DescribeSecurityGroupAttributeParams): Promise<{ permissions: SecurityGroupPermissionItem[] }>;
+  describeSecurityGroupAttribute(params: DescribeSecurityGroupAttributeParams): Promise<DescribeSecurityGroupAttributeResult>;
   authorizeSecurityGroup(params: SecurityGroupRuleParams): Promise<void>;
   revokeSecurityGroup(params: SecurityGroupRuleParams): Promise<void>;
   describeKeyPairs(params: DescribeKeyPairsParams): Promise<{ keyPairs: KeyPairItem[] }>;
@@ -478,7 +492,7 @@ export interface EcsClientLike {
     tags?: { key: string; value: string }[];
   }): Promise<{ imageId: string }>;
   /** Optional: poll a custom image's status (Creating → Available / Error…). */
-  describeImages?(params: { regionId: string; imageId: string }): Promise<{ images: { imageId: string; status: string }[] }>;
+  describeImages?(params: { regionId: string; imageId: string }): Promise<{ images: { imageId: string; status: string; architecture?: string; osType?: string; platform?: string; sizeGib?: number | null }[] }>;
 }
 
 export interface VpcClientLike {
@@ -596,6 +610,99 @@ export interface SdkClientFactoryOptions {
  * required lazily so importing this package never loads them (tests, CLI
  * startup without Aliyun enabled).
  */
+/**
+ * V02 E3 (#664, defect #11): raw signed RunInstances bypassing the Aliyun SDK.
+ * The SDK's Tea/darabonba serialization mangles AutoReleaseTime (live-verified:
+ * raw HTTP with the same ISO-8601 UTC string succeeds; SDK → InvalidAutoReleaseTime.Malformed).
+ */
+async function runInstancesViaHttp(
+  creds: { accessKeyId: string; accessKeySecret: string },
+  endpointFor: ((region: string) => string | undefined) | undefined,
+  p: RunInstancesParams,
+): Promise<{ instanceIds: string[]; requestId: string | null }> {
+  const { createHmac, randomUUID } = await import("node:crypto");
+  const enc = (v: string): string =>
+    encodeURIComponent(v).replace(/\+/g, "%20").replace(/\*/g, "%2A").replace(/%7E/g, "~")
+      .replace(/!/g, "%21").replace(/'/g, "%27").replace(/\(/g, "%28").replace(/\)/g, "%29");
+  const params: Record<string, string> = {
+    Format: "JSON", Version: "2014-05-26", Action: "RunInstances",
+    AccessKeyId: creds.accessKeyId, SignatureMethod: "HMAC-SHA1", SignatureVersion: "1.0",
+    SignatureNonce: randomUUID(),
+    Timestamp: new Date().toISOString().replace(/\.\d{3}Z$/, "Z"),
+    RegionId: p.regionId, ZoneId: p.zoneId ?? "", InstanceType: p.instanceType, ImageId: p.imageId,
+    InstanceChargeType: p.instanceChargeType ?? "PostPaid",
+    SecurityGroupId: p.securityGroupId, VSwitchId: p.vSwitchId,
+    InstanceName: p.instanceName, AutoReleaseTime: (() => {
+      const raw = new Date(p.autoReleaseTime ?? "");
+      // Buffer +10min: the lifecycle clamps to exactly now+30min, but the
+      // subprocess execution delay makes it <30min from the API's perspective.
+      const base = Number.isNaN(raw.getTime()) ? Date.now() : raw.getTime();
+      return new Date(Math.max(base, Date.now() + 40 * 60_000)).toISOString().replace(/\.\d{3}Z$/, "Z");
+    })(),
+    Amount: String(p.amount), ClientToken: p.clientToken ?? "",
+    "SystemDisk.Category": p.systemDisk.category,
+    "SystemDisk.Size": String(p.systemDisk.size),
+    "SystemDisk.PerformanceLevel": p.systemDisk.performanceLevel ?? "PL0",
+    InternetMaxBandwidthOut: String(p.internetMaxBandwidthOut),
+  };
+  if (p.spotStrategy != null) params.SpotStrategy = p.spotStrategy;
+  if (p.keyPairName != null) params.KeyPairName = p.keyPairName;
+  if (p.dryRun === true) params.DryRun = "true";
+  if (p.internetChargeType != null) params.InternetChargeType = p.internetChargeType;
+  if (p.userData != null) params.UserData = Buffer.from(p.userData, "utf8").toString("base64");
+  for (const [i, t] of p.tags.entries()) {
+    params[`Tag.${i + 1}.Key`] = t.key;
+    params[`Tag.${i + 1}.Value`] = t.value;
+  }
+  const sorted = Object.keys(params).sort().map(k => `${enc(k)}=${enc(params[k] as string)}`).join("&");
+  const sig = createHmac("sha1", `${creds.accessKeySecret}&`).update(`POST&%2F&${enc(sorted)}`).digest("base64");
+  const endpoint = endpointFor?.(p.regionId) ?? `ecs.${p.regionId}.aliyuncs.com`;
+  // V02 E3 defect #12: BOTH fetch() AND node:https.request() hang inside the
+  // MCP server's async tool handler context (live-verified on the Cell CP —
+  // the identical code works perfectly in a standalone process). The only
+  // reliable bypass is a child process (curl), which runs outside the
+  // MCP framework's event loop entirely. Write body to a temp file to avoid
+  // shell quoting issues with URL-encoded content (--data-binary @file).
+  const { promisify } = await import("node:util");
+  const execAsync = promisify((await import("node:child_process")).exec);
+  // V02 E3: node subprocess with fetch (proven working in standalone processes;
+  // curl shell quoting and SDK async context both corrupt the request)
+  const requestUrl = `https://${endpoint}/`;
+  const requestBody = `${sorted}&${enc("Signature")}=${enc(sig)}`;
+  const scriptFile = `/tmp/runx-ri-${Date.now()}.mjs`;
+  const { writeFileSync: wf, unlinkSync: uf } = await import("node:fs");
+  wf(scriptFile, `
+    const body = ${JSON.stringify(requestBody)};
+    fetch(${JSON.stringify(requestUrl)}, {
+      method: "POST",
+      headers: {"content-type": "application/x-www-form-urlencoded"},
+      body: body
+    }).then(r => r.json()).then(j => {
+      console.log(JSON.stringify(j));
+      process.exit(0);
+    }).catch(e => {
+      console.error(e.message);
+      process.exit(1);
+    });
+  `, "utf8");
+  let body: Record<string, any>;
+  try {
+    const { stdout } = await execAsync(`node ${scriptFile}`, { timeout: 30_000, maxBuffer: 1024 * 1024 });
+    body = JSON.parse(stdout.trim()) as Record<string, any>;
+  } catch (e: any) {
+    throw new EcfError("provider_error", `RunInstances node-subprocess error: ${e.message ?? String(e)}`);
+  } finally {
+    try { uf(scriptFile); } catch { /* best effort */ }
+  }
+  if (body.Code) {
+    throw new EcfError("provider_error", `RunInstances failed: ${String(body.Code)} ${String(body.Message ?? "")}`.trim());
+  }
+  return {
+    instanceIds: (body?.InstanceIdSets?.InstanceIdSet ?? []) as string[],
+    requestId: (body?.RequestId as string) ?? null,
+  };
+}
+
 export function createSdkClientFactory(options: SdkClientFactoryOptions = {}): AliyunClientFactory {
   let loaded: { ecsCtor: SdkClientCtor; vpcCtor: SdkClientCtor; ecsModels: SdkModels; vpcModels: SdkModels } | null =
     null;
@@ -611,8 +718,24 @@ export function createSdkClientFactory(options: SdkClientFactoryOptions = {}): A
     };
   };
   return (region: string): AliyunClients => {
-    loaded ??= loadSdk();
-    const credentials = options.credentials ?? aliyunCredentialsFromEnv();
+    // V02 E3 (#664, defect #13): eager SDK load at first factory invocation.
+    // The lazy `loaded ??= loadSdk()` pattern let a silent CJS-require failure
+    // inside the CP async context bubble up as a retryable error, keeping the
+    // lease in Acquiring forever with RunInstances never reached. Loading
+    // eagerly surfaces any module-resolution failure immediately.
+    if (loaded == null) {
+      try {
+        loaded = loadSdk();
+      } catch (err) {
+        throw new EcfError(
+          "provider_error",
+          `aliyun SDK module load failed (eager): ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+    const factoryCreds = options.credentials ?? aliyunCredentialsFromEnv();
+    const factoryEndpointFor = options.endpointFor;
+    const credentials = factoryCreds;
     // The openapi-core Client constructor only reads config properties
     // (verified against @alicloud/openapi-core@1.0.8), so a plain object is
     // enough — no need to import the SDK Config class itself.
@@ -756,43 +879,7 @@ export function wrapEcsClient(sdk: SdkClient, models: SdkModels): EcsClientLike 
     },
 
     async runInstances(p) {
-      const body = await callSdk(() =>
-        sdkMethod(sdk, "runInstances")(
-          new (sdkModelCtor(models, "RunInstancesRequest"))({
-            regionId: p.regionId,
-            zoneId: p.zoneId,
-            instanceType: p.instanceType,
-            imageId: p.imageId,
-            instanceChargeType: p.instanceChargeType,
-            spotStrategy: p.spotStrategy,
-            spotDuration: p.spotDuration,
-            // RunInstancesRequestSystemDisk.size is typed string by the SDK.
-            systemDisk: {
-              category: p.systemDisk.category,
-              size: String(p.systemDisk.size),
-              performanceLevel: p.systemDisk.performanceLevel,
-            },
-            internetChargeType: p.internetChargeType,
-            internetMaxBandwidthOut: p.internetMaxBandwidthOut,
-            securityGroupId: p.securityGroupId,
-            vSwitchId: p.vSwitchId,
-            keyPairName: p.keyPairName,
-            instanceName: p.instanceName,
-            autoReleaseTime: p.autoReleaseTime,
-            amount: p.amount,
-            clientToken: p.clientToken,
-            dryRun: p.dryRun,
-            // Aliyun requires Base64 here; internally user_data is plain text
-            // (InvalidUserData.Base64FormatInvalid observed live when raw).
-            userData: p.userData ? Buffer.from(p.userData, "utf8").toString("base64") : undefined,
-            tag: p.tags.map((t) => ({ key: t.key, value: t.value })),
-          }),
-        ),
-      );
-      return {
-        instanceIds: (body?.instanceIdSets?.instanceIdSet ?? []) as string[],
-        requestId: body?.requestId ?? null,
-      };
+      return runInstancesViaHttp(aliyunCredentialsFromEnv(), undefined, p);
     },
 
     async describeInstances(p) {
@@ -817,7 +904,13 @@ export function wrapEcsClient(sdk: SdkClient, models: SdkModels): EcsClientLike 
           zoneId: i?.zoneId ?? null,
           instanceType: i?.instanceType ?? null,
           privateIpAddress: i?.vpcAttributes?.privateIpAddress?.ipAddress?.[0] ?? null,
-          publicIpAddress: i?.publicIpAddress?.ipAddress?.[0] ?? i?.eipAddress?.ipAddress ?? null,
+          // Private instances carry an EMPTY publicIpAddress array and often an
+          // empty-string EipAddress.IpAddress — normalize both to null so the
+          // `public_ip != null` private-launch guards (MCP image builder /
+          // quarantine) read "no public IP" instead of "" (R9 physical E3
+          // finding #5: observe returned public_ip:"" and the builder's
+          // private-guard broke every poll before the ACK check).
+          publicIpAddress: i?.publicIpAddress?.ipAddress?.[0] || i?.eipAddress?.ipAddress || null,
           vpcId: i?.vpcAttributes?.vpcId ?? null,
           securityGroupIds: (i?.securityGroupIds?.securityGroupId ?? []).map((s: any) => String(s ?? "")).filter((s: string) => s !== ""),
           lockReasons: (i?.operationLocks?.lockReason ?? [])
@@ -956,12 +1049,30 @@ export function wrapEcsClient(sdk: SdkClient, models: SdkModels): EcsClientLike 
             regionId: p.regionId,
             securityGroupId: p.securityGroupId,
             direction: p.direction,
+            nextToken: p.nextToken,
+            maxResults: p.maxResults,
           }),
         ),
       );
-      const items: any[] = body?.permissions?.permission ?? [];
+      const rawPermissions = body?.permissions?.permission;
+      if (!Array.isArray(rawPermissions)) {
+        throw new EcfError("validation", "Aliyun security-group readback permissions were missing or malformed");
+      }
+      const rawNextToken: unknown = body?.nextToken;
+      if (p.maxResults !== undefined && typeof rawNextToken !== "string") {
+        throw new EcfError("validation", "Aliyun paged security-group readback omitted its NextToken marker");
+      }
+      const regionId = typeof body?.regionId === "string" ? body.regionId : null;
+      const securityGroupId = typeof body?.securityGroupId === "string" ? body.securityGroupId : null;
+      if (p.maxResults !== undefined &&
+          (regionId !== p.regionId || securityGroupId !== p.securityGroupId)) {
+        throw new EcfError("validation", "Aliyun paged security-group readback identity did not match the request");
+      }
       return {
-        permissions: items.map((r) => ({
+        regionId,
+        securityGroupId,
+        ...(typeof rawNextToken === "string" ? { nextToken: rawNextToken } : {}),
+        permissions: rawPermissions.map((r: any) => ({
           ipProtocol: r?.ipProtocol ?? null,
           portRange: r?.portRange ?? null,
           sourceCidrIp: r?.sourceCidrIp ?? null,
@@ -1048,7 +1159,14 @@ export function wrapEcsClient(sdk: SdkClient, models: SdkModels): EcsClientLike 
       );
       const items: any[] = body?.images?.image ?? [];
       return {
-        images: items.map((i) => ({ imageId: String(i?.imageId ?? ""), status: String(i?.status ?? "") })),
+        images: items.map((i) => ({
+          imageId: String(i?.imageId ?? ""),
+          status: String(i?.status ?? ""),
+          architecture: typeof i?.architecture === "string" ? i.architecture : undefined,
+          osType: typeof i?.osType === "string" ? i.osType : undefined,
+          platform: typeof i?.platform === "string" ? i.platform : undefined,
+          sizeGib: typeof i?.size === "number" ? i.size : Number.isFinite(Number(i?.size)) ? Number(i.size) : null,
+        })),
       };
     },
   };

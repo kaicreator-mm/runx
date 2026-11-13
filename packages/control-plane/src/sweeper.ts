@@ -28,10 +28,22 @@ import { defaultClock } from "./config.ts";
 import type { Clock } from "./config.ts";
 import type { LeaseManager } from "./leases.ts";
 import type { Store } from "./store/sqlite.ts";
+import {
+  isLongLivedImageResource,
+  isWorkerOrphanPurpose,
+  isWorkerOrphanResource,
+  WorkerOrphanReconciler,
+} from "./worker-orphan-reconcile.ts";
+import type {
+  ProviderManagedObservation,
+  WorkerOrphanOptions,
+  WorkerOrphanTunables,
+} from "./worker-orphan-reconcile.ts";
 
 export interface SweeperConfig {
   deployment: string;
   graceSeconds: number;
+  workerOrphan?: WorkerOrphanTunables;
 }
 
 export interface SweeperDeps {
@@ -40,6 +52,7 @@ export interface SweeperDeps {
   providers: Provider[];
   config: SweeperConfig;
   clock?: Clock;
+  workerOrphan?: WorkerOrphanOptions;
 }
 
 export interface SweepReport {
@@ -73,6 +86,7 @@ export class Sweeper {
   private readonly providers: Provider[];
   private readonly config: SweeperConfig;
   private readonly clock: Clock;
+  private readonly workerOrphans: WorkerOrphanReconciler;
 
   constructor(deps: SweeperDeps) {
     this.store = deps.store;
@@ -80,12 +94,25 @@ export class Sweeper {
     this.providers = deps.providers;
     this.config = deps.config;
     this.clock = deps.clock ?? defaultClock;
+    this.workerOrphans = new WorkerOrphanReconciler({
+      store: deps.store,
+      providers: deps.providers,
+      config: {
+        deployment: deps.config.deployment,
+        graceSeconds: deps.config.graceSeconds,
+        ...deps.config.workerOrphan,
+      },
+      ...(deps.workerOrphan == null ? {} : { options: deps.workerOrphan }),
+    });
   }
 
   async tick(now?: Timestamp): Promise<SweepReport> {
     const at = now ?? this.clock();
     const report: SweepReport = { expiredReleased: [], finalizedAbandoned: [], deleted: [], reportedOnly: [], errors: [] };
     const graceMs = this.config.graceSeconds * 1000;
+    const observations: ProviderManagedObservation[] = [];
+    const workerResources: ManagedResource[] = [];
+    let storeDegraded = false;
 
     // (a) Expired leases: Bound/Active/Interrupted past expires_at + grace,
     // plus stuck Releasing rows (release is idempotent, §17.6).
@@ -125,23 +152,37 @@ export class Sweeper {
     // (b) Orphan GC across GC-capable providers. Pass 1 collects candidates
     // (all lease-store reads happen here); any store error degrades the whole
     // tick to report-only — we delete nothing we cannot cross-check (§17.5).
+    // M06: registered/long-lived images are excluded before either the legacy
+    // Job GC or the Worker/temp-builder reconciler can select them.
+    let protectedImages = new Set<string>();
+    try {
+      protectedImages = this.workerOrphans.registeredImageIds();
+    } catch (err) {
+      storeDegraded = true;
+      report.errors.push(`node image registry read failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
     const orphans: { provider: Provider; resource: ManagedResource }[] = [];
     const unreadable: ManagedResource[] = [];
-    let storeDegraded = false;
     for (const provider of this.providers) {
       if (!supportsGc(provider)) continue;
       let managed: ManagedResource[];
       try {
         managed = await provider.listManaged(this.config.deployment);
+        observations.push({ provider, resources: managed, readFailed: false });
       } catch (err) {
+        observations.push({ provider, resources: [], readFailed: true });
         report.errors.push(`listManaged ${provider.name}: ${err instanceof Error ? err.message : String(err)}`);
         continue;
       }
       for (const resource of managed) {
         // (d) Never touch other deployments — even if the provider listed them.
         if (!isManagedBy(resource.labels, this.config.deployment)) continue;
+        if (protectedImages.has(resource.resource_id) || isLongLivedImageResource(resource)) continue;
         const leaseId = resource.labels[EcfLabel.lease];
-        if (!leaseId) continue; // not lease-bound: not an orphan by definition
+        if (!leaseId) {
+          if (isWorkerOrphanPurpose(resource.labels[EcfLabel.purpose])) report.reportedOnly.push(resource);
+          continue; // not lease-bound: not an orphan by definition
+        }
         let leaseRow: ReturnType<Store["getLease"]>;
         try {
           leaseRow = this.store.getLease(leaseId);
@@ -149,6 +190,15 @@ export class Sweeper {
           storeDegraded = true;
           unreadable.push(resource);
           report.errors.push(`lease store read failed for ${leaseId}: ${err instanceof Error ? err.message : String(err)}`);
+          continue;
+        }
+        if (isWorkerOrphanResource(resource, leaseRow)) {
+          workerResources.push(resource);
+          continue;
+        }
+        const declaredPurpose = resource.labels[EcfLabel.purpose];
+        if (declaredPurpose != null && declaredPurpose !== "job" && declaredPurpose !== "woodpecker") {
+          report.reportedOnly.push(resource);
           continue;
         }
         if (leaseRow) {
@@ -169,7 +219,7 @@ export class Sweeper {
 
     if (storeDegraded) {
       // §17.5: lease DB missing → report only, do not delete.
-      report.reportedOnly.push(...unreadable, ...orphans.map((o) => o.resource));
+      report.reportedOnly.push(...unreadable, ...orphans.map((o) => o.resource), ...workerResources);
       return report;
     }
 
@@ -188,6 +238,10 @@ export class Sweeper {
         report.errors.push(`orphan release ${resource.resource_id}: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
+    const workerReport = await this.workerOrphans.reconcile(observations, at, protectedImages);
+    report.deleted.push(...workerReport.confirmedDeleted);
+    report.reportedOnly.push(...workerReport.reportedOnly);
+    report.errors.push(...workerReport.errors);
     return report;
   }
 

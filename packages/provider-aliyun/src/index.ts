@@ -14,15 +14,20 @@
 import { EcfError } from "@ecf/contracts";
 import type {
   AcquireResult,
+  CellNetworkProvider,
+  CellNetworkReconcileInput,
+  CellNetworkReconcileDiff,
   ComputeLease,
   ComputeOffer,
   ComputeRequirement,
   GcSupport,
+  ImageBakingProvider,
   LaunchSpec,
   ManagedResource,
   ObserveResult,
   Provider,
   ProviderFacts,
+  ProviderImageDetails,
   ReleaseResult,
   RenewResult,
   SshCloseSshInput,
@@ -41,6 +46,7 @@ import {
   providerFacts as buildProviderFacts,
 } from "./facts.ts";
 import { listManagedResources } from "./gc.ts";
+import { reconcileCellSecurityGroupIngress as reconcileCellSecurityGroupIngressWithClients } from "./ops.ts";
 import { AliyunLifecycle } from "./lifecycle.ts";
 import { listOffersFor } from "./offers.ts";
 import { checkOfferStock } from "./stock.ts";
@@ -81,7 +87,7 @@ export interface AliyunProviderConfig {
   deleteTimeoutMs?: number;
 }
 
-export class AliyunProvider implements Provider, GcSupport {
+export class AliyunProvider implements Provider, GcSupport, CellNetworkProvider, ImageBakingProvider {
   readonly name: string = PROVIDER_NAME;
   readonly account: string;
   readonly deployment: string;
@@ -168,12 +174,24 @@ export class AliyunProvider implements Provider, GcSupport {
     return this.lifecycle.imageStatus(input);
   }
 
+  async imageDetails(input: { region: string; imageId: string }): Promise<ProviderImageDetails | null> {
+    return this.lifecycle.imageDetails(input);
+  }
+
   async openSsh(input: SshOpenSshInput): Promise<SshOpenSshResult> {
     return this.lifecycle.openSsh(input);
   }
 
   async closeSsh(input: SshCloseSshInput): Promise<SshCloseSshResult> {
     return this.lifecycle.closeSsh(input);
+  }
+
+  async reconcileCellSecurityGroupIngress(input: CellNetworkReconcileInput): Promise<CellNetworkReconcileDiff> {
+    if (input.deployment !== this.deployment) {
+      throw new EcfError("validation", "Cell SG reconcile deployment does not match this Aliyun provider");
+    }
+    const clients = await this.clientFactory(input.regionId);
+    return reconcileCellSecurityGroupIngressWithClients(clients, input);
   }
 
   acquire(lease: ComputeLease, spec: LaunchSpec): Promise<AcquireResult> {
