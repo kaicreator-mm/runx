@@ -24,6 +24,19 @@ when:
       - task/v0.6.3-c02-sg-readback-r2
       - task/v0.6.3-linux-regression-reliability-r1
 
+# Explicit, bounded single-commit shallow clone for the trusted local backend.
+# Default plugin-git `partial: true` fetches with --filter=tree:0; in
+# Woodpecker #411/#412, fetch itself succeeded but `git reset --hard` then
+# stalled while lazily obtaining missing trees/blobs over unstable GitHub TLS.
+# Fetch required objects during the retried fetch operation instead of inside
+# a hard-to-diagnose, unbounded reset. Preserve TLS verification and auth.
+clone:
+  git:
+    image: docker.io/woodpeckerci/plugin-git
+    settings:
+      partial: false
+      depth: 1
+
 steps:
   - name: node24-linux-full-regression
     # The production agent uses the local backend: `image` is the executable,
